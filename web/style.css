@@ -110,6 +110,7 @@ section { min-height: 0; }
 .tool details li { margin: 2px 0; }
 .note { font-size: 13px; color: var(--warn); }
 #wSteps { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 220px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; }
+.tryit { margin-top: 22px; }
 .state-running { color: var(--local); font-weight: 600; }
 .state-bad { color: var(--danger); font-weight: 600; }
 .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }

@@ -93,6 +93,8 @@ def main():
             page.select_option("#wProvider", "searxng")
             check(page.locator("#wButtons >> text=Set up private search").count() == 1,
                   "private search offers a Set up button when it isn't installed")
+            check("null" not in page.text_content("#wState") and "undefined" not in page.text_content("#wState"),
+                  "the private search status has no stray 'null'")
             app.ALLOW_PRIVATE_PAGES = False
             b.close()
     finally:

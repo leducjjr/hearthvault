@@ -783,7 +783,7 @@ function drawWebSettings() {
   };
   const [text, cls] = labels[m.state] || [m.state, ''];
   $('#wState').replaceChildren(el('span', { class: m.error ? 'state-bad' : cls }, m.error ? 'Problem: ' + m.error : text),
-    m.installed && m.installed.installed ? el('span', { class: 'muted' }, ` (installed ${when(m.installed.installed)})`) : null);
+    ...(m.installed && m.installed.installed ? [el('span', { class: 'muted' }, ` (installed ${when(m.installed.installed)})`)] : []));
   const btn = (label, path, cls, confirm) => el('button', {
     type: 'button', class: cls || null,
     onclick: e => confirm ? confirmClick(e.target, label, () => webAction(path)) : webAction(path),

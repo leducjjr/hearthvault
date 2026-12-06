@@ -21,6 +21,7 @@ Version 0.2.0: web search.
 - Updating is smoother: the installer stops the running copy, updates it and starts it again. If an
   older copy is still running after an update, the page shows a banner asking you to restart it,
   and a running copy always serves the page that matches it (no more "Unknown address").
+- Fixed: the private search status no longer ends in a stray "null".
 
 ## v0.1.0
 
