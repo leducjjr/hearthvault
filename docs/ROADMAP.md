@@ -9,6 +9,18 @@
    Qwen template among them) only use the first system message. Fix: merge them into ONE system message
    (all-chats, then chat, then the web note, separated by blank lines); add a smoke-test check that only
    one system message is sent; ask the owner to retest with the weather template.
+
+   **Why it matters (owner's intent): report chats.** The owner sets up dedicated chats for questions he
+   asks often. The chat's own prompt holds the standing instructions: what to gather, how to report it,
+   and context such as "the area" (Willis, TX). He then asks a short question in that chat, for example
+   "What's the forecast?", "What entertainment is happening in the area?" or "What dangerous things
+   happened in the area this past week?", and the chat prompt supplies the rest. The workflow for
+   creating them: ask questions until the output is right, ask the home AI to write a prompt that
+   recreates that output, and save it as the chat's prompt. So the chat prompt must reliably reach the
+   model with every question, and it should outrank the all-chats prompt for format and scope.
+   Ideas to consider once the fix is in: a "Save as this chat's prompt" button on an answer (for the
+   prompt the AI wrote), the web note telling the model to follow the chat prompt's data-gathering
+   steps, and a way to list or pin report chats.
 2. **Resizable screen areas.** Wide tables in answers scroll sideways. Let the user drag to resize: the
    sidebar width (drag handle, remembered per browser), and a wider chat column (a "wide view" toggle or
    a drag handle on the message column, which is capped at about 860px today). Check that wide Markdown
