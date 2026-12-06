@@ -32,6 +32,11 @@
    stopped or failed replies. Users can untick what they don't want to share (thinking is the main one).
    The per-chat Export .md / .json buttons should use the same options (today Markdown leaves thinking out
    and JSON includes it). Remember the last choices.
+4. **New chats keep the Web setting of the chat in focus.** The owner keeps forgetting to turn Web on in a
+   new chat. When **New chat** is clicked while a chat is open, start the new chat with that chat's Web
+   setting (and probably its backend, model and Thinking setting too); with no chat open, use the
+   Defaults in Settings. Consider a Settings choice: "New chats copy the open chat's settings" vs "New
+   chats use the defaults". (Today's workaround: Settings > Defaults for new chats > Web search: On.)
 
 ## Planned
 
