@@ -13,7 +13,10 @@ OpenAI-compatible chat API. Your chats are saved in a file on your PC and go now
 - **Saved chats** with a type-to-filter list, pinning, renaming and full-text search.
 - **Speed you can see:** tokens, tokens per second, time to the first word, and (with Ollama)
   whether the model runs on the GPU or spills over to the slower CPU.
-- **Thinking** from reasoning models is shown separately and folded away.
+- **Web search you approve.** Turn on *Web* for a chat and the model can search and read pages, but
+  each search and each page waits for your **Allow**. Private search (SearXNG) sets itself up with
+  one click: no Docker, no command line. Every outbound request is listed in Settings.
+- **Thinking** from reasoning models is shown separately and folded away, or switched off for speed.
 - **Export** any chat as Markdown or JSON, for your records or to bring to a larger AI for review.
 - **Stop** and **Regenerate**, a **system prompt** per chat, light and dark themes.
 - Standard-library Python only. Nothing to `pip install`. MIT license.
@@ -60,6 +63,30 @@ smaller model or a shorter context length if that happens.
 |---|---|
 | ![Search across all chats](docs/images/search.png) | ![Backends in Settings](docs/images/settings.png) |
 
+### Web search
+
+1. Go to **Settings → Web search** and click **Set up private search**. It downloads SearXNG (free,
+   open-source search) and the parts it needs, about 60 MB, and starts it. That's the only setup:
+   afterwards Local AI Chat starts it when a chat searches and stops it when you close the program.
+   Prefer nothing to install? Choose **Wikipedia only**. Already run SearXNG? Enter its address.
+2. In a chat, click **Web: off** to turn it **on**.
+3. Ask something that needs current or local facts. When the model wants to search or read a page,
+   a card shows the exact search words or address. Nothing is sent until you click **Allow**;
+   **Deny** tells the model no.
+
+| | |
+|---|---|
+| ![The model asks to search; Allow or Deny](docs/images/web-approval.png) | ![The answer with its search results and the page it read](docs/images/web-answer.png) |
+
+The searches and pages are saved with the answer and included in the Markdown export. For safety,
+pages on this PC or your own network can't be read, and web text is passed to the model as untrusted
+data. Small models are hit-and-miss at deciding when to search and at using what they read, so check
+the sources. SearXNG asks search engines on your behalf without an account or cookies; they still
+see the search words and your internet address.
+
+**Thinking: off** (next to the Web switch) skips the thinking step for models that allow it, so quick
+questions are answered in seconds.
+
 ### Backends
 
 Ollama on this PC is set up for you. Add others in **Settings → Backends** (presets for LM Studio
@@ -100,7 +127,11 @@ at the same time through OneDrive can be damaged. Each PC keeps its own chats; u
 move them.
 
 Your messages go only to the backend you pick for each chat. If that backend is on the internet,
-the chat shows an orange **Internet** badge.
+the chat shows an orange **Internet** badge. Web searches and pages read (only in chats with Web on,
+and only after you click Allow) are listed in **Settings → Outbound requests**.
+
+Private search lives in `data\searxng` (Settings shows the folder) and can be removed there with one
+click.
 
 ## Command-line options
 
@@ -112,8 +143,8 @@ Starting it again while it runs just opens the page. If the port is busy it trie
 
 ## Roadmap
 
-See [docs/ROADMAP.md](docs/ROADMAP.md). Next up: web search and page reading with your approval for
-each request, then a local memory database, then side-by-side model comparison.
+See [docs/ROADMAP.md](docs/ROADMAP.md). Next up: a local memory database shared between your PCs,
+then side-by-side model comparison.
 
 ## Development
 
@@ -121,6 +152,7 @@ each request, then a local memory database, then side-by-side model comparison.
 python tests/smoke_test.py         # the whole API against a fake backend, plus the Markdown checks
 node tests/markdown_test.js        # just the Markdown renderer
 python tests/make_screenshots.py   # README screenshots from made-up data (needs Playwright)
+python tests/searxng_test.py       # installs, runs and removes private search for real (slow)
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
@@ -132,5 +164,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 - [Ollama's API documentation](https://docs.ollama.com) for `/api/tags`, `/api/ps` and its
   OpenAI-compatible endpoints.
 - The OpenAI-compatible Chat Completions format, which most self-hosted servers implement.
+- [SearXNG](https://github.com/searxng/searxng) (AGPL-3.0), the private search engine Local AI Chat
+  can download and run for you. It is not included in this repository.
 
 No third-party code is included; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

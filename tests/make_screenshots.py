@@ -7,6 +7,7 @@ Run:  python tests/make_screenshots.py
 """
 
 import json
+import re
 import shutil
 import socket
 import sys
@@ -42,6 +43,14 @@ ANSWER = """Maine Coons are big, friendly cats with a few specific needs.
 
 If you'd like, I can make a weekly care checklist."""
 
+WEB_ANSWER = """Here's what the shelter's adoption page says for this weekend:
+
+- **Adoption event:** Saturday, 10 AM to 4 PM, fees halved for adult cats.
+- **What to bring:** a photo ID and a carrier.
+
+Sources:
+1. Example County Animal Shelter, adoption events (/page.html on the demo site)"""
+
 THINKING = "The user asks about Maine Coon care. Cover grooming, diet, exercise and breed health issues like HCM."
 
 
@@ -68,17 +77,51 @@ class Demo(BaseHTTPRequestHandler):
                 {"name": "qwen3.5:9b", "size": 6_600_000_000, "details": {"parameter_size": "9B", "quantization_level": "Q4_K_M"}},
                 {"name": "gemma4:12b", "size": 8_100_000_000, "details": {"parameter_size": "12B", "quantization_level": "Q4_K_M"}},
                 {"name": "gpt-oss:20b", "size": 13_000_000_000, "details": {"parameter_size": "20.9B", "quantization_level": "MXFP4"}}]})
+        elif self.path.startswith("/searx/search?"):
+            port = self.server.server_address[1]
+            self.send_json({"results": [
+                {"title": "Adoption events | Example County Animal Shelter", "url": f"http://127.0.0.1:{port}/page.html",
+                 "content": "Meet adoptable cats and dogs this Saturday."},
+                {"title": "Cat adoption checklist", "url": "https://example.org/checklist", "content": "What to bring."}]})
+        elif self.path == "/page.html":
+            html = (b"<html><head><title>Adoption events - Example County Animal Shelter</title></head><body>"
+                    b"<h1>Adoption event</h1><p>Saturday, 10 AM to 4 PM. Adult cat fees are halved.</p>"
+                    b"<p>Bring a photo ID and a carrier.</p></body></html>")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(html)
         elif self.path == "/api/ps":
             self.send_json({"models": [{"name": "qwen3.5:9b", "size": 100, "size_vram": 100}]})
         else:
             self.send_json({"data": []})
 
     def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for kind, text in (("reasoning", THINKING), ("content", ANSWER)):
+
+        def send(obj):
+            self.wfile.write(("data: " + json.dumps(obj) + "\n\n").encode())
+            self.wfile.flush()
+
+        if body.get("tools"):           # web search on: search, then read the first result, then answer
+            tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
+            if len(tool_msgs) < 2:
+                if not tool_msgs:
+                    call = {"name": "web_search", "arguments": json.dumps({"query": "cat adoption event this weekend"})}
+                else:
+                    url = re.search(r"https?://\S+", tool_msgs[0]["content"]).group(0)
+                    call = {"name": "read_page", "arguments": json.dumps({"url": url})}
+                send({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": f"c{len(tool_msgs)}", "function": call}]}}]})
+                send({"choices": [], "usage": {"prompt_tokens": 300, "completion_tokens": 20}})
+                self.wfile.write(b"data: [DONE]\n\n")
+                return
+            text_plan = (("content", WEB_ANSWER),)
+        else:
+            text_plan = (("reasoning", THINKING), ("content", ANSWER))
+        for kind, text in text_plan:
             for i in range(0, len(text), 12):
                 self.wfile.write(("data: " + json.dumps({"choices": [{"delta": {kind: text[i:i + 12]}}]}) + "\n\n").encode())
                 self.wfile.flush()
@@ -104,7 +147,9 @@ def main():
     store = app.Store(tmp / "chats.db")
     with store.connect() as c:
         c.execute("UPDATE backends SET base_url=?", (f"http://127.0.0.1:{fport}/v1",))
-    store.save_settings({"default_model": "qwen3.5:9b"})
+    store.save_settings({"default_model": "qwen3.5:9b", "web_provider": "searxng_url",
+                         "web_searxng_url": f"http://127.0.0.1:{fport}/searx"})
+    app.ALLOW_PRIVATE_PAGES = True      # the demo web page is served from this PC
     store.save_backend({"name": "GPU box (living room)", "base_url": "http://192.168.1.40:11434/v1", "kind": "ollama"})
     for title in ("Pond fish stocking options", "Python CSV question", "Barn door hardware"):
         cid = store.create_chat({"title": title, "backend_id": 1, "model": "qwen3.5:9b"})
@@ -136,6 +181,28 @@ def main():
                 page.goto(url + "#/search?q=maine%20coon")
                 page.wait_for_selector("table.dt mark")
                 page.screenshot(path=str(OUT / "search.png"))
+                # web search: approval card, then the finished answer
+                page.goto(url + "#/new")
+                page.wait_for_function("document.querySelector('#status').textContent.includes('models available')")
+                page.click("#webBtn")
+                page.fill("#input", "Is the county shelter having a cat adoption event this weekend?")
+                page.keyboard.press("Enter")
+                page.wait_for_selector(".tool.pending")
+                page.screenshot(path=str(OUT / "web-approval.png"))
+                page.click(".tool.pending >> text=Allow")
+                page.wait_for_selector(".tool.pending >> nth=0")
+                page.wait_for_function("document.querySelectorAll('.tool').length === 2")
+                page.click(".tool.pending >> text=Allow")
+                page.wait_for_selector(".msg.assistant .tools .tool.done >> nth=1", timeout=15000)
+                page.wait_for_function("document.querySelector('#sendBtn').textContent === 'Send'")
+                page.click(".tool.done details summary")
+                page.screenshot(path=str(OUT / "web-answer.png"))
+                page.goto(url + "#/settings")
+                page.wait_for_selector("#requestTable table")
+                page.select_option("#wProvider", "searxng")      # what a new user sees (not saved)
+                page.evaluate("document.querySelector('#toast').hidden = true")
+                page.locator("#webPanel").scroll_into_view_if_needed()
+                page.screenshot(path=str(OUT / "settings-web.png"))
                 page.goto(url + "#/settings")
                 page.wait_for_selector("#backendTable table")
                 page.locator("tr", has_text="Ollama (this PC)").get_by_role("button", name="Test").click()

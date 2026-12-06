@@ -93,6 +93,25 @@ section { min-height: 0; }
 .pickers { display: flex; gap: 12px; align-items: end; margin-top: 8px; flex-wrap: wrap; }
 .pickers label { width: 240px; }
 #modelInfo { font-size: 13px; padding-bottom: 8px; }
+.switches { display: flex; gap: 8px; align-items: center; padding-bottom: 2px; }
+#webBtn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+#thinkSel { width: auto; }
+.tools { margin: 4px 0 10px; display: grid; gap: 8px; }
+.tool { border: 1px solid var(--line); border-left: 4px solid var(--network); border-radius: 8px; padding: 8px 12px; background: var(--bg2); }
+.tool.pending { border-left-color: var(--internet); box-shadow: var(--shadow); }
+.tool.done { border-left-color: var(--local); }
+.tool.denied, .tool.timeout { border-left-color: var(--muted); }
+.tool.error { border-left-color: var(--danger); }
+.tool .what { word-break: break-word; }
+.tool .what code { font-size: 13px; }
+.tool .state { font-size: 13px; color: var(--muted); margin-top: 3px; }
+.tool .row { margin-top: 6px; }
+.tool details { font-size: 13px; margin-top: 4px; }
+.tool details li { margin: 2px 0; }
+.note { font-size: 13px; color: var(--warn); }
+#wSteps { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 220px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; }
+.state-running { color: var(--local); font-weight: 600; }
+.state-bad { color: var(--danger); font-weight: 600; }
 .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
 .badge.local { color: var(--local); }
 .badge.network { color: var(--network); }

@@ -9,6 +9,16 @@ Your messages go only to the backend you choose for each chat. API keys for back
 plain text in `data/chats.db` on your PC (protect the folder as you would any private file) and are
 never sent to the page.
 
+## Web search
+
+Web search is off unless you turn it on for a chat, and every search and page read waits for your
+approval. Pages on this PC or your own network (127.x, 10.x, 192.168.x and similar) can't be read, even
+after redirects, so a web page can't steer the model to your router or other devices. Page text is
+sent to the model marked as untrusted data, but small models can still be misled by what they read:
+check the sources listed with an answer. The private SearXNG that Local AI Chat can install listens
+on `127.0.0.1` only, has its own secret key, and stops when Local AI Chat stops. Every outbound request
+is listed in Settings.
+
 ## Reporting a problem
 
 Please report security problems **privately**, not in a public issue:

@@ -19,6 +19,20 @@ complete.
 - **Other sites must not be able to drive the app:** `allowed_host` (DNS rebinding) and
   `allowed_origin` (Origin must be ours; POST/PUT/PATCH must be `application/json`); no CORS.
   Requests to local/private backends bypass any proxy (`open_url`).
+- **Web access is opt-in and approved per request.** Chats have `web` (off by default). Every
+  `web_search` and `read_page` tool call waits in `Approvals` for Allow/Deny (10-minute timeout,
+  closing the page denies). Never add a path that sends a search or fetches a page without an
+  approval, except the user's own Test search in Settings. Log every outbound request
+  (`Store.log_request`), including declined ones ("not sent") and setup downloads.
+- **read_page can't reach this PC or the user's network** (`check_public`, re-checked on every
+  redirect by `SafeRedirect`). Only tests set `ALLOW_PRIVATE_PAGES`. Page and search text goes to
+  the model labelled as untrusted data.
+- **Private search (SearXNG) is downloaded at run time, never committed** (AGPL). `SearxManager`
+  installs it into `data/searxng` (zip from GitHub, venv, `pip install -r requirements.txt`),
+  writes `settings.yml` (127.0.0.1, JSON on, limiter off, own secret) and `runner.py` (a `pwd` shim
+  for Windows; exits when its stdin closes, so it dies with Local AI Chat). It must stay usable by
+  non-technical people: no Docker, no command line, progress shown in Settings. The Windows side is
+  only verifiable on the owner's PC; ask him to test after changing it.
 - **API keys never reach the page** (`Store.backends` drops them; exports leave them out).
 - **Standard library only**, Python 3.9+. Plain HTML/CSS/JS in `web/`, no build step, no libraries.
   If a library is ever needed, vendor it and list it in `THIRD_PARTY_NOTICES.md`.
@@ -49,7 +63,8 @@ complete.
 
 `local_ai_chat.py` (top to bottom):
 
-1. **Store**: SQLite (`data/chats.db`, WAL). Tables `meta`, `settings`, `backends`, `chats`,
+1. **Store**: SQLite (`data/chats.db`, WAL). `MIGRATIONS` adds new columns to older databases.
+   Tables `meta`, `settings`, `backends`, `chats` (with `web`, `think`), `requests` (outbound log),
    `messages` (with `thinking`, token counts, `tokens_estimated`, `first_token_ms`, `duration_ms`,
    `tokens_per_sec`, `gpu_percent`, `status` ok/stopped/error, `error`). One connection per call.
    First run adds "Ollama (this PC)" and makes it the default.
@@ -57,9 +72,18 @@ complete.
    (Ollama: native `/api/tags` for sizes, else `/v1/models`), `ollama_gpu_percent` (`/api/ps`,
    like `ollama ps`), `stream_chat` (SSE from `/chat/completions` with
    `stream_options.include_usage`; `reasoning_content` or `reasoning` deltas are thinking).
-3. **Export**: `chat_markdown` (no thinking), `chat_json`, `export_envelope`.
+2b. **Web search**: `TOOLS`, `WEB_NOTE` (today's date, use sparingly, untrusted data, cite
+   sources), providers (`search_searxng`, `search_wikipedia`; setting `web_provider`:
+   `searxng` managed / `searxng_url` / `wikipedia`), `read_page` (`PageText` HTML to text,
+   3 MB / 8,000-character caps, web pages only), `SearxManager`, `Approvals`.
+3. **Export**: `chat_markdown` (no thinking; lists web activity via `describe_tool`), `chat_json`,
+   `export_envelope`.
 4. **Handler**: routes in `ROUTES`. `api_send` saves the user message, streams NDJSON lines
-   (`start`, `thinking`, `text`, `done`) and saves the reply with stats. The Stop button aborts the
+   (`start`, `thinking`, `text`, `tool_request`, `tool_status`, `note`, `ping`, `done`) and saves the
+   reply with stats and `tools` (JSON list of what was asked, allowed and found). With web on it loops
+   up to `MAX_TOOL_ROUNDS`: model round, tool calls (each approved), results back as `tool` messages;
+   later turns send only the answers. A model that rejects `tools` is asked again without them (with
+   a note); `think='off'` sends `reasoning_effort: none` to Ollama only. The Stop button aborts the
    fetch; the next write fails and the partial reply is saved as `stopped`. Errors are saved as
    `status='error'` and left out of the history sent to the model. Regenerate drops the replies
    after the last user message. First message names a "New chat".
@@ -68,7 +92,8 @@ complete.
 `web/app.js`: helpers (`el`, `api`, `toast`, `confirmClick`), a safe Markdown renderer
 (`md`; escapes first; tested by `tests/markdown_test.js`), `makeTable`, state `S`, sidebar,
 chat view (`send` reads the NDJSON stream and re-renders with `requestAnimationFrame`;
-`refreshChat` reloads from the server afterwards), search view, settings view, hash routing
+`refreshChat` reloads from the server afterwards), search view, settings view (web search panel polls setup progress; outbound requests table), web
+tool cards (`toolCard`, `fillToolState`, `decide`), hash routing
 (`#/new`, `#/chat/ID[/mID]`, `#/search?q=`, `#/settings`).
 
 ## Testing
@@ -76,13 +101,16 @@ chat view (`send` reads the NDJSON stream and re-renders with `requestAnimationF
 `python tests/smoke_test.py` starts a fake backend (OpenAI-compatible plus Ollama's `/api/tags`
 and `/api/ps`; models `tiny`, `slow`, `broken`; a `/secure/` path needing an API key) and the app
 on free ports, and checks the security rules, backends and keys, streaming, thinking, stats,
-history, Regenerate, Stop, errors, search, exports, pinning, deleting and settings. It also runs
+history, Regenerate, Stop, errors, search, exports, pinning, deleting, settings, and web search
+(fake SearXNG, Wikipedia and web page on the fake server; a `searcher` model that searches, reads,
+then answers; `notools`; Allow, Deny, closing the page while waiting, the page safety checks,
+the outbound log and the database upgrade). It also runs
 `tests/markdown_test.js` when Node.js is installed and `tests/ui_test.py` (browser checks with
 Playwright, using the `Demo` backend from `make_screenshots.py`; skipped without Playwright). Add
-a browser check there for page-only bugs.
+a browser check there for page-only bugs. `tests/searxng_test.py` installs, starts, stops and
+removes the real private search (slow; set `LOCAL_AI_CHAT_SEARXNG_ZIP` to use a local zip).
 
 ## Roadmap
 
-[`docs/ROADMAP.md`](docs/ROADMAP.md). Planned: web search with per-request approval (v2), a
-local memory database (v3; shared through OneDrive with one log file per machine, each memory
+[`docs/ROADMAP.md`](docs/ROADMAP.md). Done: v0.2.0 web search. Planned: a local memory database (v3; shared through OneDrive with one log file per machine, each memory
 recording its machine and a general or machine-specific scope; see the roadmap), side-by-side model comparison.

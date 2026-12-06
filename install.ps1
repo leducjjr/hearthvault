@@ -36,7 +36,8 @@ function ShellFolder($name) {
 function PyArgs($p) { if ($p -like '*\py.exe') { return @('-3') } else { return @() } }   # the py launcher wants -3
 
 function Find-Python {
-    # Returns the path of a Python launcher or interpreter that is 3.9 or newer, or $null.
+    # Returns the path of a Python launcher or interpreter that is 3.10 or newer, or $null.
+    # (3.10+ because private web search, SearXNG, needs it.)
     $candidates = @()
     foreach ($n in 'py', 'python') {
         $c = Get-Command $n -ErrorAction SilentlyContinue
@@ -47,7 +48,7 @@ function Find-Python {
         if (-not $p -or -not (Test-Path $p) -or $p -like '*WindowsApps*') { continue }   # skip the Store stub
         $v = & $p @(PyArgs $p) -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null
         if ($v -match '^(\d+)\.(\d+)') {
-            if ([int]$Matches[1] -gt 3 -or ([int]$Matches[1] -eq 3 -and [int]$Matches[2] -ge 9)) { return $p }
+            if ([int]$Matches[1] -gt 3 -or ([int]$Matches[1] -eq 3 -and [int]$Matches[2] -ge 10)) { return $p }
         }
     }
     return $null
@@ -118,7 +119,7 @@ $py = Find-Python
 if ($py) {
     Say "Found Python: $py" Green
 } else {
-    Say 'Python 3.9 or newer is needed. It will be installed for your user only, with winget.'
+    Say 'Python 3.10 or newer is needed. It will be installed for your user only, with winget.'
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         Say 'winget is not available. Install Python from https://www.python.org/downloads/windows/ (tick "Add python.exe to PATH"), then run this installer again.' Red
         return

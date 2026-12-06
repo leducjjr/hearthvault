@@ -64,6 +64,35 @@ def main():
             page.wait_for_selector(".msg.assistant")
             page.wait_for_function("document.querySelector('#modelInp').value !== ''", timeout=5000)
             check(page.input_value("#modelInp") == "qwen3.5:9b", "a reopened chat shows its model")
+            # Web search: Allow both requests, then check the saved answer and Settings.
+            with store.connect() as db:
+                db.execute("UPDATE settings SET value='searxng_url' WHERE key='web_provider'")
+                db.execute("UPDATE settings SET value=? WHERE key='web_searxng_url'", (f"http://127.0.0.1:{fport}/searx",))
+            app.ALLOW_PRIVATE_PAGES = True
+            page.goto(f"http://127.0.0.1:{port}/#/new")
+            page.reload()
+            page.wait_for_function("document.querySelector('#status').textContent.includes('model available')")
+            page.click("#webBtn")
+            check(page.text_content("#webBtn") == "Web: on", "the Web switch turns on")
+            page.fill("#input", "Any adoption events?")
+            page.keyboard.press("Enter")
+            page.wait_for_selector(".tool.pending")
+            check("Search the web for" in page.text_content(".tool.pending"), "an Allow/Deny card shows the search words")
+            page.click(".tool.pending >> text=Allow")
+            page.wait_for_function("document.querySelectorAll('.tool').length === 2", timeout=10000)
+            check("/page.html" in page.text_content(".tool.pending"), "the page card shows the full address")
+            page.click(".tool.pending >> text=Allow")
+            page.wait_for_function("document.querySelector('#sendBtn').textContent === 'Send'", timeout=20000)
+            page.wait_for_selector(".msg.assistant .tool.done >> nth=1")
+            check(page.locator(".msg.assistant .tool.done").count() == 2, "both cards are saved with the answer")
+            check("Adoption event" in page.text_content(".msg.assistant:last-child .md:last-child"), "the answer follows the cards")
+            page.goto(f"http://127.0.0.1:{port}/#/settings")
+            page.wait_for_selector("#requestTable table")
+            check(page.locator("#requestTable tbody tr").count() == 2, "Settings lists the two outbound requests")
+            page.select_option("#wProvider", "searxng")
+            check(page.locator("#wButtons >> text=Set up private search").count() == 1,
+                  "private search offers a Set up button when it isn't installed")
+            app.ALLOW_PRIVATE_PAGES = False
             b.close()
     finally:
         fake.shutdown()

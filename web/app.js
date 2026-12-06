@@ -236,7 +236,8 @@ function makeTable({ columns, rows, placeholder = 'Type to filter', onRowClick, 
 const S = {
   settings: {}, backends: [], presets: [], dataFile: '',
   chats: [], chat: null,                      // chat = saved chat with messages
-  draft: { backend_id: null, model: '', system_prompt: '' },   // a new chat before its first message
+  draft: { backend_id: null, model: '', system_prompt: '', web: 0, think: '' },   // a new chat before its first message
+  web: null,                                  // web search settings and private-search status
   models: {},                                 // backend id -> [{id, size, params, quant}]
   modelErr: {},                               // backend id -> error text
   streaming: null,                            // AbortController while a reply streams
@@ -322,7 +323,8 @@ function newChat() {
   if (S.streaming) S.streaming.abort();
   S.chat = null;
   S.draft = { backend_id: Number(S.settings.default_backend_id) || (S.backends[0] && S.backends[0].id) || null,
-    model: S.settings.default_model || '', system_prompt: S.settings.default_system_prompt || '' };
+    model: S.settings.default_model || '', system_prompt: S.settings.default_system_prompt || '',
+    web: S.settings.default_web === '1' ? 1 : 0, think: S.settings.default_think === 'off' ? 'off' : '' };
   showView('chatView');
   drawChatHeader();
   drawMessages();
@@ -342,6 +344,9 @@ function drawChatHeader() {
   $('#pinBtn').disabled = $('#deleteBtn').disabled = !S.chat;
   $('#pinBtn').textContent = S.chat && S.chat.pinned ? 'Unpin' : 'Pin';
   $('#sysBtn').classList.toggle('on', !!(c.system_prompt || '').trim());
+  $('#webBtn').setAttribute('aria-pressed', c.web ? 'true' : 'false');
+  $('#webBtn').textContent = c.web ? 'Web: on' : 'Web: off';
+  $('#thinkSel').value = c.think === 'off' ? 'off' : '';
   $('#sysText').value = c.system_prompt || '';
   const b = backendById(c.backend_id);
   const badge = $('#whereBadge');
@@ -398,11 +403,65 @@ async function setModel(id) {
   showModelInfo();
 }
 
+/* ---- web tool cards ---- */
+
+const TOOL_STATE = {
+  pending: 'Nothing is sent until you choose.',
+  working: null,
+  denied: 'Declined. Nothing was sent.',
+  timeout: 'Not answered in time. Nothing was sent.',
+};
+
+function toolCard(t, approvalId) {
+  const isSearch = t.name === 'web_search';
+  const what = isSearch
+    ? el('div', { class: 'what' }, el('b', {}, 'Search the web for '), '“', t.query || '', '”')
+    : el('div', { class: 'what' }, el('b', {}, 'Read this page: '),
+        el('a', { href: t.url, target: '_blank', rel: 'noopener noreferrer' }, t.url || ''));
+  const card = el('div', { class: 'tool ' + (approvalId ? 'pending' : t.status), 'data-approval': approvalId || null }, what);
+  if (approvalId) {
+    const allow = el('button', { type: 'button', class: 'primary', onclick: () => decide(card, approvalId, true) }, 'Allow');
+    const deny = el('button', { type: 'button', onclick: () => decide(card, approvalId, false) }, 'Deny');
+    card.append(el('div', { class: 'row' }, allow, deny, el('span', { class: 'muted' }, TOOL_STATE.pending)));
+    setTimeout(() => allow.focus(), 50);
+  } else fillToolState(card, t);
+  return card;
+}
+
+function fillToolState(card, t, working) {
+  card.querySelectorAll('.row, .state, details').forEach(n => n.remove());
+  card.className = 'tool ' + (working ? 'working' : t.status);
+  const isSearch = t.name === 'web_search';
+  let text;
+  if (working) text = isSearch ? 'Allowed. Searching…' : 'Allowed. Reading the page…';
+  else if (t.status === 'done') text = isSearch ? `Found ${t.summary || 'results'}.` : `Read ${t.summary || 'the page'}${t.title && t.title !== t.url ? ': ' + t.title : ''}.`;
+  else if (t.status === 'error') text = "Didn't work: " + (t.error || 'unknown problem');
+  else text = TOOL_STATE[t.status] || t.status;
+  card.append(el('div', { class: 'state' }, text));
+  if (!working && isSearch && t.results && t.results.length) {
+    card.append(el('details', {}, el('summary', {}, 'Results'), el('ol', {}, t.results.map(r =>
+      el('li', {}, el('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, r.title || r.url))))));
+  }
+}
+
+async function decide(card, approvalId, allow) {
+  card.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  try { await api('POST', `/api/approvals/${approvalId}`, { allow }); }
+  catch (e) { toast(e.message, true); card.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
+}
+
+function parseTools(m) {
+  if (Array.isArray(m.tools)) return m.tools;
+  try { return m.tools ? JSON.parse(m.tools) : []; } catch (e) { return []; }
+}
+
 function messageEl(m) {
   const mine = m.role === 'user';
   const who = el('div', { class: 'who' }, el('b', {}, mine ? 'You' : (m.model || 'Assistant')), ' · ', when(m.created));
   const body = el('div', { class: 'body' });
   if (m.thinking) body.append(el('details', { class: 'thinking' }, el('summary', {}, 'Thinking'), el('div', { class: 'md', html: md(m.thinking) })));
+  const tools = parseTools(m);
+  if (tools.length) body.append(el('div', { class: 'tools' }, tools.map(t => toolCard(t))));
   body.append(el('div', { class: 'md', html: md(m.content) }));
   if (m.status === 'stopped') body.append(el('div', { class: 'stopped' }, 'Stopped before the end.'));
   if (m.status === 'error') body.append(el('div', { class: 'error' }, m.error || 'Something went wrong.'));
@@ -447,7 +506,7 @@ function nearBottom(box) { return box.scrollHeight - box.scrollTop - box.clientH
 async function ensureChat() {
   if (S.chat) return S.chat;
   const d = S.draft;
-  const c = await api('POST', '/api/chats', { backend_id: d.backend_id, model: d.model, system_prompt: d.system_prompt });
+  const c = await api('POST', '/api/chats', { backend_id: d.backend_id, model: d.model, system_prompt: d.system_prompt, web: d.web, think: d.think });
   c.messages = [];
   S.chat = c;
   S.chats.unshift({ id: c.id, title: c.title, pinned: 0, updated: c.updated, model: c.model, backend_id: c.backend_id, message_count: 0 });
@@ -483,9 +542,10 @@ async function send(regenerate = false) {
   const thinkBox = el('div', { class: 'md' });
   const think = el('details', { class: 'thinking', open: true, hidden: true }, el('summary', {}, 'Thinking…'), thinkBox);
   const textBox = el('div', { class: 'md typing' });
+  const toolsBox = el('div', { class: 'tools', hidden: true });
   const live = el('div', { class: 'msg assistant' },
     el('div', { class: 'who' }, el('b', {}, chat.model), ' · ', when(new Date().toISOString())),
-    el('div', { class: 'body' }, think, textBox));
+    el('div', { class: 'body' }, think, toolsBox, textBox));
   box.append(live);
   box.scrollTop = box.scrollHeight;
 
@@ -527,6 +587,18 @@ async function send(regenerate = false) {
           if (ev.chat.title !== chat.title) { chat.title = ev.chat.title; drawChatHeader(); }
         } else if (ev.type === 'thinking') { thinking += ev.text; redraw(); }
         else if (ev.type === 'text') { answer += ev.text; redraw(); }
+        else if (ev.type === 'tool_request') {
+          if (answer && !answer.endsWith('\n\n')) answer += '\n\n';
+          toolsBox.hidden = false;
+          toolsBox.append(toolCard(ev.tool, ev.approval_id));
+          box.scrollTop = box.scrollHeight;
+        } else if (ev.type === 'tool_status') {
+          const card = toolsBox.querySelector(`[data-approval="${ev.approval_id}"]`);
+          if (card) fillToolState(card, ev.tool || {}, ev.status === 'working');
+        } else if (ev.type === 'note') {
+          toolsBox.hidden = false;
+          toolsBox.append(el('div', { class: 'note' }, ev.text));
+        }
       }
     }
   } catch (e) {
@@ -634,7 +706,14 @@ async function openSettings() {
   $('#dModel').value = S.settings.default_model || '';
   $('#dSystem').value = S.settings.default_system_prompt || '';
   $('#dTheme').value = S.settings.theme || 'auto';
+  $('#dWeb').value = S.settings.default_web === '1' ? '1' : '0';
+  $('#dThink').value = S.settings.default_think === 'off' ? 'off' : '';
   fillDefaultModels();
+  await loadWeb();
+  $('#wProvider').value = S.web.provider;
+  $('#wUrl').value = S.web.searxng_url || '';
+  drawWebSettings();
+  drawRequests();
   $('#dataFile').textContent = S.dataFile;
 }
 
@@ -685,6 +764,71 @@ function fillBackendForm(b, preset) {
   if (b || preset) $('#bName').focus();
 }
 
+/* ---- web search settings ---- */
+
+async function loadWeb() {
+  try { S.web = await api('GET', '/api/websearch'); } catch (e) { toast(e.message, true); }
+  return S.web;
+}
+
+let webPoll = null;
+function drawWebSettings() {
+  const w = S.web, m = w.managed, provider = $('#wProvider').value;
+  $('#wManaged').hidden = provider !== 'searxng';
+  $('#wUrlBox').hidden = provider !== 'searxng_url';
+  const labels = {
+    not_installed: ['Not set up yet.', ''], installing: ['Setting up… you can keep using chats meanwhile.', ''],
+    starting: ['Starting…', ''], running: ['Running on this PC.', 'state-running'], stopped: ['Set up, not running. It starts by itself when a chat searches.', ''],
+  };
+  const [text, cls] = labels[m.state] || [m.state, ''];
+  $('#wState').replaceChildren(el('span', { class: m.error ? 'state-bad' : cls }, m.error ? 'Problem: ' + m.error : text),
+    m.installed && m.installed.installed ? el('span', { class: 'muted' }, ` (installed ${when(m.installed.installed)})`) : null);
+  const btn = (label, path, cls, confirm) => el('button', {
+    type: 'button', class: cls || null,
+    onclick: e => confirm ? confirmClick(e.target, label, () => webAction(path)) : webAction(path),
+  }, label);
+  const busy = m.state === 'installing' || m.state === 'starting';
+  const buttons = [];
+  if (!m.python_ok) buttons.push(el('span', { class: 'state-bad' }, `Needs Python 3.10 or newer (this PC has ${m.python}). Run the installer again, or use Wikipedia.`));
+  else if (busy) buttons.push(el('span', { class: 'muted' }, 'Working…'));
+  else if (m.state === 'not_installed') buttons.push(btn('Set up private search', 'setup', 'primary'));
+  else {
+    if (m.state === 'running') buttons.push(btn('Stop', 'stop')); else buttons.push(btn('Start', 'start', 'primary'));
+    buttons.push(btn('Update to the newest version', 'setup'));
+    buttons.push(btn('Remove', 'remove', 'danger', true));
+  }
+  $('#wButtons').replaceChildren(...buttons);
+  $('#wSteps').hidden = !m.steps.length;
+  $('#wSteps').textContent = m.steps.join('\n');
+  clearTimeout(webPoll);
+  if (busy && !$('#settingsView').hidden) webPoll = setTimeout(async () => { await loadWeb(); drawWebSettings(); if (!S.web.managed.state.match(/ing$/)) drawRequests(); }, 1500);
+}
+
+async function webAction(path) {
+  try { const r = await api('POST', `/api/websearch/${path}`); S.web.managed = r.managed; }
+  catch (e) { toast(e.message, true); }
+  drawWebSettings();
+  if (path === 'remove') toast('Private search removed.');
+}
+
+async function drawRequests() {
+  let rows = [];
+  try { rows = await api('GET', '/api/requests'); } catch (e) { toast(e.message, true); }
+  const KIND = { search: 'Search', page: 'Read page', setup: 'Setup download' };
+  $('#requestTable').replaceChildren(makeTable({
+    rows, placeholder: 'Filter requests', empty: 'Nothing has been sent yet.', sortKey: 'created', sortDir: -1,
+    columns: [
+      { key: 'created', label: 'When', nowrap: true, render: r => when(r.created) },
+      { key: 'kind', label: 'What', value: r => KIND[r.kind] || r.kind },
+      { key: 'target', label: 'Search words or address', render: r => r.kind === 'search' ? r.target : el('code', {}, r.target) },
+      { key: 'provider', label: 'Sent to' },
+      { key: 'status', label: 'Result', value: r => r.status === 'declined' ? 'Declined, not sent' : [r.status === 'ok' ? 'OK' : r.status, r.detail].filter(Boolean).join(': ') },
+      { key: 'chat_title', label: 'Chat', render: r => r.chat_id ? el('a', { href: `#/chat/${r.chat_id}` }, r.chat_title || 'Deleted chat') : '' },
+      { key: 'duration_ms', label: 'Time', nowrap: true, value: r => r.duration_ms ? (r.duration_ms / 1000).toFixed(1) + ' s' : '', sort: r => r.duration_ms },
+    ],
+  }));
+}
+
 /* ============================================================================ wiring */
 
 function route() {
@@ -731,6 +875,19 @@ function wire() {
     try { await patchChat({ system_prompt: $('#sysText').value }); $('#sysPanel').hidden = true; toast('System prompt saved for this chat.'); }
     catch (e) { toast(e.message, true); }
   });
+
+  $('#webBtn').addEventListener('click', async () => {
+    const on = !current().web;
+    try { await patchChat({ web: on ? 1 : 0 }); } catch (e) { toast(e.message, true); return; }
+    if (on) {
+      await loadWeb();
+      const w = S.web;
+      if (w.provider === 'searxng' && w.managed.state === 'not_installed')
+        toast('Web is on. Private search isn\'t set up yet: go to Settings, Web search, and click Set up (or choose Wikipedia).', true);
+      else toast('Web is on. The model will ask before every search or page.');
+    }
+  });
+  $('#thinkSel').addEventListener('change', e => patchChat({ think: e.target.value }).catch(err => toast(err.message, true)));
 
   $('#backendInp').addEventListener('change', async e => {
     const b = S.backends.find(x => x.name === e.target.value);
@@ -780,12 +937,40 @@ function wire() {
     const b = S.backends.find(x => x.name === $('#dBackend').value);
     try {
       S.settings = await api('PUT', '/api/settings', { default_backend_id: b ? b.id : '', default_model: $('#dModel').value.trim(),
-        default_system_prompt: $('#dSystem').value, theme: $('#dTheme').value });
+        default_system_prompt: $('#dSystem').value, theme: $('#dTheme').value,
+        default_web: $('#dWeb').value, default_think: $('#dThink').value });
       document.documentElement.dataset.theme = S.settings.theme;
       toast('Defaults saved. New chats will use them.');
     } catch (err) { toast(err.message, true); }
   });
   $('#dTheme').addEventListener('change', e => { document.documentElement.dataset.theme = e.target.value; });
+  $('#wProvider').addEventListener('change', drawWebSettings);
+  $('#wSave').addEventListener('click', async () => {
+    try {
+      S.settings = await api('PUT', '/api/settings', { web_provider: $('#wProvider').value, web_searxng_url: $('#wUrl').value.trim() });
+      await loadWeb(); drawWebSettings();
+      toast('Web search settings saved.');
+    } catch (e) { toast(e.message, true); }
+  });
+  $('#wTestForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const q = $('#wTestQ').value.trim();
+    if (!q) return;
+    if ($('#wProvider').value !== S.web.provider) { toast('Click Save first, so the test uses this choice.', true); return; }
+    const out = $('#wTestOut');
+    out.replaceChildren(el('p', { class: 'muted' }, 'Searching…'));
+    try {
+      const r = await api('GET', '/api/websearch/test?q=' + encodeURIComponent(q));
+      out.replaceChildren(el('p', { class: 'muted' }, `${r.results.length} results from ${r.provider}`), makeTable({
+        rows: r.results, placeholder: 'Filter results', empty: 'No results.',
+        columns: [
+          { key: 'title', label: 'Title', render: x => el('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer' }, x.title || x.url), value: x => x.title },
+          { key: 'snippet', label: 'Snippet' },
+        ],
+      }));
+    } catch (err) { out.replaceChildren(el('p', { class: 'state-bad' }, err.message)); }
+    drawRequests();
+  });
 }
 
 async function start() {

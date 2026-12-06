@@ -4,7 +4,24 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
-First version (planned as v0.1.0):
+Version 0.2.0: web search.
+
+- **Web: on/off** per chat (off by default). The model can search the web and read pages, and every
+  search and every page waits for your **Allow** or **Deny**; nothing is sent until you choose.
+  Results and pages read are kept with the answer and listed in the Markdown export.
+- **Private search that sets itself up:** Settings, Web search, **Set up private search** installs
+  SearXNG on this PC (no Docker, no technical steps), starts it when a chat needs it, stops it with
+  the program, and updates or removes it with one click. Wikipedia and your own SearXNG server are
+  other choices.
+- **Outbound requests** table in Settings: every search, page and setup download, with its chat.
+- **Thinking: off** per chat (and as a default) for faster answers from models that think first.
+- Safety: pages on this PC or your network can't be read, web text is marked as untrusted data for
+  the model, and a model without tool support answers without the web and says so.
+- The Windows installer now makes sure Python is 3.10 or newer (needed by SearXNG).
+
+## v0.1.0
+
+First version:
 
 - Chat with any OpenAI-compatible backend (Ollama, LM Studio, llama.cpp server and others), with replies
   streaming in as they are written, Stop and Regenerate.

@@ -11,6 +11,9 @@ Also runs tests/markdown_test.js when Node.js is installed.
 
 import http.client
 import json
+import re
+import sqlite3
+import urllib.parse
 import shutil
 import socket
 import subprocess
@@ -72,6 +75,32 @@ class FakeAI(BaseHTTPRequestHandler):
                                                "details": {"parameter_size": "1B", "quantization_level": "Q4_K_M"}}]})
         if self.path == "/api/ps":
             return self.send_json({"models": [{"name": "tiny:1b", "size": 100, "size_vram": 100}]})
+        port = self.server.server_address[1]
+        if self.path.startswith("/searx/search?"):          # a SearXNG server
+            q = urllib.parse.parse_qs(self.path.split("?", 1)[1])
+            if q.get("format") != ["json"]:
+                return self.send_json({"error": "format"}, 403)
+            return self.send_json({"query": q["q"][0], "unresponsive_engines": [], "results": [
+                {"title": "Maine <b>Coon</b> care", "url": f"http://127.0.0.1:{port}/page.html", "content": "Brush often"},
+                {"title": "Other", "url": f"http://127.0.0.1:{port}/file.pdf", "content": "A PDF"},
+                {"title": "Not a web address", "url": "javascript:alert(1)", "content": "x"}]})
+        if self.path.startswith("/deadsearx/search?"):
+            return self.send_json({"results": [], "unresponsive_engines": [["duckduckgo", "timeout"]]})
+        if self.path.startswith("/wiki/w/api.php?"):
+            return self.send_json({"query": {"search": [{"title": "Maine Coon", "snippet": "a <span>large</span> cat"}]}})
+        if self.path == "/page.html":
+            html = ("<html><head><title>Coon Care Guide</title><script>var secret=1;</script><style>p{}</style></head>"
+                    "<body><nav>Menu Home About</nav><h1>Caring for Maine Coons</h1><p>Brush them twice a week.</p>"
+                    "<ul><li>Big food bowl</li></ul><footer>Copyright</footer></body></html>").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            return self.wfile.write(html)
+        if self.path == "/file.pdf":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.end_headers()
+            return self.wfile.write(b"%PDF-1.4")
         self.send_json({"error": "nope"}, 404)
 
     def do_POST(self):
@@ -80,6 +109,8 @@ class FakeAI(BaseHTTPRequestHandler):
         model = body.get("model")
         if model == "broken":
             return self.send_json({"error": {"message": "model 'broken' not found"}}, 404)
+        if model == "notools" and body.get("tools"):
+            return self.send_json({"error": {"message": "registry.ollama.ai/library/notools does not support tools"}}, 400)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -89,7 +120,23 @@ class FakeAI(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         try:
-            if model == "slow":
+            if model == "searcher" and body.get("tools"):
+                tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
+                if not tool_msgs:            # 1: search, with the arguments sent in two pieces
+                    chunk({"choices": [{"delta": {"content": "Let me look that up."}}]})
+                    query = body["messages"][-1]["content"]
+                    args = json.dumps({"query": query})
+                    chunk({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_a", "type": "function",
+                                                                  "function": {"name": "web_search", "arguments": args[:9]}}]}}]})
+                    chunk({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": args[9:]}}]}}]})
+                elif len(tool_msgs) == 1 and "http" in tool_msgs[0]["content"]:   # 2: read the first result
+                    url = re.search(r"https?://\S+", tool_msgs[0]["content"]).group(0)
+                    chunk({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_b", "type": "function",
+                                                                  "function": {"name": "read_page", "arguments": {"url": url}}}]}}]})
+                else:                        # 3: answer from what came back
+                    chunk({"choices": [{"delta": {"content": "ANSWER from: " + tool_msgs[-1]["content"][:300]}}]})
+                chunk({"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 5}})
+            elif model == "slow":
                 for i in range(200):
                     chunk({"choices": [{"delta": {"content": f"word{i} "}}]})
                     time.sleep(0.03)
@@ -325,6 +372,170 @@ def run(tmp):
     st, full = c.req("GET", f"/api/chats/{bad['id']}")
     check(full["backend_id"] is None, "deleting a backend leaves its chats readable")
     check(c.req("POST", f"/api/chats/{bad['id']}/send", {"content": "x"})[0] == 400, "...and asks for a new backend")
+
+    print("\nWeb search (v2)")
+    app.ALLOW_PRIVATE_PAGES = False
+    blocked = None
+    for target in (f"http://127.0.0.1:{fake_port}/page.html", "http://192.168.1.1/admin", "http://localhost/"):
+        try:
+            app.check_public(target)
+        except app.WebError:
+            continue
+        blocked = target
+    check(blocked is None, "pages on this PC or your network can't be read (blocks 127.0.0.1, 192.168.x, localhost)")
+    try:
+        app.check_public("file:///etc/passwd")
+        check(False, "only http(s) pages can be read")
+    except app.WebError:
+        check(True, "only http(s) pages can be read")
+    app.ALLOW_PRIVATE_PAGES = True       # the fake web site below runs on this PC
+
+    page = app.read_page(f"http://127.0.0.1:{fake_port}/page.html")
+    check(page["title"] == "Coon Care Guide" and "Brush them twice a week." in page["text"], "a page becomes plain text with its title")
+    check("secret" not in page["text"] and "Menu Home" not in page["text"] and "Copyright" not in page["text"],
+          "scripts, menus and footers are left out")
+    check("# Caring for Maine Coons" in page["text"] and "- Big food bowl" in page["text"], "headings and lists keep their shape")
+    try:
+        app.read_page(f"http://127.0.0.1:{fake_port}/file.pdf")
+        check(False, "non-web-page files are refused")
+    except app.WebError as e:
+        check("not a web page" in str(e), "non-web-page files are refused")
+
+    st, ws = c.req("GET", "/api/websearch")
+    check(st == 200 and ws["provider"] == "searxng" and ws["managed"]["state"] == "not_installed",
+          "private search starts out not set up")
+    st, err = c.req("GET", "/api/websearch/test?q=cats")
+    check(st == 502 and "Set up" in err["error"], "searching before setup explains what to do")
+    c.req("PUT", "/api/settings", {"web_provider": "searxng_url", "web_searxng_url": f"127.0.0.1:{fake_port}/searx"})
+    st, res = c.req("GET", "/api/websearch/test?q=maine%20coon")
+    check(st == 200 and res["results"][0]["title"] == "Maine Coon care", "a SearXNG server can be used (tags stripped)")
+    check(all(r["url"].startswith("http") for r in res["results"]), "only web addresses are kept from results")
+    c.req("PUT", "/api/settings", {"web_searxng_url": f"127.0.0.1:{fake_port}/deadsearx"})
+    st, err = c.req("GET", "/api/websearch/test?q=x")
+    check(st == 502 and "didn't answer" in err["error"], "engines not answering is explained")
+    app.WIKIPEDIA_API = f"http://127.0.0.1:{fake_port}/wiki/w/api.php"
+    c.req("PUT", "/api/settings", {"web_provider": "wikipedia"})
+    st, res = c.req("GET", "/api/websearch/test?q=maine%20coon")
+    check(st == 200 and res["results"][0]["url"].endswith("/wiki/Maine_Coon") and res["results"][0]["snippet"] == "a large cat",
+          "Wikipedia works as a provider")
+    c.req("PUT", "/api/settings", {"web_provider": "searxng_url", "web_searxng_url": f"http://127.0.0.1:{fake_port}/searx"})
+
+    def run_with_approvals(chat_id, body, decide, stop_at_request=False):
+        """Streams a reply; answers each tool_request with decide(tool) (True/False/None = don't answer)."""
+        data = json.dumps(body).encode()
+        sock = socket.create_connection(("127.0.0.1", port), timeout=30)
+        sock.sendall(f"POST /api/chats/{chat_id}/send HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                     f"Content-Type: application/json\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data)
+        f = sock.makefile("rb")
+        while f.readline().strip():       # headers
+            pass
+        events = []
+        for raw in f:
+            if not raw.strip():
+                continue
+            ev = json.loads(raw)
+            events.append(ev)
+            if ev["type"] == "tool_request":
+                if stop_at_request:
+                    sock.shutdown(socket.SHUT_RDWR)
+                    sock.close()
+                    return events
+                answer = decide(ev["tool"])
+                if answer is not None:
+                    c.req("POST", f"/api/approvals/{ev['approval_id']}", {"allow": answer})
+            if ev["type"] == "done":
+                break
+        sock.close()
+        return events
+
+    st, wchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "searcher", "web": True})
+    check(wchat["web"] == 1, "a chat can start with web search on")
+    asked = []
+    events = run_with_approvals(wchat["id"], {"content": "maine coon care"}, lambda t: asked.append(t) or True)
+    kinds = [e["type"] for e in events]
+    check([t["name"] for t in asked] == ["web_search", "read_page"], "the model asks to search, then to read a page")
+    check(asked[0].get("query") == "maine coon care", "tool arguments sent in pieces are put back together")
+    check(asked[1].get("url", "").endswith("/page.html"), "the page address is shown before it is read")
+    check("tool_status" in kinds and kinds[-1] == "done", "progress is streamed while tools run")
+    msg = events[-1]["message"]
+    tools = json.loads(msg["tools"])
+    check([t["status"] for t in tools] == ["done", "done"], "both approved tools ran")
+    check(tools[0]["results"][0]["title"] == "Maine Coon care" and tools[1]["title"] == "Coon Care Guide",
+          "results and page titles are saved with the answer")
+    check(msg["content"].startswith("Let me look that up.") and "Brush them twice a week" in msg["content"],
+          "the answer uses the page text")
+    final = FakeAI.seen[-1]["messages"]
+    check(any(m["role"] == "system" and "web_search" in m["content"] and "Today is" in m["content"] for m in final),
+          "the model is told about the tools and today's date")
+    check(any("untrusted" in m.get("content", "") for m in final if m["role"] == "tool"), "web text is marked as untrusted data")
+    check(sum(1 for m in final if m["role"] == "tool") == 2 and any(m.get("tool_calls") for m in final),
+          "tool calls and results go back to the model")
+    st, log = c.req("GET", "/api/requests")
+    mine = [r for r in log if r["chat_id"] == wchat["id"]]
+    check({r["kind"] for r in mine} == {"search", "page"} and all(r["status"] == "ok" for r in mine),
+          "every outbound request is logged with its chat")
+    check(any(r["kind"] == "search" and r["chat_title"] for r in log), "the log shows the chat's title")
+    r, text = c.req("GET", f"/api/chats/{wchat['id']}/export?format=md", raw=True)
+    check("Web activity:" in text and 'Searched the web for "maine coon care"' in text and "/page.html" in text,
+          "the Markdown export lists the web activity")
+    c.req("PATCH", f"/api/chats/{wchat['id']}", {"web": False})
+    c.stream(wchat["id"], {"content": "thanks"})
+    check(not any(m["role"] == "tool" for m in FakeAI.seen[-1]["messages"]), "later turns send only the answers")
+
+    st, dchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "searcher", "web": True})
+    events = run_with_approvals(dchat["id"], {"content": "secret plans"}, lambda t: False)
+    tools = json.loads(events[-1]["message"]["tools"])
+    check(tools[0]["status"] == "denied" and "declined" in FakeAI.seen[-1]["messages"][-1]["content"],
+          "Deny means nothing is sent and the model is told")
+    st, log = c.req("GET", "/api/requests")
+    check(any(r["chat_id"] == dchat["id"] and r["status"] == "declined" for r in log), "declined requests are logged as not sent")
+
+    st, schat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "searcher", "web": True})
+    run_with_approvals(schat["id"], {"content": "stop me"}, None, stop_at_request=True)
+    saved = None
+    for _ in range(30):
+        time.sleep(0.2)
+        msgs = c.req("GET", f"/api/chats/{schat['id']}")[1]["messages"]
+        if len(msgs) == 2:
+            saved = msgs[1]
+            break
+    check(saved is not None and saved["status"] == "stopped", "closing the page while a request waits stops the reply")
+    check(saved is not None and json.loads(saved["tools"])[0]["status"] == "denied", "...and the waiting request is not run")
+    check(c.req("POST", "/api/approvals/a0123456789abcdef", {"allow": True})[0] == 404, "an unknown approval is refused")
+
+    st, nchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "notools", "web": True})
+    st, ev = c.stream(nchat["id"], {"content": "hi"})
+    check(ev[-1]["message"]["status"] == "ok" and "can't use web tools" in ev[-1]["message"]["content"],
+          "a model without tool support answers without the web, and says so")
+
+    st, tchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny", "think": "off"})
+    c.stream(tchat["id"], {"content": "quick"})
+    check(FakeAI.seen[-1].get("reasoning_effort") == "none", "Thinking off is sent to Ollama")
+    st, tchat2 = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny"})
+    c.stream(tchat2["id"], {"content": "normal"})
+    check("reasoning_effort" not in FakeAI.seen[-1] and "tools" not in FakeAI.seen[-1],
+          "by default nothing extra is sent (no thinking switch, no tools)")
+    st, x = c.req("PATCH", f"/api/chats/{tchat2['id']}", {"web": True, "think": "off"})
+    check(x["web"] == 1 and x["think"] == "off", "web and thinking can be changed on a chat")
+
+    print("\nDatabase upgrade")
+    old = tmp / "old" / "chats.db"
+    old.parent.mkdir()
+    with sqlite3.connect(str(old)) as db:
+        db.executescript("CREATE TABLE chats(id INTEGER PRIMARY KEY, title TEXT, backend_id INTEGER, model TEXT, "
+                         "system_prompt TEXT NOT NULL DEFAULT '', pinned INTEGER NOT NULL DEFAULT 0, created TEXT, updated TEXT);"
+                         "CREATE TABLE messages(id INTEGER PRIMARY KEY, chat_id INTEGER, role TEXT, content TEXT, "
+                         "thinking TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', backend TEXT NOT NULL DEFAULT '', "
+                         "created TEXT, prompt_tokens INTEGER, completion_tokens INTEGER, tokens_estimated INTEGER NOT NULL DEFAULT 0, "
+                         "first_token_ms INTEGER, duration_ms INTEGER, tokens_per_sec REAL, gpu_percent INTEGER, "
+                         "status TEXT NOT NULL DEFAULT 'ok', error TEXT NOT NULL DEFAULT '');"
+                         "INSERT INTO chats(title, model) VALUES('Old chat', 'tiny');")
+    up = app.Store(old)
+    chat_old = up.chat(1)
+    check(chat_old["title"] == "Old chat" and chat_old["web"] == 0 and chat_old["think"] == "", "a version 1 database is upgraded in place")
+    with up.connect() as db:
+        check("tools" in {r["name"] for r in db.execute("PRAGMA table_info(messages)")}, "messages get the tools column")
+    app.ALLOW_PRIVATE_PAGES = False
 
     holder["h"].shutdown()
     fake.shutdown()

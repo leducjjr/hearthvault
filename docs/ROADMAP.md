@@ -2,13 +2,7 @@
 
 ## Planned
 
-0. **Think on/off per chat.** For models that can reason, a switch to skip the thinking step so quick
-   questions are answered in seconds (Ollama's native chat API has a `think` option). Small; can ship
-   before or with v2.
-1. **Web search and page reading (v2).** Read-only tools the model can ask to use. Each request shows
-   the exact address and waits for your approval; a per-chat switch, off by default; a log of every
-   outbound request. Optional private search through a self-hosted SearXNG.
-2. **Memory database (v3).** Facts and notes reviewed and approved by you, recalled into chats by
+1. **Memory database (v3).** Facts and notes reviewed and approved by you, recalled into chats by
    meaning (a small local embedding model through Ollama). Export and import as Markdown so notes
    can move between this app and other assistants. Owner's requirements:
    - **Shared across PCs through a OneDrive folder.** To keep that safe, no two PCs ever write the
@@ -20,16 +14,20 @@
      owns) apply everywhere. Machine-specific ones (a PC's CPU, memory, GPU, disks) apply to the
      machine they describe; other PCs see them only when asked about that machine. The app can
      offer to record a machine's own hardware as machine-specific memories.
-3. **Side-by-side comparison.** One prompt sent to two or more models (or backends) at once, with
+2. **Side-by-side comparison.** One prompt sent to two or more models (or backends) at once, with
    their speed and answers next to each other.
 
 ## Ideas
 
+- Download and remove Ollama models from Settings (asked for; a good next small feature).
+- Read PDFs found on the web, not just web pages.
+- Optional "allow searches without asking" per chat (page reads would still ask).
 - Attach documents (text, PDF, code) for the model to read.
-- Download and remove Ollama models from Settings.
 - Import chats from a JSON export (to move chats between PCs).
-- Per-chat context length and temperature (Ollama's native API).
+- Per-chat context length and temperature.
 
 ## Done
 
+- v0.2.0: web search with per-request approval (self-installing private SearXNG, Wikipedia, or your
+  own SearXNG), outbound request log, Thinking on/off per chat.
 - v0.1.0: chat, saved chats, search, export, backends, speed and GPU stats.

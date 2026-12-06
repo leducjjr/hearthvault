@@ -16,6 +16,8 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' || {
   echo "Python 3.9 or newer is needed (found $(python3 --version))."; exit 1; }
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || \
+  echo "Note: private web search (SearXNG) needs Python 3.10 or newer; Wikipedia search works without it."
 command -v ollama >/dev/null 2>&1 && echo "Ollama is installed." || \
   echo "Ollama isn't installed. Get it from https://ollama.com, or use LM Studio or another backend."
 
