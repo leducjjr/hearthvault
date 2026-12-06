@@ -4,7 +4,15 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
-Version 0.2.3: web search.
+Version 0.2.4: web search.
+
+- **Do-not-use sites:** sites that block automated readers (no readable text, or a 401/403/429/451
+  answer) go on this list automatically, and you can add them with **Never use <site>** on a page
+  request or in Settings (add, edit, delete). Their pages are skipped without asking or sending, and
+  their search results are left out, so the model stops trying them. A site is on the trusted list
+  or the do-not-use list, never both: the latest choice wins.
+- Outbound requests: long chat titles stay on one line (full title on hover).
+- Search words that already contain quotes are no longer shown in doubled quotes.
 
 - **System prompt for all chats** (Settings): sent first in every chat, before the chat's own prompt.
   A chat can leave it out (tick box in its System prompt panel, which also shows the shared prompt).

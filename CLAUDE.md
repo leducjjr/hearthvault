@@ -26,7 +26,10 @@ complete.
   sites** (`trusted_sites` table, `Store.trusted_for`; added with "Always allow <site>" on a card or in
   Settings). Trusted reads may only redirect within the trusted site (`SafeRedirect(stay_on)`), are
   logged as read without asking, and never cover searches. `normalise_domain` refuses IPs, local names
-  and too-broad names like co.uk. Log every outbound request
+  and too-broad names like co.uk. **Do-not-use sites** (`blocked_sites`, `auto` = added because
+  `read_page` raised `SiteBlocksReaders`: no readable text or 401/403/429/451) are never fetched or
+  asked about (logged as `skipped`) and their search results are filtered out in `run_tool`. A domain
+  is on one list at most (`Store.add_site` removes it from the other). API: `/api/sites/<trusted|blocked>`. Log every outbound request
   (`Store.log_request`), including declined ones ("not sent") and setup downloads.
 - **read_page can't reach this PC or the user's network** (`check_public`, re-checked on every
   redirect by `SafeRedirect`). Only tests set `ALLOW_PRIVATE_PAGES`. Page and search text goes to
@@ -110,7 +113,8 @@ complete.
 (`md`; escapes first; tested by `tests/markdown_test.js`), `makeTable`, state `S`, sidebar,
 chat view (`send` reads the NDJSON stream and re-renders with `requestAnimationFrame`;
 `refreshChat` reloads from the server afterwards), search view, settings view (web search panel polls setup progress; outbound requests table), web
-tool cards (`toolCard`, `fillToolState`, `decide`), hash routing
+tool cards (`toolCard`, `fillToolState`, `decide`; page cards offer Always allow / Never use),
+site lists (`drawSites`, `wireSiteForm`, `SITE_UI`), hash routing
 (`#/new`, `#/chat/ID[/mID]`, `#/search?q=`, `#/settings`).
 
 ## Testing

@@ -99,6 +99,8 @@ class FakeAI(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             return self.wfile.write(b"<html><head><script>render()</script></head><body><div id=app></div></body></html>")
+        if self.path == "/forbidden":
+            return self.send_json({"error": "bots not allowed"}, 403)
         if self.path == "/redirect":
             self.send_response(302)
             self.send_header("Location", f"http://localhost:{port}/page.html")
@@ -574,16 +576,16 @@ def run(tmp):
         check("isn't a trusted site" in str(e), "a page read without asking can't redirect to an untrusted site")
     check(app.read_page(f"http://127.0.0.1:{fake_port}/redirect")["title"] == "Coon Care Guide", "an approved page may redirect")
 
-    st, sites = c.req("POST", "/api/trusted", {"domain": "https://www.Example.com/a"})
+    st, sites = c.req("POST", "/api/sites/trusted", {"domain": "https://www.Example.com/a"})
     check(st == 201 and sites[0]["domain"] == "example.com", "a trusted site can be added")
-    check(c.req("POST", "/api/trusted", {"domain": "example.com"})[0] == 400, "the same site can't be added twice")
-    st, sites = c.req("PUT", f"/api/trusted/{sites[0]['id']}", {"domain": "example.org"})
+    check(c.req("POST", "/api/sites/trusted", {"domain": "example.com"})[0] == 400, "the same site can't be added twice")
+    st, sites = c.req("PUT", f"/api/sites/trusted/{sites[0]['id']}", {"domain": "example.org"})
     check(st == 200 and sites[0]["domain"] == "example.org", "a trusted site can be changed")
-    st, sites = c.req("DELETE", f"/api/trusted/{sites[0]['id']}")
+    st, sites = c.req("DELETE", f"/api/sites/trusted/{sites[0]['id']}")
     check(st == 200 and sites == [], "a trusted site can be deleted")
-    check(c.req("POST", "/api/trusted", {"domain": "co.uk"})[0] == 400, "a too-broad site is refused by the API")
+    check(c.req("POST", "/api/sites/trusted", {"domain": "co.uk"})[0] == 400, "a too-broad site is refused by the API")
 
-    st, sites = c.req("POST", "/api/trusted", {"domain": "127.0.0.1"})
+    st, sites = c.req("POST", "/api/sites/trusted", {"domain": "127.0.0.1"})
     st, rchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "reader", "web": True})
     asked = []
     events = run_with_approvals(rchat["id"], {"content": "read things"}, lambda t: asked.append(t) or False)
@@ -596,9 +598,69 @@ def run(tmp):
     pages = [r for r in log if r["chat_id"] == rchat["id"]]
     check(len(pages) == 2, "a repeated page is not fetched again (one read, one failed attempt)")
     check(any("trusted site 127.0.0.1" in r["detail"] for r in pages), "the log says the page was read without asking")
-    st, sites = c.req("GET", "/api/trusted")
+    check(tools[2].get("auto_blocked") == "127.0.0.1", "a site with no readable text is put on the do-not-use list automatically")
+    st, blocked = c.req("GET", "/api/sites/blocked")
+    check([b["domain"] for b in blocked] == ["127.0.0.1"] and blocked[0]["auto"] == 1 and "no readable text" in blocked[0]["reason"],
+          "the do-not-use list says it was added automatically, and why")
+    check(c.req("GET", "/api/sites/trusted")[1] == [], "...and it is taken off the trusted list")
+
+    print("\nDo-not-use sites")
+    st, b1 = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "reader", "web": True})
+    asked = []
+    events = run_with_approvals(b1["id"], {"content": "read again"}, lambda t: asked.append(t) or True)
+    tools = json.loads(events[-1]["message"]["tools"])
+    check(asked == [] and tools[0]["status"] == "blocked", "a page on a do-not-use site is skipped without asking")
+    check("do-not-use" in FakeAI.seen[-1]["messages"][-1]["content"] or any(
+        "do-not-use" in m.get("content", "") for m in FakeAI.seen[-1]["messages"] if m["role"] == "tool"),
+          "the model is told the site is on the do-not-use list")
+    st, log = c.req("GET", "/api/requests")
+    check(any(r["chat_id"] == b1["id"] and r["status"] == "skipped" for r in log), "skipped pages are logged as not sent")
+    st, b2 = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "searcher", "web": True})
+    events = run_with_approvals(b2["id"], {"content": "find coons"}, lambda t: True)
+    tools = json.loads(events[-1]["message"]["tools"])
+    check(tools[0]["left_out"] == 2 and "left out" in tools[0]["summary"], "search results from do-not-use sites are left out")
+    blocked_id = c.req("GET", "/api/sites/blocked")[1][0]["id"]
+    c.req("DELETE", f"/api/sites/blocked/{blocked_id}")
+    try:
+        app.read_page(f"http://127.0.0.1:{fake_port}/forbidden")
+        check(False, "a 403 from a site counts as blocking readers")
+    except app.SiteBlocksReaders:
+        check(True, "a site that answers 403 counts as blocking automated readers")
+    st, b3 = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "searcher", "web": True})
+    data = json.dumps({"content": "never"}).encode()
+    sock = socket.create_connection(("127.0.0.1", port), timeout=30)
+    sock.sendall(f"POST /api/chats/{b3['id']}/send HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                 f"Content-Type: application/json\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data)
+    f = sock.makefile("rb")
+    while f.readline().strip():
+        pass
+    never = None
+    for raw in f:
+        if not raw.strip():
+            continue
+        ev = json.loads(raw)
+        if ev["type"] == "tool_request" and not ev.get("auto"):
+            page_req = ev["tool"]["name"] == "read_page"
+            st, r = c.req("POST", f"/api/approvals/{ev['approval_id']}", {"allow": not page_req, "block_site": page_req})
+            if page_req:
+                never = r.get("blocked")
+        if ev["type"] == "done":
+            break
+    sock.close()
+    st, blocked = c.req("GET", "/api/sites/blocked")
+    check(never == "127.0.0.1" and blocked[0]["reason"] == "Added by you from a chat" and blocked[0]["auto"] == 0,
+          "'Never use' puts the site on the do-not-use list, marked as added by you")
+    c.req("POST", "/api/sites/trusted", {"domain": "127.0.0.1"})
+    check(c.req("GET", "/api/sites/blocked")[1] == [], "trusting a site takes it off the do-not-use list (latest choice wins)")
+    st, bl = c.req("POST", "/api/sites/blocked", {"domain": "example.net"})
+    st, bl = c.req("PUT", f"/api/sites/blocked/{bl[0]['id']}", {"domain": "example.org"})
+    check(st == 200 and bl[0]["domain"] == "example.org" and bl[0]["reason"] == "Added by you", "do-not-use sites can be added and edited")
+    c.req("DELETE", f"/api/sites/blocked/{bl[0]['id']}")
+    st, sites = c.req("GET", "/api/sites/trusted")
     check(sites[0]["pages_read"] >= 1, "Settings counts the pages read from each trusted site")
-    c.req("DELETE", f"/api/trusted/{sites[0]['id']}")
+    c.req("DELETE", f"/api/sites/trusted/{sites[0]['id']}")
+    check(app.describe_tool({"name": "web_search", "query": '"Star Wars" films', "status": "done"})
+          .startswith('Searched the web for "Star Wars" films'), "search words that already have quotes aren't quoted twice")
 
     st, achat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "searcher", "web": True})
     trusted_answers = []
@@ -629,9 +691,9 @@ def run(tmp):
             break
     sock.close()
     check(trusted_answers == ["127.0.0.1"], "page requests show which site 'Always allow' would trust")
-    st, sites = c.req("GET", "/api/trusted")
+    st, sites = c.req("GET", "/api/sites/trusted")
     check([x["domain"] for x in sites] == ["127.0.0.1"], "the trusted list shows the new site")
-    c.req("DELETE", f"/api/trusted/{sites[0]['id']}")
+    c.req("DELETE", f"/api/sites/trusted/{sites[0]['id']}")
     app.ALLOW_PRIVATE_PAGES = False
 
     print("\nSystem prompt for all chats")

@@ -140,6 +140,18 @@
       <button id="tCancel" type="button" hidden>Cancel</button>
     </form>
 
+    <h2>Do-not-use sites</h2>
+    <p class="muted">Pages from these sites are never read, and their search results are left out, so the model
+      doesn't keep trying them. Sites that block automated readers (like some movie and shopping sites) are added
+      <b>automatically</b>. You can also click <b>Never use</b> on a page request in a chat. Delete a site here to
+      allow it again.</p>
+    <div id="blockedTable"></div>
+    <form id="blockedForm" class="row">
+      <input id="bSite" placeholder="example.com" aria-label="Do-not-use site" spellcheck="false" autocomplete="off">
+      <button id="bAdd" type="submit" class="primary">Add site</button>
+      <button id="bCancelSite" type="button" hidden>Cancel</button>
+    </form>
+
     <h2>Outbound requests</h2>
     <p class="muted">Everything Local AI Chat sent out to the web: searches, pages it read, and the downloads for
       private search. (Chats with a backend on the internet aren't listed here; their badge says Internet.)</p>

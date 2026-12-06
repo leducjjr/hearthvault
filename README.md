@@ -80,7 +80,12 @@ smaller model or a shorter context length if that happens.
 
 **Trusted sites:** on a page request, **Always allow example.com** reads that page and, from then on,
 any page from that site without asking. Manage the list in **Settings → Trusted sites** (add, edit,
-delete). Searches always ask. Only trust sites you'd visit yourself: the whole page address is sent
+delete). Searches always ask.
+
+**Do-not-use sites:** sites that block automated readers (some movie and shopping sites, for
+example) are added to this list automatically, so the model stops trying them; **Never use
+example.com** on a page request adds one yourself. Their pages are skipped and their search results
+left out. Manage it in **Settings → Do-not-use sites**. Only trust sites you'd visit yourself: the whole page address is sent
 without a prompt.
 
 The searches and pages are saved with the answer and included in the Markdown export. For safety,

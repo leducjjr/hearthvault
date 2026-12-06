@@ -426,7 +426,7 @@ const TOOL_STATE = {
 function toolCard(t, approvalId, auto) {
   const isSearch = t.name === 'web_search';
   const what = isSearch
-    ? el('div', { class: 'what' }, el('b', {}, 'Search the web for '), '“', t.query || '', '”')
+    ? el('div', { class: 'what' }, el('b', {}, 'Search the web for '), /["“”]/.test(t.query || '') ? t.query : `“${t.query || ''}”`)
     : el('div', { class: 'what' }, el('b', {}, 'Read this page: '),
         el('a', { href: t.url, target: '_blank', rel: 'noopener noreferrer' }, t.url || ''));
   const card = el('div', { class: 'tool ' + (approvalId && !auto ? 'pending' : t.status), 'data-approval': approvalId || null }, what);
@@ -434,11 +434,15 @@ function toolCard(t, approvalId, auto) {
   else if (approvalId) {
     const allow = el('button', { type: 'button', class: 'primary', onclick: () => decide(card, approvalId, true) }, 'Allow');
     const deny = el('button', { type: 'button', onclick: () => decide(card, approvalId, false) }, 'Deny');
+    const never = !isSearch && t.domain ? el('button', {
+      type: 'button', class: 'danger', title: `Don't read this page, and never use ${t.domain} again (change this in Settings, Do-not-use sites)`,
+      onclick: () => decide(card, approvalId, false, false, true),
+    }, `Never use ${t.domain}`) : null;
     const always = !isSearch && t.domain ? el('button', {
       type: 'button', title: `Read pages from ${t.domain} without asking from now on (change this in Settings, Trusted sites)`,
       onclick: () => decide(card, approvalId, true, true),
     }, `Always allow ${t.domain}`) : null;
-    card.append(el('div', { class: 'row' }, allow, always, deny, el('span', { class: 'muted' }, TOOL_STATE.pending)));
+    card.append(el('div', { class: 'row' }, allow, always, deny, never, el('span', { class: 'muted' }, TOOL_STATE.pending)));
     setTimeout(() => allow.focus(), 50);
   } else fillToolState(card, t);
   return card;
@@ -451,10 +455,12 @@ function fillToolState(card, t, working) {
   let text;
   const trustedNote = t.auto ? `Trusted site ${t.auto}, read without asking. ` : '';
   if (working) text = isSearch ? 'Allowed. Searching…' : (t.auto ? `Trusted site ${t.auto}: reading without asking…` : 'Allowed. Reading the page…');
+  else if (t.status === 'blocked') text = `Skipped: ${t.blocked} is on your do-not-use list. Nothing was sent.`;
   else if (t.repeat && t.status === 'done') text = 'Already read above, so it was not read again.';
   else if (t.repeat) text = 'Already tried above: ' + (t.error || "it didn't work") + ' Not tried again.';
   else if (t.status === 'done') text = isSearch ? `Found ${t.summary || 'results'}.` : `${trustedNote}Read ${t.summary || 'the page'}${t.title && t.title !== t.url ? ': ' + t.title : ''}.`;
-  else if (t.status === 'error') text = trustedNote + "Didn't work: " + (t.error || 'unknown problem');
+  else if (t.status === 'error') text = trustedNote + "Didn't work: " + (t.error || 'unknown problem') +
+    (t.auto_blocked ? ` ${t.auto_blocked} was added to your do-not-use list, so it won't be tried again (change this in Settings).` : '');
   else text = TOOL_STATE[t.status] || t.status;
   card.append(el('div', { class: 'state' }, text));
   if (!working && isSearch && t.results && t.results.length) {
@@ -463,11 +469,12 @@ function fillToolState(card, t, working) {
   }
 }
 
-async function decide(card, approvalId, allow, trustSite = false) {
+async function decide(card, approvalId, allow, trustSite = false, blockSite = false) {
   card.querySelectorAll('button').forEach(b => { b.disabled = true; });
   try {
-    const r = await api('POST', `/api/approvals/${approvalId}`, { allow, trust_site: trustSite });
+    const r = await api('POST', `/api/approvals/${approvalId}`, { allow, trust_site: trustSite, block_site: blockSite });
     if (r.trusted) toast(`${r.trusted} is now a trusted site: its pages are read without asking. Change this in Settings.`);
+    if (r.blocked) toast(`${r.blocked} is on your do-not-use list now. Change this in Settings.`);
     if (r.warning) toast(r.warning, true);
   } catch (e) { toast(e.message, true); card.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
 }
@@ -738,7 +745,8 @@ async function openSettings() {
   $('#wProvider').value = S.web.provider;
   $('#wUrl').value = S.web.searxng_url || '';
   drawWebSettings();
-  drawTrusted();
+  drawSites('trusted');
+  drawSites('blocked');
   drawRequests();
   $('#dataFile').textContent = S.dataFile;
 }
@@ -837,28 +845,56 @@ async function webAction(path) {
   if (path === 'remove') toast('Private search removed.');
 }
 
-let editingSite = null;
-async function drawTrusted() {
+/* ---- trusted and do-not-use site lists (same table, form and buttons) ---- */
+
+const SITE_UI = {
+  trusted: { table: '#trustedTable', form: '#trustedForm', input: '#tSite', add: '#tAdd', cancel: '#tCancel',
+    empty: 'No trusted sites yet. Every page asks first.', filter: 'Filter trusted sites',
+    added: 'Site added: its pages will be read without asking.', removed: d => `${d} removed: its pages will ask first again.` },
+  blocked: { table: '#blockedTable', form: '#blockedForm', input: '#bSite', add: '#bAdd', cancel: '#bCancelSite',
+    empty: 'No do-not-use sites yet.', filter: 'Filter do-not-use sites',
+    added: 'Site added: it will not be used.', removed: d => `${d} removed: the model may use it again.` },
+};
+const editing = { trusted: null, blocked: null };
+
+async function drawSites(kind) {
+  const ui = SITE_UI[kind];
   let rows = [];
-  try { rows = await api('GET', '/api/trusted'); } catch (e) { toast(e.message, true); }
-  $('#trustedTable').replaceChildren(makeTable({
-    rows, placeholder: 'Filter sites', empty: 'No trusted sites yet. Every page asks first.', sortKey: 'domain',
-    columns: [
-      { key: 'domain', label: 'Site (and its subdomains)', render: r => el('code', {}, r.domain), value: r => r.domain },
-      { key: 'created', label: 'Added', nowrap: true, render: r => when(r.created) },
-      { key: 'pages_read', label: 'Pages read', sort: r => r.pages_read },
-      { key: 'actions', label: '', sortable: false, value: () => '', render: r => el('span', { class: 'row', style: 'margin:0;flex-wrap:nowrap' },
-          el('button', { type: 'button', class: 'small', onclick: () => { editingSite = r.id; $('#tSite').value = r.domain; $('#tAdd').textContent = 'Save change'; $('#tCancel').hidden = false; $('#tSite').focus(); } }, 'Edit'),
-          el('button', { type: 'button', class: 'small danger', onclick: e => confirmClick(e.target, 'Delete', async () => {
-            try { await api('DELETE', `/api/trusted/${r.id}`); toast(`${r.domain} removed: its pages will ask first again.`); drawTrusted(); }
-            catch (err) { toast(err.message, true); }
-          }) }, 'Delete')) },
-    ],
-  }));
+  try { rows = await api('GET', `/api/sites/${kind}`); } catch (e) { toast(e.message, true); }
+  const columns = [
+    { key: 'domain', label: 'Site (and its subdomains)', render: r => el('code', {}, r.domain), value: r => r.domain },
+    { key: 'created', label: 'Added', nowrap: true, render: r => when(r.created) },
+  ];
+  if (kind === 'trusted') columns.push({ key: 'pages_read', label: 'Pages read', sort: r => r.pages_read });
+  else columns.push({ key: 'reason', label: 'Why' });
+  columns.push({ key: 'actions', label: '', sortable: false, value: () => '', render: r => el('span', { class: 'row', style: 'margin:0;flex-wrap:nowrap' },
+    el('button', { type: 'button', class: 'small', onclick: () => {
+      editing[kind] = r.id; $(ui.input).value = r.domain; $(ui.add).textContent = 'Save change'; $(ui.cancel).hidden = false; $(ui.input).focus();
+    } }, 'Edit'),
+    el('button', { type: 'button', class: 'small danger', onclick: e => confirmClick(e.target, 'Delete', async () => {
+      try { await api('DELETE', `/api/sites/${kind}/${r.id}`); toast(ui.removed(r.domain)); drawSites(kind); }
+      catch (err) { toast(err.message, true); }
+    }) }, 'Delete')) });
+  $(ui.table).replaceChildren(makeTable({ rows, placeholder: ui.filter, empty: ui.empty, sortKey: 'domain', columns }));
 }
 
-function resetTrustedForm() {
-  editingSite = null; $('#tSite').value = ''; $('#tAdd').textContent = 'Add site'; $('#tCancel').hidden = true;
+function resetSiteForm(kind) {
+  const ui = SITE_UI[kind];
+  editing[kind] = null; $(ui.input).value = ''; $(ui.add).textContent = 'Add site'; $(ui.cancel).hidden = true;
+}
+
+function wireSiteForm(kind) {
+  const ui = SITE_UI[kind];
+  $(ui.form).addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      if (editing[kind]) await api('PUT', `/api/sites/${kind}/${editing[kind]}`, { domain: $(ui.input).value });
+      else await api('POST', `/api/sites/${kind}`, { domain: $(ui.input).value });
+      toast(editing[kind] ? 'Site updated.' : ui.added);
+      resetSiteForm(kind); drawSites('trusted'); drawSites('blocked');     // a site moves between the lists
+    } catch (err) { toast(err.message, true); }
+  });
+  $(ui.cancel).addEventListener('click', () => resetSiteForm(kind));
 }
 
 async function drawRequests() {
@@ -872,8 +908,8 @@ async function drawRequests() {
       { key: 'kind', label: 'What', value: r => KIND[r.kind] || r.kind },
       { key: 'target', label: 'Search words or address', render: r => r.kind === 'search' ? r.target : el('code', {}, r.target) },
       { key: 'provider', label: 'Sent to' },
-      { key: 'status', label: 'Result', value: r => r.status === 'declined' ? 'Declined, not sent' : [r.status === 'ok' ? 'OK' : r.status, r.detail].filter(Boolean).join(': ') },
-      { key: 'chat_title', label: 'Chat', render: r => r.chat_id ? el('a', { href: `#/chat/${r.chat_id}` }, r.chat_title || 'Deleted chat') : '' },
+      { key: 'status', label: 'Result', value: r => r.status === 'declined' ? 'Declined, not sent' : r.status === 'skipped' ? 'Skipped, not sent: ' + r.detail : [r.status === 'ok' ? 'OK' : r.status, r.detail].filter(Boolean).join(': ') },
+      { key: 'chat_title', label: 'Chat', render: r => r.chat_id ? el('a', { href: `#/chat/${r.chat_id}`, class: 'ellip', title: r.chat_title || 'Deleted chat' }, r.chat_title || 'Deleted chat') : '' },
       { key: 'duration_ms', label: 'Time', nowrap: true, value: r => r.duration_ms ? (r.duration_ms / 1000).toFixed(1) + ' s' : '', sort: r => r.duration_ms },
     ],
   }));
@@ -1005,16 +1041,8 @@ function wire() {
   });
   $('#dTheme').addEventListener('change', e => { document.documentElement.dataset.theme = e.target.value; });
   $('#wProvider').addEventListener('change', drawWebSettings);
-  $('#trustedForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    try {
-      if (editingSite) await api('PUT', `/api/trusted/${editingSite}`, { domain: $('#tSite').value });
-      else await api('POST', '/api/trusted', { domain: $('#tSite').value });
-      toast(editingSite ? 'Site updated.' : 'Site added: its pages will be read without asking.');
-      resetTrustedForm(); drawTrusted();
-    } catch (err) { toast(err.message, true); }
-  });
-  $('#tCancel').addEventListener('click', resetTrustedForm);
+  wireSiteForm('trusted');
+  wireSiteForm('blocked');
   $('#wSave').addEventListener('click', async () => {
     try {
       S.settings = await api('PUT', '/api/settings', { web_provider: $('#wProvider').value, web_searxng_url: $('#wUrl').value.trim() });

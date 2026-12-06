@@ -30,4 +30,5 @@
 - v0.2.1: web search with per-request approval (self-installing private SearXNG, or your
   own SearXNG), outbound request log, Thinking on/off per chat.
 - v0.2.2: trusted sites (pages read without asking), clearer empty-page failures, no repeated reads.
+- v0.2.3: system prompt for all chats. v0.2.4: do-not-use sites (automatic and manual).
 - v0.1.0: chat, saved chats, search, export, backends, speed and GPU stats.
