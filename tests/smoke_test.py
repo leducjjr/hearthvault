@@ -245,6 +245,7 @@ def run(tmp):
     r, _ = c.req("POST", "/api/chats", None, headers={"Content-Type": "text/plain"}, raw=True)
     check(r.status == 403, "form-style posts are refused")
     check(c.req("OPTIONS", "/api/chats")[0] == 405, "no CORS pre-flight")
+    check(c.req("POST", "/api/websearch/stop", {})[0] == 200, "a button POST with an empty JSON body is accepted")
     check(app.already_running(port), "a second start finds the running app")
 
     print("\nBackends")

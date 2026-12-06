@@ -26,6 +26,9 @@ function esc(s) {
 
 async function api(method, url, body) {
   const opt = { method, headers: {} };
+  // The server only accepts changes sent as JSON (that keeps other web sites out), so every
+  // POST, PUT and PATCH carries a JSON body, even an empty one.
+  if (body === undefined && method !== 'GET' && method !== 'DELETE') body = {};
   if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
   const r = await fetch(url, opt);
   const data = await r.json().catch(() => ({}));

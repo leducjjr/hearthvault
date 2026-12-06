@@ -93,6 +93,13 @@ def main():
             page.select_option("#wProvider", "searxng")
             check(page.locator("#wButtons >> text=Set up private search").count() == 1,
                   "private search offers a Set up button when it isn't installed")
+            app.SEARXNG_ZIP = str(Path(tmp) / "no-such-searxng.zip")     # setup starts, then fails on purpose
+            page.click("#wButtons >> text=Set up private search")
+            page.wait_for_function("document.querySelector('#wState').textContent.includes('Problem')", timeout=15000)
+            toast_text = page.text_content("#toast") if page.is_visible("#toast") else ""
+            check("refused" not in toast_text, "the Set up button is accepted by the program" + (f" (toast: {toast_text})" if toast_text else ""))
+            check(page.is_visible("#wSteps") and "Downloading" in page.text_content("#wSteps"),
+                  "setup progress is shown, and a failure is reported as a Problem")
             check("null" not in page.text_content("#wState") and "undefined" not in page.text_content("#wState"),
                   "the private search status has no stray 'null'")
             app.ALLOW_PRIVATE_PAGES = False

@@ -22,6 +22,8 @@ Version 0.2.0: web search.
   older copy is still running after an update, the page shows a banner asking you to restart it,
   and a running copy always serves the page that matches it (no more "Unknown address").
 - Fixed: the private search status no longer ends in a stray "null".
+- Fixed: Set up, Start, Stop and Remove for private search were refused ("Request refused: it didn't
+  come from this app's own page").
 
 ## v0.1.0
 
