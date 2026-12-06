@@ -149,6 +149,11 @@ def main():
         check(r.returncode == 0, "markdown_test.js passes")
     else:
         print("\n(Node.js not found: skipped tests/markdown_test.js)")
+    print("\nPage in a browser")
+    r = subprocess.run([sys.executable, str(ROOT / "tests" / "ui_test.py")], capture_output=True, text=True)
+    out = "\n".join(l for l in r.stdout.splitlines() if l.startswith("  "))
+    print(out or r.stderr.strip()[-2000:])
+    check(r.returncode == 0, "ui_test.py passes")
     print()
     if FAILS:
         print(f"{len(FAILS)} check(s) FAILED")

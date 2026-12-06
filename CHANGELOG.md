@@ -17,3 +17,4 @@ First version (planned as v0.1.0):
   Internet badge.
 - Runs on 127.0.0.1 only; the page can't contact other sites; other sites can't use the app.
 - One-command installers for Windows and Mac/Linux.
+- Fixed: when a backend has only one model, the Model box now shows the model it picked.

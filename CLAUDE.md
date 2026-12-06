@@ -77,7 +77,9 @@ chat view (`send` reads the NDJSON stream and re-renders with `requestAnimationF
 and `/api/ps`; models `tiny`, `slow`, `broken`; a `/secure/` path needing an API key) and the app
 on free ports, and checks the security rules, backends and keys, streaming, thinking, stats,
 history, Regenerate, Stop, errors, search, exports, pinning, deleting and settings. It also runs
-`tests/markdown_test.js` when Node.js is installed.
+`tests/markdown_test.js` when Node.js is installed and `tests/ui_test.py` (browser checks with
+Playwright, using the `Demo` backend from `make_screenshots.py`; skipped without Playwright). Add
+a browser check there for page-only bugs.
 
 ## Roadmap
 

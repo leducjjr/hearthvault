@@ -392,7 +392,11 @@ async function patchChat(fields) {
   drawChatHeader();
 }
 
-async function setModel(id) { await patchChat({ model: id }); showModelInfo(); }
+async function setModel(id) {
+  await patchChat({ model: id });
+  $('#modelInp').value = id;      // also when the app picks the only model for you
+  showModelInfo();
+}
 
 function messageEl(m) {
   const mine = m.role === 'user';

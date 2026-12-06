@@ -46,6 +46,8 @@ THINKING = "The user asks about Maine Coon care. Cover grooming, diet, exercise 
 
 
 class Demo(BaseHTTPRequestHandler):
+    only_one = False     # tests/ui_test.py: a backend with a single model
+
     def log_message(self, *a):
         pass
 
@@ -58,7 +60,10 @@ class Demo(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
-        if self.path == "/api/tags":
+        if self.path == "/api/tags" and Demo.only_one:
+            self.send_json({"models": [{"name": "qwen3.5:9b", "size": 6_600_000_000,
+                                        "details": {"parameter_size": "9B", "quantization_level": "Q4_K_M"}}]})
+        elif self.path == "/api/tags":
             self.send_json({"models": [
                 {"name": "qwen3.5:9b", "size": 6_600_000_000, "details": {"parameter_size": "9B", "quantization_level": "Q4_K_M"}},
                 {"name": "gemma4:12b", "size": 8_100_000_000, "details": {"parameter_size": "12B", "quantization_level": "Q4_K_M"}},
