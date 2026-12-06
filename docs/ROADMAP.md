@@ -28,6 +28,6 @@
 
 ## Done
 
-- v0.2.0: web search with per-request approval (self-installing private SearXNG, Wikipedia, or your
+- v0.2.1: web search with per-request approval (self-installing private SearXNG, Wikipedia, or your
   own SearXNG), outbound request log, Thinking on/off per chat.
 - v0.1.0: chat, saved chats, search, export, backends, speed and GPU stats.

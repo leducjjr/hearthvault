@@ -89,7 +89,8 @@ complete.
    after the last user message. First message names a "New chat".
 5. **serve**: reuses a running copy (`/api/ping`), tries ten ports, opens the browser. Page files
    are read once at start (`WEB_FILES`) so a running copy never serves newer pages than its own
-   code; `/api/state` reports `restart_needed` (version on disk differs) and the page shows a
+   code; `/api/state` reports `restart_needed` (`files_fingerprint` of the program and page files differs from
+   the one taken at start) and the page shows a
    banner. `install.ps1` calls `POST /api/shutdown` (`Stop-RunningCopy`) before updating and starts
    the program again afterwards.
 

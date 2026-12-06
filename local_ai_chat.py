@@ -19,6 +19,7 @@ make to the backends you configure.
 
 import argparse
 import atexit
+import hashlib
 import io
 import ipaddress
 import json
@@ -43,7 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "local-ai-chat"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -1271,7 +1272,7 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=self.server.shutdown, daemon=True).start()
 
     def api_state(self):
-        self.send_json({"app": APP_ID, "version": VERSION, "restart_needed": version_on_disk() != VERSION,
+        self.send_json({"app": APP_ID, "version": VERSION, "restart_needed": restart_needed(),
                         "settings": self.store.settings(),
                         "backends": self.store.backends(), "presets": PRESETS, "providers": PROVIDERS,
                         "data_file": str(self.store.path)})
@@ -1650,13 +1651,23 @@ def load_web_files():
             WEB_FILES[f.name] = (STATIC_TYPES[f.suffix], f.read_bytes())
 
 
-def version_on_disk():
-    """The version of the program file now on disk (it changes when the installer updates it)."""
-    try:
-        m = re.search(r'^VERSION = "([^"]+)"', (SCRIPT_DIR / "local_ai_chat.py").read_text("utf-8"), re.M)
-        return m.group(1) if m else VERSION
-    except OSError:
-        return VERSION
+def files_fingerprint():
+    """A fingerprint of the program and page files on disk. It changes whenever the installer updates
+    them, even for a fix that keeps the same version number."""
+    h = hashlib.sha256()
+    for f in [Path(__file__).resolve()] + sorted(p for p in WEB_DIR.iterdir() if p.suffix in STATIC_TYPES):
+        try:
+            h.update(f.name.encode() + b"\0" + f.read_bytes())
+        except OSError:
+            pass
+    return h.hexdigest()
+
+
+STARTED_FINGERPRINT = None     # set when the server starts
+
+
+def restart_needed():
+    return STARTED_FINGERPRINT is not None and files_fingerprint() != STARTED_FINGERPRINT
 
 
 def already_running(port):
@@ -1676,7 +1687,9 @@ def serve(port=DEFAULT_PORT, data_dir=None, open_browser=True, ready=None):
         if open_browser:
             webbrowser.open(f"http://127.0.0.1:{port}/")
         return None
+    global STARTED_FINGERPRINT
     load_web_files()
+    STARTED_FINGERPRINT = files_fingerprint()
     searx = SearxManager(data_dir, store)
     atexit.register(searx.stop)
     httpd = None

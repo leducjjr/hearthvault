@@ -4,7 +4,7 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
-Version 0.2.0: web search.
+Version 0.2.1: web search.
 
 - **Web: on/off** per chat (off by default). The model can search the web and read pages, and every
   search and every page waits for your **Allow** or **Deny**; nothing is sent until you choose.
@@ -20,7 +20,8 @@ Version 0.2.0: web search.
 - The Windows installer now makes sure Python is 3.10 or newer (needed by SearXNG).
 - Updating is smoother: the installer stops the running copy, updates it and starts it again. If an
   older copy is still running after an update, the page shows a banner asking you to restart it,
-  and a running copy always serves the page that matches it (no more "Unknown address").
+  and a running copy always serves the page that matches it (no more "Unknown address"). The banner
+  compares the files themselves, so it also appears for fixes that keep the same version number.
 - Fixed: the private search status no longer ends in a stray "null".
 - Fixed: Set up, Start, Stop and Remove for private search were refused ("Request refused: it didn't
   come from this app's own page").
