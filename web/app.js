@@ -253,6 +253,7 @@ async function loadState() {
   S.settings = st.settings; S.backends = st.backends; S.presets = st.presets; S.dataFile = st.data_file;
   document.documentElement.dataset.theme = S.settings.theme || 'auto';
   $('#aboutLine').textContent = `Local AI Chat ${st.version}. MIT license.`;
+  $('#restartBanner').hidden = !st.restart_needed;
 }
 
 async function loadChats() {

@@ -1192,6 +1192,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---- routing
     ROUTES = [
         ("GET", r"/api/ping", "ping"),
+        ("POST", r"/api/shutdown", "shutdown"),
         ("GET", r"/api/state", "state"),
         ("PUT", r"/api/settings", "put_settings"),
         ("GET", r"/api/backends", "get_backends"),
@@ -1249,13 +1250,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def static(self, path):
         name = "index.html" if path in ("/", "/index.html") else path.lstrip("/")
-        allowed = {p.name: p for p in WEB_DIR.iterdir() if p.is_file()} if WEB_DIR.is_dir() else {}
-        f = allowed.get(name)
-        if not f or "/" in name or f.suffix not in STATIC_TYPES:
+        f = WEB_FILES.get(name)
+        if not f:
             return self.error(404, "Not found.")
-        data = f.read_bytes()
+        ctype, data = f
         self.send_response(200)
-        self.send_header("Content-Type", STATIC_TYPES[f.suffix])
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.common_headers()
         self.end_headers()
@@ -1265,8 +1265,14 @@ class Handler(BaseHTTPRequestHandler):
     def api_ping(self):
         self.send_json({"app": APP_ID, "version": VERSION})
 
+    def api_shutdown(self):
+        """Used by the installer to stop this copy before updating it."""
+        self.send_json({"stopping": True})
+        threading.Thread(target=self.server.shutdown, daemon=True).start()
+
     def api_state(self):
-        self.send_json({"app": APP_ID, "version": VERSION, "settings": self.store.settings(),
+        self.send_json({"app": APP_ID, "version": VERSION, "restart_needed": version_on_disk() != VERSION,
+                        "settings": self.store.settings(),
                         "backends": self.store.backends(), "presets": PRESETS, "providers": PROVIDERS,
                         "data_file": str(self.store.path)})
 
@@ -1634,6 +1640,25 @@ class Handler(BaseHTTPRequestHandler):
 
 # ------------------------------------------------------------------------------------- startup
 
+WEB_FILES = {}       # name -> (content type, bytes), read once at start so a running copy never mixes versions
+
+
+def load_web_files():
+    WEB_FILES.clear()
+    for f in WEB_DIR.iterdir():
+        if f.is_file() and f.suffix in STATIC_TYPES:
+            WEB_FILES[f.name] = (STATIC_TYPES[f.suffix], f.read_bytes())
+
+
+def version_on_disk():
+    """The version of the program file now on disk (it changes when the installer updates it)."""
+    try:
+        m = re.search(r'^VERSION = "([^"]+)"', (SCRIPT_DIR / "local_ai_chat.py").read_text("utf-8"), re.M)
+        return m.group(1) if m else VERSION
+    except OSError:
+        return VERSION
+
+
 def already_running(port):
     try:
         req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ping", headers={"Host": f"127.0.0.1:{port}"})
@@ -1651,6 +1676,7 @@ def serve(port=DEFAULT_PORT, data_dir=None, open_browser=True, ready=None):
         if open_browser:
             webbrowser.open(f"http://127.0.0.1:{port}/")
         return None
+    load_web_files()
     searx = SearxManager(data_dir, store)
     atexit.register(searx.stop)
     httpd = None

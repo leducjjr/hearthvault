@@ -55,6 +55,7 @@ def main():
             page.wait_for_function("document.querySelector('#status').textContent.includes('model available')")
             page.wait_for_function("document.querySelector('#modelInp').value !== ''", timeout=5000)
             check(page.input_value("#modelInp") == "qwen3.5:9b", "with one model, it is picked and shown in the Model box")
+            check(not page.is_visible("#restartBanner"), "no restart banner when nothing was updated")
             page.fill("#input", "Hello")
             page.keyboard.press("Enter")
             page.wait_for_selector(".msg.assistant .foot", timeout=20000)

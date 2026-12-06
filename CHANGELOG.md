@@ -18,6 +18,9 @@ Version 0.2.0: web search.
 - Safety: pages on this PC or your network can't be read, web text is marked as untrusted data for
   the model, and a model without tool support answers without the web and says so.
 - The Windows installer now makes sure Python is 3.10 or newer (needed by SearXNG).
+- Updating is smoother: the installer stops the running copy, updates it and starts it again. If an
+  older copy is still running after an update, the page shows a banner asking you to restart it,
+  and a running copy always serves the page that matches it (no more "Unknown address").
 
 ## v0.1.0
 

@@ -87,7 +87,11 @@ complete.
    fetch; the next write fails and the partial reply is saved as `stopped`. Errors are saved as
    `status='error'` and left out of the history sent to the model. Regenerate drops the replies
    after the last user message. First message names a "New chat".
-5. **serve**: reuses a running copy (`/api/ping`), tries ten ports, opens the browser.
+5. **serve**: reuses a running copy (`/api/ping`), tries ten ports, opens the browser. Page files
+   are read once at start (`WEB_FILES`) so a running copy never serves newer pages than its own
+   code; `/api/state` reports `restart_needed` (version on disk differs) and the page shows a
+   banner. `install.ps1` calls `POST /api/shutdown` (`Stop-RunningCopy`) before updating and starts
+   the program again afterwards.
 
 `web/app.js`: helpers (`el`, `api`, `toast`, `confirmClick`), a safe Markdown renderer
 (`md`; escapes first; tested by `tests/markdown_test.js`), `makeTable`, state `S`, sidebar,

@@ -179,6 +179,8 @@ mark { background: #fde68a; color: #1d2125; border-radius: 2px; }
 #searchForm input { flex: 1; min-width: 260px; }
 .presets button { margin-right: 6px; }
 
+.banner { background: var(--internet); color: #fff; padding: 10px 20px; font-size: 14px; }
+.banner b { color: #fff; }
 #toast { position: fixed; right: 18px; bottom: 18px; background: var(--fg); color: var(--bg); padding: 10px 14px; border-radius: 8px; box-shadow: var(--shadow); max-width: 420px; z-index: 10; }
 #toast.bad { background: var(--danger); color: #fff; }
 

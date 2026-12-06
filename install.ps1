@@ -87,12 +87,31 @@ function Add-Shortcuts($folder) {
     }
 }
 
+function Stop-RunningCopy {
+    # Stops a running Local AI Chat so the update takes effect. Returns 'stopped', 'none' or 'manual'.
+    foreach ($port in 8765..8774) {
+        try {
+            $ping = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/ping" -TimeoutSec 2
+        } catch { continue }
+        if ($ping.app -ne 'local-ai-chat') { continue }
+        try {
+            Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/shutdown" -ContentType 'application/json' -Body '{}' -TimeoutSec 5 | Out-Null
+            Start-Sleep -Seconds 2
+            return 'stopped'
+        } catch {
+            return 'manual'     # an older version without the stop command
+        }
+    }
+    return 'none'
+}
+
 function Remove-App {
     Step "Removing $AppName"
     $folder = Read-Host 'Folder it was installed in (press Enter for the default)'
     if (-not $folder) { $folder = Join-Path $env:LOCALAPPDATA "Programs\$AppName" }
     Say "This removes the program files and shortcuts. Your chats in $folder\data are KEPT." Yellow
     if (-not (Ask 'Continue?' 'n')) { return }
+    Stop-RunningCopy | Out-Null
     $menu = Join-Path (ShellFolder 'Programs') $AppName
     if (Test-Path $menu) { Remove-Item -Recurse -Force $menu }
     $lnk = Join-Path (ShellFolder 'Desktop') "$AppName.lnk"
@@ -155,6 +174,8 @@ $default = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $folder = Read-Host "Install folder (press Enter for $default)"
 if (-not $folder) { $folder = $default }
 New-Item -ItemType Directory -Force -Path (Join-Path $folder 'web') | Out-Null
+$running = Stop-RunningCopy
+if ($running -eq 'stopped') { Say 'Stopped the running copy of Local AI Chat so it can be updated.' }
 $failed = $false
 foreach ($f in $Files) {
     $dest = Join-Path $folder ($f -replace '/', '\')
@@ -177,6 +198,11 @@ Step 'Done'
 Say "Start it from the '$AppName' shortcut. It opens in your browser at http://127.0.0.1:8765" Green
 Say 'A small window stays open (minimized) while it runs; close it to stop Local AI Chat.'
 Say "Your chats are saved in $folder\data and never leave this PC unless you pick an internet backend."
-if (Ask 'Start Local AI Chat now?') {
+if ($running -eq 'manual') {
+    Say 'An older Local AI Chat is still running. Close its window (minimized on the taskbar), then start it again from the shortcut.' Yellow
+} elseif ($running -eq 'stopped') {
+    Say 'Starting the updated Local AI Chat...' Green
+    Start-Process -FilePath (Join-Path $folder 'local_ai_chat.bat') -WorkingDirectory $folder -WindowStyle Minimized
+} elseif (Ask 'Start Local AI Chat now?') {
     Start-Process -FilePath (Join-Path $folder 'local_ai_chat.bat') -WorkingDirectory $folder -WindowStyle Minimized
 }

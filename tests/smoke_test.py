@@ -537,7 +537,28 @@ def run(tmp):
         check("tools" in {r["name"] for r in db.execute("PRAGMA table_info(messages)")}, "messages get the tools column")
     app.ALLOW_PRIVATE_PAGES = False
 
-    holder["h"].shutdown()
+    print("\nUpdates")
+    st, state = c.req("GET", "/api/state")
+    check(state["restart_needed"] is False, "no restart needed when the running copy matches the files")
+    real = app.VERSION
+    app.VERSION = "0.0.1"
+    st, state = c.req("GET", "/api/state")
+    check(state["restart_needed"] is True, "after an update, the page is told to restart")
+    app.VERSION = real
+    web = ROOT / "web" / "style.css"
+    original = web.read_bytes()
+    try:
+        web.write_bytes(original + b"/* changed on disk */")
+        r, css = c.req("GET", "/style.css", raw=True)
+        check("changed on disk" not in css, "a running copy keeps serving the page files it started with")
+    finally:
+        web.write_bytes(original)
+    st, r = c.req("POST", "/api/shutdown", {})
+    check(st == 200 and r["stopping"], "the installer can stop a running copy")
+    t.join(10)
+    check(not t.is_alive(), "...and it stops")
+    check(not app.already_running(port), "...and the port is free again")
+
     fake.shutdown()
 
 
