@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: MIT  (see LICENSE)
+<#
+  Installs, updates or removes Local AI Chat for the current Windows user.
+
+  Install or update (paste into PowerShell, no admin needed):
+      irm https://raw.githubusercontent.com/leducjjr/local-ai-chat/main/install.ps1 | iex
+
+  It installs Python if needed (with winget), checks for Ollama, downloads the program into a
+  folder you choose and adds Start-menu and desktop shortcuts. Running it again updates the
+  program. It never changes or deletes your chats (they are in the data folder).
+
+  To remove it: run the same command and answer U at the first question.
+#>
+
+# 'Continue': in Windows PowerShell 5.1, a native program writing to stderr would otherwise stop the script.
+$ErrorActionPreference = 'Continue'
+$Repo    = 'leducjjr/local-ai-chat'
+$Raw     = "https://raw.githubusercontent.com/$Repo/main"
+$Files   = @('local_ai_chat.py', 'local_ai_chat.bat', 'logo.ico', 'LICENSE',
+             'web/index.html', 'web/app.js', 'web/style.css', 'web/logo.svg')
+$AppName = 'Local AI Chat'
+
+function Say($text, $color = 'Gray') { Write-Host $text -ForegroundColor $color }
+function Step($text) { Write-Host ''; Write-Host "== $text" -ForegroundColor Cyan }
+function Ask($question, $default = 'y') {
+    $hint = if ($default -eq 'y') { '[Y/n]' } else { '[y/N]' }
+    $a = Read-Host "$question $hint"
+    if (-not $a) { $a = $default }
+    return ($a.Trim().ToLower().StartsWith('y'))
+}
+function ShellFolder($name) {
+    # Real locations of Documents, Desktop and Start Menu (they may be redirected to OneDrive).
+    (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders').$name
+}
+
+function PyArgs($p) { if ($p -like '*\py.exe') { return @('-3') } else { return @() } }   # the py launcher wants -3
+
+function Find-Python {
+    # Returns the path of a Python launcher or interpreter that is 3.9 or newer, or $null.
+    $candidates = @()
+    foreach ($n in 'py', 'python') {
+        $c = Get-Command $n -ErrorAction SilentlyContinue
+        if ($c) { $candidates += $c.Source }
+    }
+    $candidates += "$env:LOCALAPPDATA\Programs\Python\Launcher\py.exe", "$env:WINDIR\py.exe"
+    foreach ($p in $candidates) {
+        if (-not $p -or -not (Test-Path $p) -or $p -like '*WindowsApps*') { continue }   # skip the Store stub
+        $v = & $p @(PyArgs $p) -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null
+        if ($v -match '^(\d+)\.(\d+)') {
+            if ([int]$Matches[1] -gt 3 -or ([int]$Matches[1] -eq 3 -and [int]$Matches[2] -ge 9)) { return $p }
+        }
+    }
+    return $null
+}
+
+function New-AppShortcut($path, $target, $workdir, $icon) {
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        $lnk = $shell.CreateShortcut($path)
+        $lnk.TargetPath = $target
+        $lnk.WorkingDirectory = $workdir
+        $lnk.WindowStyle = 7          # start the small console window minimized
+        if ($icon) { $lnk.IconLocation = "$icon,0" }
+        $lnk.Description = 'Private chat with your self-hosted AI'
+        $lnk.Save()
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Add-Shortcuts($folder) {
+    $menu = Join-Path (ShellFolder 'Programs') $AppName
+    $desk = ShellFolder 'Desktop'
+    New-Item -ItemType Directory -Force -Path $menu | Out-Null
+    $bat = Join-Path $folder 'local_ai_chat.bat'
+    $ico = Join-Path $folder 'logo.ico'
+    $ok = $true
+    foreach ($where in $menu, $desk) {
+        $ok = (New-AppShortcut (Join-Path $where "$AppName.lnk") $bat $folder $ico) -and $ok
+    }
+    if ($ok) {
+        Say "Added '$AppName' to the Start menu and the desktop." Green
+    } else {
+        Say "Couldn't create shortcuts here. To start it, double-click local_ai_chat.bat in $folder." Yellow
+    }
+}
+
+function Remove-App {
+    Step "Removing $AppName"
+    $folder = Read-Host 'Folder it was installed in (press Enter for the default)'
+    if (-not $folder) { $folder = Join-Path $env:LOCALAPPDATA "Programs\$AppName" }
+    Say "This removes the program files and shortcuts. Your chats in $folder\data are KEPT." Yellow
+    if (-not (Ask 'Continue?' 'n')) { return }
+    $menu = Join-Path (ShellFolder 'Programs') $AppName
+    if (Test-Path $menu) { Remove-Item -Recurse -Force $menu }
+    $lnk = Join-Path (ShellFolder 'Desktop') "$AppName.lnk"
+    if (Test-Path $lnk) { Remove-Item -Force $lnk }
+    foreach ($f in $Files) {
+        $p = Join-Path $folder ($f -replace '/', '\')
+        if (Test-Path $p) { Remove-Item -Force $p }
+    }
+    $web = Join-Path $folder 'web'
+    if ((Test-Path $web) -and -not (Get-ChildItem $web)) { Remove-Item -Force $web }
+    Say "Removed. Your chats are still in $folder\data. Python and Ollama were left installed." Green
+}
+
+# ------------------------------------------------------------------------------------------- start
+Say ''
+Say "$AppName installer" White
+Say 'A private chat page for the AI models running on your own computer (Ollama and others).'
+$choice = Read-Host 'Install or update (I), or uninstall (U)? [I/u]'
+if ($choice -and $choice.Trim().ToLower().StartsWith('u')) { Remove-App; return }
+
+# ---- 1. Python
+Step 'Python'
+$py = Find-Python
+if ($py) {
+    Say "Found Python: $py" Green
+} else {
+    Say 'Python 3.9 or newer is needed. It will be installed for your user only, with winget.'
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Say 'winget is not available. Install Python from https://www.python.org/downloads/windows/ (tick "Add python.exe to PATH"), then run this installer again.' Red
+        return
+    }
+    if (-not (Ask 'Install Python now?')) { return }
+    winget install --id Python.Python.3.13 -e --scope user --silent --accept-package-agreements --accept-source-agreements
+    $py = Find-Python
+    if (-not $py) {
+        Say 'Python was installed but this window cannot see it yet. Close PowerShell, open a new one, and run the installer again.' Yellow
+        return
+    }
+    Say "Python ready: $py" Green
+}
+
+# ---- 2. Ollama (optional: any OpenAI-compatible backend works)
+Step 'Ollama'
+if (Get-Command ollama -ErrorAction SilentlyContinue) {
+    Say 'Ollama is installed.' Green
+} else {
+    Say 'Ollama runs AI models on this PC. Local AI Chat also works with LM Studio, llama.cpp and others.'
+    if (Ask 'Install Ollama now (from ollama.com)?' 'n') {
+        Invoke-RestMethod https://ollama.com/install.ps1 | Invoke-Expression
+    } else {
+        Say 'Skipped. You can add any backend later in Settings.'
+    }
+}
+
+# ---- 3. Program files
+Step 'Program files'
+$default = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
+# Not in Documents on purpose: Documents is often synced by OneDrive, and a chat database that two
+# PCs open at once through OneDrive can be damaged. Each PC keeps its own chats.
+$folder = Read-Host "Install folder (press Enter for $default)"
+if (-not $folder) { $folder = $default }
+New-Item -ItemType Directory -Force -Path (Join-Path $folder 'web') | Out-Null
+$failed = $false
+foreach ($f in $Files) {
+    $dest = Join-Path $folder ($f -replace '/', '\')
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri "$Raw/$f" -OutFile $dest
+    } catch {
+        Say "Couldn't download $f ($($_.Exception.Message))" Red
+        $failed = $true
+    }
+}
+if ($failed) { Say 'Some files did not download. Check the internet connection and run the installer again.' Red; return }
+Say "Installed in $folder" Green
+
+# ---- 4. Shortcuts
+Step 'Shortcuts'
+Add-Shortcuts $folder
+
+# ---- 5. Done
+Step 'Done'
+Say "Start it from the '$AppName' shortcut. It opens in your browser at http://127.0.0.1:8765" Green
+Say 'A small window stays open (minimized) while it runs; close it to stop Local AI Chat.'
+Say "Your chats are saved in $folder\data and never leave this PC unless you pick an internet backend."
+if (Ask 'Start Local AI Chat now?') {
+    Start-Process -FilePath (Join-Path $folder 'local_ai_chat.bat') -WorkingDirectory $folder -WindowStyle Minimized
+}

@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT  (see LICENSE)
+"""
+Smoke test for Local AI Chat. Run:  python tests/smoke_test.py
+
+Starts a fake AI backend (OpenAI-compatible, plus Ollama's /api/tags and /api/ps) and the app
+on free ports, then checks the API end to end: chats, streaming, thinking, stats, Stop,
+Regenerate, errors, search, export, backends, API keys and the security checks.
+Also runs tests/markdown_test.js when Node.js is installed.
+"""
+
+import http.client
+import json
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import local_ai_chat as app  # noqa: E402
+
+FAILS = []
+
+
+def check(cond, what):
+    print(("  ok   " if cond else "  FAIL ") + what)
+    if not cond:
+        FAILS.append(what)
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+# ------------------------------------------------------------------------------- fake backend
+
+SECRET = "sk-test-123"
+
+
+class FakeAI(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    seen = []
+
+    def log_message(self, *a):
+        pass
+
+    def send_json(self, obj, status=200):
+        b = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path.startswith("/secure/") and self.headers.get("Authorization") != "Bearer " + SECRET:
+            return self.send_json({"error": {"message": "bad key"}}, 401)
+        if self.path.endswith("/v1/models"):
+            return self.send_json({"data": [{"id": "tiny"}, {"id": "slow"}, {"id": "broken"}]})
+        if self.path == "/api/tags":
+            return self.send_json({"models": [{"name": "tiny:1b", "size": 1_300_000_000,
+                                               "details": {"parameter_size": "1B", "quantization_level": "Q4_K_M"}}]})
+        if self.path == "/api/ps":
+            return self.send_json({"models": [{"name": "tiny:1b", "size": 100, "size_vram": 100}]})
+        self.send_json({"error": "nope"}, 404)
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        FakeAI.seen.append(body)
+        model = body.get("model")
+        if model == "broken":
+            return self.send_json({"error": {"message": "model 'broken' not found"}}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+
+        def chunk(obj):
+            self.wfile.write(("data: " + json.dumps(obj) + "\n\n").encode())
+            self.wfile.flush()
+
+        try:
+            if model == "slow":
+                for i in range(200):
+                    chunk({"choices": [{"delta": {"content": f"word{i} "}}]})
+                    time.sleep(0.03)
+            else:
+                last = body["messages"][-1]["content"]
+                chunk({"choices": [{"delta": {"reasoning": "Let me think. "}}]})
+                chunk({"choices": [{"delta": {"content": "You said: "}}]})
+                chunk({"choices": [{"delta": {"content": last}}]})
+                chunk({"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 7}})
+            self.wfile.write(b"data: [DONE]\n\n")
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+# ---------------------------------------------------------------------------------- helpers
+
+class Client:
+    def __init__(self, port):
+        self.port = port
+
+    def req(self, method, path, body=None, headers=None, raw=False):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        h = {"Host": f"127.0.0.1:{self.port}"}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            h["Content-Type"] = "application/json"
+        h.update(headers or {})
+        c.request(method, path, body=data, headers=h)
+        r = c.getresponse()
+        text = r.read().decode("utf-8")
+        c.close()
+        if raw:
+            return r, text
+        try:
+            return r.status, json.loads(text)
+        except ValueError:
+            return r.status, text
+
+    def stream(self, chat_id, body):
+        r, text = self.req("POST", f"/api/chats/{chat_id}/send", body, raw=True)
+        events = [json.loads(line) for line in text.splitlines() if line.strip()]
+        return r.status, events
+
+
+def main():
+    tmp = Path(tempfile.mkdtemp(prefix="lac_test_"))
+    try:
+        run(tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    node = shutil.which("node")
+    if node:
+        print("\nMarkdown renderer")
+        r = subprocess.run([node, str(ROOT / "tests" / "markdown_test.js")], capture_output=True, text=True)
+        print("  " + (r.stdout.strip() or r.stderr.strip()).replace("\n", "\n  "))
+        check(r.returncode == 0, "markdown_test.js passes")
+    else:
+        print("\n(Node.js not found: skipped tests/markdown_test.js)")
+    print()
+    if FAILS:
+        print(f"{len(FAILS)} check(s) FAILED")
+        sys.exit(1)
+    print("All checks passed.")
+
+
+def run(tmp):
+    print("Helpers")
+    check(app.where_is("http://127.0.0.1:11434/v1") == "local", "127.0.0.1 is this PC")
+    check(app.where_is("http://localhost:1234/v1") == "local", "localhost is this PC")
+    check(app.where_is("http://192.168.1.20:11434/v1") == "network", "192.168.x is your network")
+    check(app.where_is("http://gpu-box:11434/v1") == "network", "a bare host name is your network")
+    check(app.where_is("https://api.example.com/v1") == "internet", "a public name is the internet")
+    check(app.where_is("http://8.8.8.8/v1") == "internet", "a public IP is the internet")
+    check(app.normalise_url(" 127.0.0.1:1234/v1/ ") == "http://127.0.0.1:1234/v1", "addresses are tidied")
+    check(app.safe_filename('a/b:c*?"<>|  d_e') == "abc d e", "file names keep only safe characters")
+
+    fake_port = free_port()
+    fake = ThreadingHTTPServer(("127.0.0.1", fake_port), FakeAI)
+    threading.Thread(target=fake.serve_forever, daemon=True).start()
+
+    port = free_port()
+    holder = {}
+    ready = threading.Event()
+    t = threading.Thread(target=app.serve, kwargs=dict(port=port, data_dir=tmp, open_browser=False,
+                                                       ready=lambda h: (holder.update(h=h), ready.set())), daemon=True)
+    t.start()
+    check(ready.wait(10), "the app starts")
+    c = Client(port)
+
+    print("\nPage and security")
+    r, html = c.req("GET", "/", raw=True)
+    check(r.status == 200 and "Local AI Chat" in html, "the page loads")
+    check("connect-src 'self'" in (r.getheader("Content-Security-Policy") or ""), "the page may only contact this app (CSP)")
+    for p in ("/app.js", "/style.css", "/logo.svg"):
+        check(c.req("GET", p, raw=True)[0].status == 200, f"{p} loads")
+    check(c.req("GET", "/../local_ai_chat.py", raw=True)[0].status == 404, "files outside web/ can't be read")
+    check(c.req("GET", "/%2e%2e/local_ai_chat.py", raw=True)[0].status == 404, "encoded ../ can't escape web/")
+    check(c.req("GET", "/api/state", headers={"Host": "evil.example:80"})[0] == 403, "other host names are refused (DNS rebinding)")
+    check(c.req("POST", "/api/chats", {}, headers={"Origin": "http://evil.example"})[0] == 403, "other sites' pages are refused")
+    r, _ = c.req("POST", "/api/chats", None, headers={"Content-Type": "text/plain"}, raw=True)
+    check(r.status == 403, "form-style posts are refused")
+    check(c.req("OPTIONS", "/api/chats")[0] == 405, "no CORS pre-flight")
+    check(app.already_running(port), "a second start finds the running app")
+
+    print("\nBackends")
+    st, state = c.req("GET", "/api/state")
+    check(st == 200 and len(state["backends"]) == 1 and state["backends"][0]["kind"] == "ollama", "Ollama is set up by default")
+    check(state["settings"]["default_backend_id"] == str(state["backends"][0]["id"]), "it is the default backend")
+    st, r = c.req("PUT", f"/api/backends/{state['backends'][0]['id']}",
+                  {"name": "Fake Ollama", "base_url": f"127.0.0.1:{fake_port}/v1", "kind": "ollama"})
+    ollama_id = r["id"]
+    check(st == 200, "a backend can be edited")
+    st, m = c.req("GET", f"/api/backends/{ollama_id}/models")
+    check(st == 200 and m["models"][0]["id"] == "tiny:1b" and m["models"][0]["params"] == "1B", "Ollama models come with sizes")
+    st, r = c.req("POST", "/api/backends", {"name": "Plain", "base_url": f"http://127.0.0.1:{fake_port}/v1", "kind": "openai"})
+    plain_id = r["id"]
+    st, m = c.req("GET", f"/api/backends/{plain_id}/models")
+    check([x["id"] for x in m["models"]] == ["broken", "slow", "tiny"], "OpenAI-compatible model list works")
+    st, r = c.req("POST", "/api/backends", {"name": "Secure", "base_url": f"http://127.0.0.1:{fake_port}/secure/v1",
+                                            "kind": "openai", "api_key": SECRET})
+    secure_id = r["id"]
+    check(st == 201, "a backend with an API key can be added")
+    st, state = c.req("GET", "/api/state")
+    check(SECRET not in json.dumps(state), "API keys are never sent to the page")
+    check(any(b["has_key"] for b in state["backends"]), "the page knows a key is saved")
+    check(c.req("GET", f"/api/backends/{secure_id}/models")[0] == 200, "the key is used for requests")
+    c.req("PUT", f"/api/backends/{secure_id}", {"name": "Secure", "base_url": f"http://127.0.0.1:{fake_port}/secure/v1",
+                                                "kind": "openai", "api_key": ""})
+    check(c.req("GET", f"/api/backends/{secure_id}/models")[0] == 200, "leaving the key blank keeps it")
+    c.req("PUT", f"/api/backends/{secure_id}", {"name": "Secure", "base_url": f"http://127.0.0.1:{fake_port}/secure/v1",
+                                                "kind": "openai", "clear_key": True})
+    st, err = c.req("GET", f"/api/backends/{secure_id}/models")
+    check(st == 502 and "API key" in err["error"], "clearing the key works and a 401 is explained")
+    check(c.req("POST", "/api/backends", {"name": "", "base_url": ""})[0] == 400, "a backend needs a name and address")
+    dead = free_port()
+    st, r = c.req("POST", "/api/backends", {"name": "Dead", "base_url": f"http://127.0.0.1:{dead}/v1", "kind": "openai"})
+    st, err = c.req("GET", f"/api/backends/{r['id']}/models")
+    check(st == 502 and "running" in err["error"], "an unreachable backend gets a helpful message")
+
+    print("\nChatting")
+    st, chat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b", "system_prompt": "Be brief."})
+    check(st == 201 and chat["title"] == "New chat", "a chat is created")
+    st, ev = c.stream(chat["id"], {"content": "Hello there"})
+    kinds = [e["type"] for e in ev]
+    check(st == 200 and kinds[0] == "start" and kinds[-1] == "done", "the reply streams from start to done")
+    check("thinking" in kinds, "thinking is streamed separately")
+    done = ev[-1]["message"]
+    check(done["content"] == "You said: Hello there", "the reply text is complete")
+    check(done["thinking"] == "Let me think. ", "the thinking text is saved")
+    check(done["completion_tokens"] == 7 and done["prompt_tokens"] == 12 and not done["tokens_estimated"], "token counts come from the backend")
+    check(done["gpu_percent"] == 100, "the GPU share is read from Ollama")
+    check(done["duration_ms"] is not None and done["first_token_ms"] is not None, "timings are saved")
+    sent = FakeAI.seen[-1]
+    check(sent["messages"][0] == {"role": "system", "content": "Be brief."}, "the system prompt is sent first")
+    check(sent["stream"] is True and sent["stream_options"]["include_usage"], "streaming with usage is requested")
+    st, full = c.req("GET", f"/api/chats/{chat['id']}")
+    check(full["title"] == "Hello there", "the first message names the chat")
+    check([m["role"] for m in full["messages"]] == ["user", "assistant"], "both messages are saved")
+
+    c.stream(chat["id"], {"content": "Second question"})
+    sent = FakeAI.seen[-1]
+    check([m["role"] for m in sent["messages"]] == ["system", "user", "assistant", "user"], "earlier messages are sent as history")
+    check("thinking" not in json.dumps(sent["messages"][2]) and sent["messages"][2]["content"].startswith("You said"),
+          "only answers (not thinking) go back as history")
+
+    st, ev = c.stream(chat["id"], {"regenerate": True})
+    st, full = c.req("GET", f"/api/chats/{chat['id']}")
+    check(len(full["messages"]) == 4 and full["messages"][-1]["content"] == "You said: Second question", "Regenerate replaces the last answer")
+    check(c.req("POST", f"/api/chats/{chat['id']}/send", {"content": "  "})[0] == 400, "empty messages are refused")
+
+    print("\nErrors and Stop")
+    st, bad = c.req("POST", "/api/chats", {"backend_id": plain_id, "model": "broken"})
+    st, ev = c.stream(bad["id"], {"content": "hi"})
+    check(ev[-1]["message"]["status"] == "error" and "not found" in ev[-1]["message"]["error"], "backend errors are saved and shown")
+    c.req("PATCH", f"/api/chats/{bad['id']}", {"model": "tiny"})
+    c.stream(bad["id"], {"content": "again"})
+    check([m["role"] for m in FakeAI.seen[-1]["messages"]] == ["user", "user"], "failed replies are left out of the history")
+    st, nomodel = c.req("POST", "/api/chats", {"backend_id": plain_id, "model": ""})
+    check(c.req("POST", f"/api/chats/{nomodel['id']}/send", {"content": "x"})[0] == 400, "a chat without a model asks for one")
+
+    st, slow = c.req("POST", "/api/chats", {"backend_id": plain_id, "model": "slow"})
+    body = json.dumps({"content": "go"}).encode()
+    sock = socket.create_connection(("127.0.0.1", port), timeout=20)
+    sock.sendall(f"POST /api/chats/{slow['id']}/send HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                 f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+    got = b""
+    while b"word2" not in got:
+        got += sock.recv(4096)
+    sock.shutdown(socket.SHUT_RDWR)   # like the Stop button: the browser drops the connection
+    sock.close()
+    check(b"word0" in got, "a slow reply starts streaming")
+    status = None
+    for _ in range(40):
+        time.sleep(0.15)
+        msgs = c.req("GET", f"/api/chats/{slow['id']}")[1]["messages"]
+        if len(msgs) == 2:
+            status = msgs[1]["status"]
+            break
+    check(status == "stopped", "Stop keeps the partial answer, marked as stopped")
+    check(0 < len(msgs[1]["content"].split()) < 200 if status else False, "the partial answer has the words so far")
+
+    print("\nSearch, export, chat list")
+    st, res = c.req("GET", "/api/search?q=second%20question")
+    check(st == 200 and res["results"] and res["results"][0]["chat_title"] == "Hello there", "search finds messages (all words)")
+    check(c.req("GET", "/api/search?q=100%25")[1]["results"] == [], "% in a search is literal")
+    r, text = c.req("GET", f"/api/chats/{chat['id']}/export?format=md", raw=True)
+    cd = r.getheader("Content-Disposition") or ""
+    check(r.status == 200 and "attachment" in cd and "Chat - Hello there - " in cd and cd.count(".md") >= 1, "Markdown export downloads with a safe name")
+    check("# Hello there" in text and "### You" in text and "**System prompt:**" in text and "7 tokens" in text, "Markdown export has the conversation and stats")
+    check("Let me think" not in text, "Markdown export leaves out thinking")
+    r, text = c.req("GET", f"/api/chats/{chat['id']}/export?format=json", raw=True)
+    data = json.loads(text)
+    check(data["app"] == "local-ai-chat" and data["chats"][0]["backend"]["name"] == "Fake Ollama", "JSON export has the chat and backend")
+    r, text = c.req("GET", "/api/export", raw=True)
+    check(SECRET not in text and len(json.loads(text)["chats"]) == 4, "Export all has every chat and no API keys")
+    c.req("PATCH", f"/api/chats/{slow['id']}", {"pinned": True, "title": "Pinned one"})
+    st, chats = c.req("GET", "/api/chats")
+    check(chats[0]["title"] == "Pinned one" and chats[0]["pinned"] == 1, "pinned chats come first")
+    c.req("DELETE", f"/api/chats/{slow['id']}")
+    check(c.req("GET", f"/api/chats/{slow['id']}")[0] == 404, "a chat can be deleted")
+    with app.Store(tmp / "chats.db").connect() as db:
+        left = db.execute("SELECT COUNT(*) FROM messages WHERE chat_id=?", (slow["id"],)).fetchone()[0]
+    check(left == 0, "its messages are deleted with it")
+    st, s = c.req("PUT", "/api/settings", {"theme": "dark", "default_model": "tiny:1b", "bogus": "x"})
+    check(s["theme"] == "dark" and "bogus" not in s, "settings save (unknown ones are ignored)")
+    c.req("DELETE", f"/api/backends/{plain_id}")
+    st, full = c.req("GET", f"/api/chats/{bad['id']}")
+    check(full["backend_id"] is None, "deleting a backend leaves its chats readable")
+    check(c.req("POST", f"/api/chats/{bad['id']}/send", {"content": "x"})[0] == 400, "...and asks for a new backend")
+
+    holder["h"].shutdown()
+    fake.shutdown()
+
+
+if __name__ == "__main__":
+    main()

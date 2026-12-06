@@ -1,0 +1,795 @@
+// SPDX-License-Identifier: MIT  (see LICENSE)
+// Local AI Chat: the page. Plain JavaScript, no libraries, no outside requests.
+'use strict';
+
+/* ============================================================================ helpers */
+
+const $ = (sel, root = document) => root.querySelector(sel);
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'html') e.innerHTML = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false)
+    e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return e;
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function api(method, url, body) {
+  const opt = { method, headers: {} };
+  if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  const r = await fetch(url, opt);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `${r.status} ${r.statusText}`);
+  return data;
+}
+
+let toastTimer;
+function toast(text, bad = false) {
+  const t = $('#toast');
+  t.textContent = text; t.className = bad ? 'bad' : ''; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 7000 : 3000);
+}
+
+function when(iso, withDate = true) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (!withDate) return time;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (d >= today) return time;
+  return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) + ' ' + time;
+}
+
+function bytes(n) {
+  if (!n) return '';
+  return n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(0) + ' MB';
+}
+
+// A button that needs a second click within 4 seconds (no pop-up dialogs).
+function confirmClick(btn, label, action) {
+  if (btn.dataset.armed) { delete btn.dataset.armed; btn.classList.remove('confirm'); btn.textContent = label; action(); return; }
+  btn.dataset.armed = '1'; btn.classList.add('confirm'); btn.textContent = 'Click again to confirm';
+  setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.classList.remove('confirm'); btn.textContent = label; } }, 4000);
+}
+
+/* ============================================================================ Markdown
+   A small, safe renderer: all text is escaped first, links only allow http(s) and mailto,
+   and pictures are shown as links (loading them would contact another site). */
+
+function mdInline(src) {
+  const codes = [], links = [];
+  let s = src.replace(/`([^`\n]+)`/g, (m, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+  s = s.replace(/!\[([^\]\n]*)\]\(((?:https?:|mailto:)[^\s)]+)\)/g, (m, t, u) => `[Picture: ${t || u}](${u})`);
+  s = s.replace(/\[([^\]\n]+)\]\(((?:https?:|mailto:)[^\s)]+)(?:\s+"[^"]*")?\)/g, (m, t, u) => { links.push([t, u]); return `\u0001${links.length - 1}\u0001`; });
+  s = esc(s);
+  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, (m, p, u) => `${p}<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+  s = s.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^\w])__(?=\S)([\s\S]*?\S)__(?!\w)/g, '$1<strong>$2</strong>');
+  s = s.replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![*\w])/g, '$1<em>$2</em>');
+  s = s.replace(/(^|[^\w])_(?=[^\s_])([^_\n]*?[^\s_])_(?!\w)/g, '$1<em>$2</em>');
+  s = s.replace(/~~(?=\S)([^~\n]*?\S)~~/g, '<del>$1</del>');
+  s = s.replace(/\u0001(\d+)\u0001/g, (m, i) => {
+    const [t, u] = links[+i];
+    return `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${mdInline(t)}</a>`;
+  });
+  return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${esc(codes[+i])}</code>`);
+}
+
+const RE_FENCE = /^\s{0,3}(`{3,}|~{3,})\s*([\w+#.-]*)/;
+const RE_HEAD = /^\s{0,3}(#{1,6})\s+(.*)$/;
+const RE_HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
+const RE_QUOTE = /^\s{0,3}>/;
+const RE_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const RE_TSEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+function indentOf(s) { return s.match(/^\s*/)[0].replace(/\t/g, '    ').length; }
+function isTableStart(line, next) { return line.includes('|') && next !== undefined && RE_TSEP.test(next); }
+function isBlockStart(line, next) {
+  return RE_FENCE.test(line) || RE_HEAD.test(line) || RE_HR.test(line) || RE_QUOTE.test(line) || RE_ITEM.test(line) || isTableStart(line, next);
+}
+function splitRow(line) {
+  let s = line.trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+  return s.split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+}
+function codeBlock(code, lang) {
+  return `<div class="code"><div class="codebar"><span>${esc(lang || 'code')}</span>` +
+    `<button type="button" class="small" data-copy>Copy</button></div><pre><code>${esc(code)}</code></pre></div>`;
+}
+
+function parseList(lines, i) {
+  const first = lines[i].match(RE_ITEM);
+  const base = indentOf(first[1]);
+  const ordered = /\d/.test(first[2]);
+  const items = [];
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) {
+      let j = i + 1;
+      while (j < lines.length && !lines[j].trim()) j++;
+      if (j < lines.length && indentOf(lines[j]) >= base && (indentOf(lines[j]) > base || RE_ITEM.test(lines[j]))) { i = j; continue; }
+      break;
+    }
+    const m = line.match(RE_ITEM);
+    const ind = indentOf(line);
+    if (m && ind === base) {
+      if (/\d/.test(m[2]) !== ordered) break;
+      items.push({ text: [m[3]], sub: [] }); i++;
+    } else if (items.length && ind > base) {
+      items[items.length - 1].sub.push(line); i++;
+    } else if (items.length && !m && !isBlockStart(line, lines[i + 1])) {
+      items[items.length - 1].text.push(line.trim()); i++;
+    } else break;
+  }
+  const tag = ordered ? 'ol' : 'ul';
+  const start = ordered ? parseInt(first[2], 10) : 1;
+  const html = items.map(it => {
+    let sub = '';
+    if (it.sub.length) {
+      const cut = Math.min(...it.sub.filter(l => l.trim()).map(indentOf));
+      sub = mdBlocks(it.sub.map(l => l.replace(/\t/g, '    ').slice(cut)).join('\n'));
+    }
+    return `<li>${it.text.map(mdInline).join('<br>')}${sub}</li>`;
+  }).join('');
+  return [`<${tag}${ordered && start !== 1 ? ` start="${start}"` : ''}>${html}</${tag}>`, i];
+}
+
+function mdBlocks(src) {
+  const lines = src.replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const fence = line.match(RE_FENCE);
+    if (fence) {
+      const mark = fence[1], buf = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith(mark)) buf.push(lines[i++]);
+      i++;
+      out.push(codeBlock(buf.join('\n'), fence[2]));
+      continue;
+    }
+    if (!line.trim()) { i++; continue; }
+    const h = line.match(RE_HEAD);
+    if (h) { out.push(`<h${h[1].length}>${mdInline(h[2].replace(/\s+#+\s*$/, ''))}</h${h[1].length}>`); i++; continue; }
+    if (RE_HR.test(line)) { out.push('<hr>'); i++; continue; }
+    if (RE_QUOTE.test(line)) {
+      const buf = [];
+      while (i < lines.length && RE_QUOTE.test(lines[i])) buf.push(lines[i++].replace(/^\s{0,3}>\s?/, ''));
+      out.push(`<blockquote>${mdBlocks(buf.join('\n'))}</blockquote>`);
+      continue;
+    }
+    if (isTableStart(line, lines[i + 1])) {
+      const head = splitRow(line);
+      const align = splitRow(lines[i + 1]).map(c => c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : '');
+      const cell = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ''}>${mdInline(c)}</${tag}>`;
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) rows.push(splitRow(lines[i++]));
+      out.push('<table><thead><tr>' + head.map((c, k) => cell('th', c, k)).join('') + '</tr></thead><tbody>' +
+        rows.map(r => '<tr>' + head.map((_, k) => cell('td', r[k] || '', k)).join('') + '</tr>').join('') + '</tbody></table>');
+      continue;
+    }
+    if (RE_ITEM.test(line)) { const [html, next] = parseList(lines, i); out.push(html); i = next; continue; }
+    const buf = [];
+    while (i < lines.length && lines[i].trim() && (!buf.length || !isBlockStart(lines[i], lines[i + 1]))) buf.push(lines[i++]);
+    out.push(`<p>${buf.map(l => mdInline(l.trim())).join('<br>')}</p>`);
+  }
+  return out.join('');
+}
+
+function md(src) { return mdBlocks(src || ''); }
+
+/* ============================================================================ sortable, filterable tables */
+
+function makeTable({ columns, rows, placeholder = 'Type to filter', onRowClick, empty = 'Nothing to show.', sortKey, sortDir = 1 }) {
+  const wrap = el('div', { class: 'dt-wrap' });
+  const filter = el('input', { type: 'search', placeholder, 'aria-label': placeholder });
+  const count = el('span', { class: 'muted' });
+  const table = el('table', { class: 'dt' });
+  wrap.append(el('div', { class: 'dt-bar' }, filter, count), table);
+  let key = sortKey, dir = sortDir;
+  const text = r => columns.map(c => String(c.value ? c.value(r) : r[c.key] ?? '')).join(' ').toLowerCase();
+
+  function draw() {
+    const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let list = rows.filter(r => { const t = text(r); return words.every(w => t.includes(w)); });
+    if (key) {
+      const col = columns.find(c => c.key === key);
+      const v = r => (col.sort ? col.sort(r) : col.value ? col.value(r) : r[key]);
+      list = list.slice().sort((a, b) => {
+        const x = v(a), y = v(b);
+        if (x === y) return 0;
+        if (x === null || x === undefined || x === '') return 1;
+        if (y === null || y === undefined || y === '') return -1;
+        return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' })) * dir;
+      });
+    }
+    table.replaceChildren(
+      el('thead', {}, el('tr', {}, columns.map(c => el('th', {
+        title: c.sortable === false ? null : 'Click to sort',
+        onclick: c.sortable === false ? null : () => { dir = key === c.key ? -dir : 1; key = c.key; draw(); },
+      }, c.label, key === c.key ? el('span', { class: 'arrow' }, dir > 0 ? '▲' : '▼') : null)))),
+      el('tbody', {}, list.length ? list.map(r => el('tr', { class: onRowClick ? 'click' : null, onclick: onRowClick ? e => { if (!e.target.closest('button,a,input')) onRowClick(r); } : null },
+        columns.map(c => { const td = el('td', { class: c.nowrap ? 'nowrap' : null }); const v = c.render ? c.render(r) : c.value ? c.value(r) : (r[c.key] ?? ''); if (v instanceof Node) td.append(v); else td.innerHTML = c.html ? v : esc(v); return td; })))
+        : el('tr', {}, el('td', { colspan: columns.length, class: 'muted' }, empty))));
+    count.textContent = words.length ? `${list.length} of ${rows.length}` : `${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`;
+  }
+  filter.addEventListener('input', draw);
+  draw();
+  return wrap;
+}
+
+/* ============================================================================ state */
+
+const S = {
+  settings: {}, backends: [], presets: [], dataFile: '',
+  chats: [], chat: null,                      // chat = saved chat with messages
+  draft: { backend_id: null, model: '', system_prompt: '' },   // a new chat before its first message
+  models: {},                                 // backend id -> [{id, size, params, quant}]
+  modelErr: {},                               // backend id -> error text
+  streaming: null,                            // AbortController while a reply streams
+};
+
+const current = () => S.chat || S.draft;
+const backendById = id => S.backends.find(b => b.id === Number(id));
+const WHERE = { local: ['This PC', 'Runs on this computer'], network: ['Your network', 'Runs on another device on your network'],
+  internet: ['Internet', 'Your messages leave this PC and go to this server'] };
+
+async function loadState() {
+  const st = await api('GET', '/api/state');
+  S.settings = st.settings; S.backends = st.backends; S.presets = st.presets; S.dataFile = st.data_file;
+  document.documentElement.dataset.theme = S.settings.theme || 'auto';
+  $('#aboutLine').textContent = `Local AI Chat ${st.version}. MIT license.`;
+}
+
+async function loadChats() {
+  S.chats = await api('GET', '/api/chats');
+  drawChatList();
+}
+
+async function loadModels(bid, force = false) {
+  if (!bid) return [];
+  if (S.models[bid] && !force) return S.models[bid];
+  try {
+    const r = await api('GET', `/api/backends/${bid}/models`);
+    S.models[bid] = r.models; delete S.modelErr[bid];
+  } catch (e) {
+    S.models[bid] = []; S.modelErr[bid] = e.message;
+  }
+  return S.models[bid];
+}
+
+/* ============================================================================ sidebar */
+
+function drawChatList() {
+  const words = $('#chatFilter').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = S.chats.filter(c => words.every(w => c.title.toLowerCase().includes(w)));
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = 864e5;
+  const group = c => c.pinned ? 'Pinned' : (() => {
+    const t = new Date(c.updated);
+    return t >= today ? 'Today' : t >= today - day ? 'Yesterday' : t >= today - 7 * day ? 'Previous 7 days' : 'Older';
+  })();
+  const nav = $('#chatList');
+  nav.replaceChildren();
+  let last = '';
+  for (const c of list) {
+    const g = group(c);
+    if (g !== last) { nav.append(el('div', { class: 'group' }, g)); last = g; }
+    nav.append(el('a', { href: `#/chat/${c.id}`, class: 'chatitem' + (S.chat && S.chat.id === c.id ? ' active' : ''), title: c.title },
+      c.pinned ? el('span', { class: 'pin' }, '●') : null, c.title));
+  }
+  if (!list.length) nav.append(el('p', { class: 'muted' }, S.chats.length ? 'No chat titles match. Press Enter to search inside messages.' : 'No chats yet.'));
+}
+
+/* ============================================================================ chat view */
+
+function showView(name) {
+  for (const v of ['chatView', 'searchView', 'settingsView']) $('#' + v).hidden = v !== name;
+  document.querySelectorAll('.sidefoot a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#/${name.replace('View', '')}`));
+}
+
+async function openChat(id, focusMsg) {
+  if (S.streaming) S.streaming.abort();
+  try {
+    S.chat = await api('GET', `/api/chats/${id}`);
+  } catch (e) { toast(e.message, true); location.hash = '#/new'; return; }
+  showView('chatView');
+  drawChatHeader();
+  drawMessages();
+  drawChatList();
+  await drawPickers();
+  if (focusMsg) {
+    const m = document.getElementById('m' + focusMsg);
+    if (m) { m.scrollIntoView({ block: 'center' }); m.classList.add('flash'); }
+  }
+  $('#input').focus();
+}
+
+function newChat() {
+  if (S.streaming) S.streaming.abort();
+  S.chat = null;
+  S.draft = { backend_id: Number(S.settings.default_backend_id) || (S.backends[0] && S.backends[0].id) || null,
+    model: S.settings.default_model || '', system_prompt: S.settings.default_system_prompt || '' };
+  showView('chatView');
+  drawChatHeader();
+  drawMessages();
+  drawChatList();
+  drawPickers();
+  $('#input').focus();
+}
+
+function drawChatHeader() {
+  const c = current();
+  $('#chatTitle').textContent = S.chat ? S.chat.title : 'New chat';
+  for (const [sel, fmt] of [['#exportMd', 'md'], ['#exportJson', 'json']]) {
+    const a = $(sel);
+    a.classList.toggle('disabled', !S.chat);
+    if (S.chat) a.href = `/api/chats/${S.chat.id}/export?format=${fmt}`; else a.removeAttribute('href');
+  }
+  $('#pinBtn').disabled = $('#deleteBtn').disabled = !S.chat;
+  $('#pinBtn').textContent = S.chat && S.chat.pinned ? 'Unpin' : 'Pin';
+  $('#sysBtn').classList.toggle('on', !!(c.system_prompt || '').trim());
+  $('#sysText').value = c.system_prompt || '';
+  const b = backendById(c.backend_id);
+  const badge = $('#whereBadge');
+  if (b) { badge.className = 'badge ' + b.where; badge.textContent = WHERE[b.where][0]; badge.title = WHERE[b.where][1]; badge.hidden = false; }
+  else badge.hidden = true;
+  document.title = (S.chat ? S.chat.title + ' - ' : '') + 'Local AI Chat';
+}
+
+async function drawPickers() {
+  const c = current();
+  $('#backendList').replaceChildren(...S.backends.map(b => el('option', { value: b.name })));
+  const b = backendById(c.backend_id);
+  $('#backendInp').value = b ? b.name : '';
+  $('#modelInp').value = c.model || '';
+  $('#modelList').replaceChildren();
+  $('#modelInfo').textContent = '';
+  setStatus(b ? `Connecting to ${b.name}…` : 'Pick a backend.');
+  if (!b) return;
+  const models = await loadModels(b.id);
+  if (current() !== c) return;      // the user moved on while models loaded
+  $('#modelList').replaceChildren(...models.map(m => el('option', { value: m.id }, [m.params, m.quant, bytes(m.size)].filter(Boolean).join(' · '))));
+  if (S.modelErr[b.id]) setStatus(S.modelErr[b.id], true);
+  else setStatus(`${b.name}: ${models.length} ${models.length === 1 ? 'model' : 'models'} available` +
+    (models.length ? '' : '. Download one first, for example in PowerShell: ollama pull qwen3.5:9b'));
+  if (!c.model && models.length === 1) await setModel(models[0].id);
+  showModelInfo();
+}
+
+function showModelInfo() {
+  const c = current();
+  const m = (S.models[c.backend_id] || []).find(x => x.id === c.model);
+  $('#modelInfo').textContent = m ? [m.params && m.params + ' parameters', m.quant, bytes(m.size)].filter(Boolean).join(' · ') : '';
+}
+
+function setStatus(text, bad = false) {
+  const s = $('#status');
+  s.replaceChildren(bad ? el('span', { class: 'bad' }, text) : text);
+}
+
+async function patchChat(fields) {
+  if (S.chat) {
+    const r = await api('PATCH', `/api/chats/${S.chat.id}`, fields);
+    Object.assign(S.chat, r);
+    const item = S.chats.find(x => x.id === S.chat.id);
+    if (item) Object.assign(item, { title: r.title, pinned: r.pinned, model: r.model, backend_id: r.backend_id });
+    drawChatList();
+  } else Object.assign(S.draft, fields);
+  drawChatHeader();
+}
+
+async function setModel(id) { await patchChat({ model: id }); showModelInfo(); }
+
+function messageEl(m) {
+  const mine = m.role === 'user';
+  const who = el('div', { class: 'who' }, el('b', {}, mine ? 'You' : (m.model || 'Assistant')), ' · ', when(m.created));
+  const body = el('div', { class: 'body' });
+  if (m.thinking) body.append(el('details', { class: 'thinking' }, el('summary', {}, 'Thinking'), el('div', { class: 'md', html: md(m.thinking) })));
+  body.append(el('div', { class: 'md', html: md(m.content) }));
+  if (m.status === 'stopped') body.append(el('div', { class: 'stopped' }, 'Stopped before the end.'));
+  if (m.status === 'error') body.append(el('div', { class: 'error' }, m.error || 'Something went wrong.'));
+  const foot = el('div', { class: 'foot' });
+  if (!mine && m.status !== 'error') {
+    const bits = [];
+    if (m.completion_tokens) bits.push(`${m.completion_tokens}${m.tokens_estimated ? '~' : ''} tokens`);
+    if (m.tokens_per_sec) bits.push(`${m.tokens_per_sec} tokens/s`);
+    if (m.duration_ms) bits.push(`${(m.duration_ms / 1000).toFixed(1)} s`);
+    if (m.first_token_ms) bits.push(`first word after ${(m.first_token_ms / 1000).toFixed(1)} s`);
+    foot.append(bits.join(' · '));
+    if (m.gpu_percent !== null && m.gpu_percent !== undefined)
+      foot.append(el('span', { class: m.gpu_percent < 100 ? 'cpu' : null, title: 'Share of the model in graphics memory, as ollama ps shows it' },
+        m.gpu_percent >= 100 ? 'on GPU' : m.gpu_percent <= 0 ? 'on CPU only (slow)' : `${m.gpu_percent}% GPU, rest on CPU`));
+  }
+  foot.append(el('button', { type: 'button', 'data-copymsg': m.id, title: 'Copy the text' }, 'Copy'));
+  return el('div', { class: `msg ${m.role}`, id: m.id ? 'm' + m.id : null }, who, body, foot);
+}
+
+function drawMessages() {
+  const box = $('#messages');
+  box.replaceChildren();
+  const msgs = S.chat ? S.chat.messages : [];
+  if (!msgs.length) {
+    const b = backendById(current().backend_id);
+    box.append(el('div', { class: 'welcome' },
+      el('h2', {}, 'What would you like to ask?'),
+      el('p', { class: 'muted' }, b ? `Answers come from ${b.name}. ${WHERE[b.where][1]}.` : 'Pick a backend and a model above.')));
+    return;
+  }
+  for (const m of msgs) box.append(messageEl(m));
+  const last = msgs[msgs.length - 1];
+  if (last.role === 'assistant' || last.role === 'user') {
+    const again = el('button', { type: 'button', onclick: () => send(true) }, last.role === 'user' ? 'Answer this' : 'Regenerate');
+    (box.lastElementChild.querySelector('.foot') || box.lastElementChild).append(again);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+function nearBottom(box) { return box.scrollHeight - box.scrollTop - box.clientHeight < 80; }
+
+async function ensureChat() {
+  if (S.chat) return S.chat;
+  const d = S.draft;
+  const c = await api('POST', '/api/chats', { backend_id: d.backend_id, model: d.model, system_prompt: d.system_prompt });
+  c.messages = [];
+  S.chat = c;
+  S.chats.unshift({ id: c.id, title: c.title, pinned: 0, updated: c.updated, model: c.model, backend_id: c.backend_id, message_count: 0 });
+  history.replaceState(null, '', `#/chat/${c.id}`);
+  drawChatHeader();
+  return c;
+}
+
+async function send(regenerate = false) {
+  if (S.streaming) return;
+  const input = $('#input');
+  const text = input.value.trim();
+  if (!regenerate && !text) return;
+  const c = current();
+  if (!backendById(c.backend_id)) { toast('Pick a backend first.', true); $('#backendInp').focus(); return; }
+  if (!c.model) { toast('Pick a model first.', true); $('#modelInp').focus(); return; }
+  let chat;
+  try { chat = await ensureChat(); } catch (e) { toast(e.message, true); return; }
+
+  const box = $('#messages');
+  if (!chat.messages.length) box.replaceChildren();
+  if (regenerate) {
+    while (chat.messages.length && chat.messages[chat.messages.length - 1].role === 'assistant') {
+      const gone = chat.messages.pop();
+      const node = document.getElementById('m' + gone.id); if (node) node.remove();
+    }
+    box.querySelectorAll('.foot button:not([data-copymsg])').forEach(b => b.remove());
+  } else {
+    input.value = ''; autosize();
+    box.querySelectorAll('.foot button:not([data-copymsg])').forEach(b => b.remove());
+    box.append(messageEl({ role: 'user', content: text, created: new Date().toISOString() }));
+  }
+  const thinkBox = el('div', { class: 'md' });
+  const think = el('details', { class: 'thinking', open: true, hidden: true }, el('summary', {}, 'Thinking…'), thinkBox);
+  const textBox = el('div', { class: 'md typing' });
+  const live = el('div', { class: 'msg assistant' },
+    el('div', { class: 'who' }, el('b', {}, chat.model), ' · ', when(new Date().toISOString())),
+    el('div', { class: 'body' }, think, textBox));
+  box.append(live);
+  box.scrollTop = box.scrollHeight;
+
+  const ctrl = new AbortController();
+  S.streaming = ctrl;
+  setSending(true);
+  let thinking = '', answer = '', drawPending = false, failed = null;
+  const redraw = () => {
+    if (drawPending) return;
+    drawPending = true;
+    requestAnimationFrame(() => {
+      drawPending = false;
+      const stick = nearBottom(box);
+      if (thinking) { think.hidden = false; thinkBox.innerHTML = md(thinking); }
+      textBox.innerHTML = md(answer);
+      if (answer && think.open && thinking) { think.open = false; think.querySelector('summary').textContent = 'Thinking'; }
+      if (stick) box.scrollTop = box.scrollHeight;
+    });
+  };
+  try {
+    const r = await fetch(`/api/chats/${chat.id}/send`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(regenerate ? { regenerate: true } : { content: text }), signal: ctrl.signal,
+    });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `${r.status} ${r.statusText}`); }
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+        if (!line.trim()) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === 'start' && ev.chat) {
+          if (ev.chat.title !== chat.title) { chat.title = ev.chat.title; drawChatHeader(); }
+        } else if (ev.type === 'thinking') { thinking += ev.text; redraw(); }
+        else if (ev.type === 'text') { answer += ev.text; redraw(); }
+      }
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError') failed = e.message;
+  }
+  S.streaming = null;
+  setSending(false);
+  textBox.classList.remove('typing');
+  if (failed && !answer) { live.querySelector('.body').append(el('div', { class: 'error' }, failed)); }
+  await refreshChat(chat.id, !!failed);
+}
+
+// After a reply (or Stop), reload the chat from the server so ids, stats and titles match.
+async function refreshChat(id, keepView) {
+  for (let tries = 0; tries < 6; tries++) {
+    let fresh;
+    try { fresh = await api('GET', `/api/chats/${id}`); } catch (e) { return; }
+    const last = fresh.messages[fresh.messages.length - 1];
+    if ((last && last.role === 'assistant') || tries === 5) {
+      if (!S.chat || S.chat.id !== id) return;   // the user opened another chat meanwhile
+      S.chat = fresh;
+      const item = S.chats.find(x => x.id === id);
+      if (item) Object.assign(item, { title: fresh.title, updated: fresh.updated, message_count: fresh.messages.length });
+      S.chats.sort((a, b) => (b.pinned - a.pinned) || String(b.updated).localeCompare(String(a.updated)));
+      drawChatHeader(); drawChatList();
+      if (!(keepView && last && last.role !== 'assistant')) drawMessages();
+      return;
+    }
+    await new Promise(r => setTimeout(r, 400));
+  }
+}
+
+function setSending(on) {
+  const b = $('#sendBtn');
+  b.textContent = on ? 'Stop' : 'Send';
+  b.classList.toggle('stop', on);
+  b.classList.toggle('primary', !on);
+}
+
+function autosize() {
+  const t = $('#input');
+  t.style.height = 'auto';
+  t.style.height = Math.min(t.scrollHeight + 2, window.innerHeight * 0.4) + 'px';
+}
+
+function startRename() {
+  if (!S.chat) return;
+  const h = $('#chatTitle');
+  const inp = el('input', { class: 'titleedit', value: S.chat.title, 'aria-label': 'Chat title' });
+  h.hidden = true;
+  h.after(inp);
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = async save => {
+    if (done) return; done = true;
+    inp.remove(); h.hidden = false;
+    if (save && inp.value.trim() && inp.value.trim() !== S.chat.title) {
+      try { await patchChat({ title: inp.value.trim() }); } catch (e) { toast(e.message, true); }
+    }
+  };
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
+  inp.addEventListener('blur', () => finish(true));
+}
+
+/* ============================================================================ search view */
+
+async function openSearch(q) {
+  showView('searchView');
+  $('#searchInp').value = q || '';
+  $('#searchInp').focus();
+  const out = $('#searchResults');
+  if (!q) { out.replaceChildren(el('p', { class: 'muted' }, 'Finds messages containing all of the words you type.')); return; }
+  let res;
+  try { res = await api('GET', '/api/search?q=' + encodeURIComponent(q)); } catch (e) { toast(e.message, true); return; }
+  const words = q.split(/\s+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp('(' + words.join('|') + ')', 'gi');
+  const hl = s => esc(s).replace(re, '<mark>$1</mark>');
+  out.replaceChildren(makeTable({
+    rows: res.results, placeholder: 'Filter these results', empty: 'No messages contain all of those words.',
+    sortKey: 'created', sortDir: -1,
+    onRowClick: r => { location.hash = `#/chat/${r.chat_id}/m${r.id}`; },
+    columns: [
+      { key: 'created', label: 'When', nowrap: true, render: r => when(r.created) },
+      { key: 'chat_title', label: 'Chat' },
+      { key: 'role', label: 'Who', value: r => r.role === 'user' ? 'You' : (r.model || 'Assistant') },
+      { key: 'snippet', label: 'Text', html: true, render: r => hl(r.snippet) },
+    ],
+  }));
+}
+
+/* ============================================================================ settings view */
+
+let editingBackend = null;
+
+async function openSettings() {
+  showView('settingsView');
+  await loadState();
+  drawBackendTable();
+  $('#presetButtons').replaceChildren(...S.presets.map(p => el('button', { type: 'button', class: 'small', onclick: () => fillBackendForm(null, p) }, p.name)));
+  fillBackendForm(null);
+  // defaults
+  $('#dBackendList').replaceChildren(...S.backends.map(b => el('option', { value: b.name })));
+  const db = backendById(S.settings.default_backend_id);
+  $('#dBackend').value = db ? db.name : '';
+  $('#dModel').value = S.settings.default_model || '';
+  $('#dSystem').value = S.settings.default_system_prompt || '';
+  $('#dTheme').value = S.settings.theme || 'auto';
+  fillDefaultModels();
+  $('#dataFile').textContent = S.dataFile;
+}
+
+async function fillDefaultModels() {
+  const b = S.backends.find(x => x.name === $('#dBackend').value);
+  const models = b ? await loadModels(b.id) : [];
+  $('#dModelList').replaceChildren(...models.map(m => el('option', { value: m.id })));
+}
+
+const testResults = {};
+function drawBackendTable() {
+  $('#backendTable').replaceChildren(makeTable({
+    rows: S.backends, placeholder: 'Filter backends', empty: 'No backends yet. Add one below.', sortKey: 'name',
+    columns: [
+      { key: 'name', label: 'Name' },
+      { key: 'base_url', label: 'Address', render: r => el('code', {}, r.base_url) },
+      { key: 'kind', label: 'Type', value: r => r.kind === 'ollama' ? 'Ollama' : 'OpenAI-compatible' },
+      { key: 'where', label: 'Where', render: r => el('span', { class: 'badge ' + r.where, title: WHERE[r.where][1] }, WHERE[r.where][0]), value: r => WHERE[r.where][0] },
+      { key: 'has_key', label: 'API key', value: r => r.has_key ? 'Saved' : 'None' },
+      { key: 'test', label: 'Status', value: r => testResults[r.id] || '' },
+      { key: 'actions', label: '', sortable: false, value: () => '', render: r => el('span', { class: 'row', style: 'margin:0;flex-wrap:nowrap' },
+          el('button', { type: 'button', class: 'small', onclick: () => testBackend(r) }, 'Test'),
+          el('button', { type: 'button', class: 'small', onclick: () => fillBackendForm(r) }, 'Edit'),
+          el('button', { type: 'button', class: 'small danger', onclick: e => confirmClick(e.target, 'Delete', () => deleteBackend(r)) }, 'Delete')) },
+    ],
+  }));
+}
+
+async function testBackend(b) {
+  testResults[b.id] = 'Testing…'; drawBackendTable();
+  const models = await loadModels(b.id, true);
+  testResults[b.id] = S.modelErr[b.id] ? 'Problem: ' + S.modelErr[b.id] : `OK, ${models.length} ${models.length === 1 ? 'model' : 'models'}`;
+  drawBackendTable();
+}
+
+async function deleteBackend(b) {
+  try { const r = await api('DELETE', `/api/backends/${b.id}`); S.backends = r.backends; drawBackendTable(); toast(`Removed ${b.name}.`); }
+  catch (e) { toast(e.message, true); }
+}
+
+function fillBackendForm(b, preset) {
+  editingBackend = b ? b.id : null;
+  const src = b || preset || { name: '', base_url: '', kind: 'ollama' };
+  $('#backendFormTitle').textContent = b ? `Edit ${b.name}` : 'Add a backend';
+  $('#bName').value = src.name; $('#bUrl').value = src.base_url; $('#bKind').value = src.kind;
+  $('#bKey').value = ''; $('#bKey').placeholder = b && b.has_key ? '(saved; leave blank to keep it)' : '';
+  $('#bClear').checked = false; $('#bClearWrap').hidden = !(b && b.has_key);
+  if (b || preset) $('#bName').focus();
+}
+
+/* ============================================================================ wiring */
+
+function route() {
+  const h = location.hash || '#/new';
+  let m;
+  if ((m = h.match(/^#\/chat\/(\d+)(?:\/m(\d+))?$/))) {
+    const id = Number(m[1]);
+    if (S.chat && S.chat.id === id && !m[2] && !$('#chatView').hidden) return;
+    openChat(id, m[2]);
+  } else if ((m = h.match(/^#\/search(?:\?q=(.*))?$/))) openSearch(m[1] ? decodeURIComponent(m[1]) : '');
+  else if (h === '#/settings') openSettings();
+  else newChat();
+}
+
+function wire() {
+  window.addEventListener('hashchange', route);
+  $('#newChat').addEventListener('click', () => { location.hash = '#/new'; newChat(); });
+  $('#chatFilter').addEventListener('input', drawChatList);
+  $('#chatFilter').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.value.trim()) location.hash = '#/search?q=' + encodeURIComponent(e.target.value.trim());
+  });
+
+  $('#composer').addEventListener('submit', e => { e.preventDefault(); if (S.streaming) S.streaming.abort(); else send(false); });
+  $('#input').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!S.streaming) send(false); }
+  });
+  $('#input').addEventListener('input', autosize);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.streaming) S.streaming.abort(); });
+
+  $('#chatTitle').addEventListener('click', startRename);
+  $('#chatTitle').addEventListener('keydown', e => { if (e.key === 'Enter') startRename(); });
+  $('#pinBtn').addEventListener('click', () => patchChat({ pinned: S.chat && !S.chat.pinned }).catch(e => toast(e.message, true)));
+  $('#deleteBtn').addEventListener('click', e => confirmClick(e.target, 'Delete', async () => {
+    try {
+      await api('DELETE', `/api/chats/${S.chat.id}`);
+      S.chats = S.chats.filter(x => x.id !== S.chat.id);
+      toast('Chat deleted.');
+      location.hash = '#/new'; newChat();
+    } catch (err) { toast(err.message, true); }
+  }));
+  $('#sysBtn').addEventListener('click', () => { $('#sysPanel').hidden = !$('#sysPanel').hidden; if (!$('#sysPanel').hidden) $('#sysText').focus(); });
+  $('#sysClose').addEventListener('click', () => { $('#sysPanel').hidden = true; });
+  $('#sysSave').addEventListener('click', async () => {
+    try { await patchChat({ system_prompt: $('#sysText').value }); $('#sysPanel').hidden = true; toast('System prompt saved for this chat.'); }
+    catch (e) { toast(e.message, true); }
+  });
+
+  $('#backendInp').addEventListener('change', async e => {
+    const b = S.backends.find(x => x.name === e.target.value);
+    if (!b) { toast('No backend has that name. Add it in Settings.', true); return; }
+    await patchChat({ backend_id: b.id });
+    drawPickers();
+  });
+  $('#modelInp').addEventListener('change', async e => {
+    const id = e.target.value.trim();
+    const known = (S.models[current().backend_id] || []).some(m => m.id === id);
+    if (id && !known) toast(`"${id}" isn't in this backend's list. It will be tried anyway.`);
+    try { await setModel(id); } catch (err) { toast(err.message, true); }
+  });
+
+  // Copy buttons (messages and code blocks).
+  $('#messages').addEventListener('click', async e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    let text = null;
+    if (b.hasAttribute('data-copy')) text = b.closest('.code').querySelector('code').textContent;
+    else if (b.dataset.copymsg) {
+      const m = S.chat && S.chat.messages.find(x => String(x.id) === b.dataset.copymsg);
+      text = m ? m.content : b.closest('.msg').querySelector('.md:last-of-type').innerText;
+    }
+    if (text === null) return;
+    try { await navigator.clipboard.writeText(text); const old = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = old; }, 1200); }
+    catch (err) { toast('Copying is blocked by the browser.', true); }
+  });
+
+  $('#searchForm').addEventListener('submit', e => { e.preventDefault(); location.hash = '#/search?q=' + encodeURIComponent($('#searchInp').value.trim()); });
+
+  $('#backendForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const body = { name: $('#bName').value, base_url: $('#bUrl').value, kind: $('#bKind').value, api_key: $('#bKey').value, clear_key: $('#bClear').checked };
+    try {
+      const r = editingBackend ? await api('PUT', `/api/backends/${editingBackend}`, body) : await api('POST', '/api/backends', body);
+      S.backends = r.backends; delete S.models[r.id];
+      toast('Backend saved.');
+      fillBackendForm(null); drawBackendTable();
+      testBackend(backendById(r.id));
+    } catch (err) { toast(err.message, true); }
+  });
+  $('#bCancel').addEventListener('click', () => fillBackendForm(null));
+  $('#dBackend').addEventListener('change', fillDefaultModels);
+  $('#defaultsForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const b = S.backends.find(x => x.name === $('#dBackend').value);
+    try {
+      S.settings = await api('PUT', '/api/settings', { default_backend_id: b ? b.id : '', default_model: $('#dModel').value.trim(),
+        default_system_prompt: $('#dSystem').value, theme: $('#dTheme').value });
+      document.documentElement.dataset.theme = S.settings.theme;
+      toast('Defaults saved. New chats will use them.');
+    } catch (err) { toast(err.message, true); }
+  });
+  $('#dTheme').addEventListener('change', e => { document.documentElement.dataset.theme = e.target.value; });
+}
+
+async function start() {
+  wire();
+  try { await loadState(); await loadChats(); }
+  catch (e) { toast('Local AI Chat is not running. Start it again from the shortcut. (' + e.message + ')', true); return; }
+  route();
+}
+
+if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', start);
+if (typeof module !== 'undefined') module.exports = { md, mdInline, esc };   // for tests/markdown_test.js

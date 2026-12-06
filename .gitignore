@@ -1,0 +1,12 @@
+# Your chats and API keys - never commit them
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Python
+__pycache__/
+*.pyc
+
+# Test output
+tests/_work/

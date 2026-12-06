@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local AI Chat</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<aside id="side">
+  <div class="brand"><img src="/logo.svg" alt="" width="28" height="28"><span>Local AI Chat</span></div>
+  <button id="newChat" class="primary wide" type="button">+ New chat</button>
+  <input id="chatFilter" type="search" placeholder="Filter chats (Enter: search messages)" aria-label="Filter chats">
+  <nav id="chatList" aria-label="Chats"></nav>
+  <div class="sidefoot">
+    <a href="#/search" class="navlink">Search messages</a>
+    <a href="#/settings" class="navlink">Settings</a>
+  </div>
+</aside>
+
+<main>
+  <!-- Chat -->
+  <section id="chatView">
+    <header class="chathead">
+      <div class="titlerow">
+        <h1 id="chatTitle" title="Click to rename" tabindex="0">New chat</h1>
+        <span id="whereBadge" class="badge"></span>
+        <div class="actions">
+          <button id="sysBtn" type="button" title="Instructions the model follows for this whole chat">System prompt</button>
+          <a id="exportMd" class="button disabled" download>Export .md</a>
+          <a id="exportJson" class="button disabled" download>Export .json</a>
+          <button id="pinBtn" type="button" disabled>Pin</button>
+          <button id="deleteBtn" type="button" class="danger" disabled>Delete</button>
+        </div>
+      </div>
+      <div class="pickers">
+        <label>Backend <input id="backendInp" list="backendList" autocomplete="off" spellcheck="false"></label>
+        <label>Model <input id="modelInp" list="modelList" autocomplete="off" spellcheck="false" placeholder="type to filter"></label>
+        <span id="modelInfo" class="muted"></span>
+        <datalist id="backendList"></datalist>
+        <datalist id="modelList"></datalist>
+      </div>
+      <div id="sysPanel" class="panel" hidden>
+        <label for="sysText">System prompt for this chat</label>
+        <textarea id="sysText" rows="4" placeholder="For example: You are a careful assistant. Answer briefly and say when you're not sure."></textarea>
+        <div class="row"><button id="sysSave" type="button" class="primary">Save</button><button id="sysClose" type="button">Close</button></div>
+      </div>
+    </header>
+    <div id="messages" aria-live="polite"></div>
+    <form id="composer" autocomplete="off">
+      <textarea id="input" rows="2" placeholder="Message (Enter to send, Shift+Enter for a new line)" aria-label="Message"></textarea>
+      <button id="sendBtn" type="submit" class="primary">Send</button>
+    </form>
+    <div id="status" class="muted"></div>
+  </section>
+
+  <!-- Search -->
+  <section id="searchView" hidden>
+    <h1>Search messages</h1>
+    <form id="searchForm" class="row">
+      <input id="searchInp" type="search" placeholder="Words to find (all must appear)" aria-label="Search">
+      <button type="submit" class="primary">Search</button>
+    </form>
+    <div id="searchResults"></div>
+  </section>
+
+  <!-- Settings -->
+  <section id="settingsView" hidden>
+    <h1>Settings</h1>
+
+    <h2>Backends</h2>
+    <p class="muted">Any server with the OpenAI-compatible chat API works. Choose <b>Ollama</b> as the type
+      for Ollama to also see model sizes and how much of the model runs on the GPU.</p>
+    <div id="backendTable"></div>
+    <div class="row presets"><span class="muted">Add a preset:</span><span id="presetButtons"></span></div>
+    <form id="backendForm" class="panel">
+      <h3 id="backendFormTitle">Add a backend</h3>
+      <div class="grid2">
+        <label>Name <input id="bName" required placeholder="Ollama (this PC)"></label>
+        <label>Address <input id="bUrl" required placeholder="http://127.0.0.1:11434/v1" spellcheck="false"></label>
+        <label>Type <select id="bKind"><option value="ollama">Ollama</option><option value="openai">OpenAI-compatible</option></select></label>
+        <label>API key (only if the server needs one) <input id="bKey" type="password" autocomplete="off"></label>
+      </div>
+      <label class="check" id="bClearWrap" hidden><input id="bClear" type="checkbox"> Remove the saved API key</label>
+      <div class="row"><button type="submit" class="primary">Save backend</button><button id="bCancel" type="button">Cancel</button></div>
+    </form>
+
+    <h2>Defaults for new chats</h2>
+    <form id="defaultsForm" class="panel">
+      <div class="grid2">
+        <label>Backend <input id="dBackend" list="dBackendList" autocomplete="off"><datalist id="dBackendList"></datalist></label>
+        <label>Model <input id="dModel" list="dModelList" autocomplete="off" placeholder="type to filter"><datalist id="dModelList"></datalist></label>
+      </div>
+      <label>System prompt <textarea id="dSystem" rows="3"></textarea></label>
+      <label>Theme <select id="dTheme"><option value="auto">Same as Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <div class="row"><button type="submit" class="primary">Save defaults</button></div>
+    </form>
+
+    <h2>Your data</h2>
+    <div class="panel">
+      <p>Chats are saved on this PC in <code id="dataFile"></code></p>
+      <p><a class="button" href="/api/export" download>Download all chats (.json)</a></p>
+    </div>
+
+    <h2>Privacy</h2>
+    <div class="panel">
+      <p>This page only talks to the Local AI Chat program on this PC. Your browser is told not to let it
+        contact any other site, so it has no fonts, scripts or analytics from the internet.</p>
+      <p>Your messages go only to the backend you pick for each chat. The badge next to the chat title says where
+        that is: <span class="badge local">This PC</span> <span class="badge network">Your network</span>
+        <span class="badge internet">Internet</span>.</p>
+    </div>
+    <p class="muted" id="aboutLine"></p>
+  </section>
+</main>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

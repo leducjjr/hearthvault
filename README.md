@@ -1,0 +1,136 @@
+# Local AI Chat
+
+A private chat page for the AI models running on your own computer. It works with
+[Ollama](https://ollama.com), LM Studio, the llama.cpp server and anything else that offers the
+OpenAI-compatible chat API. Your chats are saved in a file on your PC and go nowhere else.
+
+![A chat about Maine Coon care with a 9B model running on this PC](docs/images/chat.png)
+
+- **Private by design.** It runs on your PC only (`127.0.0.1`). The page loads nothing from the
+  internet and the browser is told not to let it contact any other site.
+- **Any backend.** Ollama, LM Studio, llama.cpp, vLLM, LocalAI, Jan, or a more powerful machine on
+  your network. Each chat shows where its answers come from: *This PC*, *Your network* or *Internet*.
+- **Saved chats** with a type-to-filter list, pinning, renaming and full-text search.
+- **Speed you can see:** tokens, tokens per second, time to the first word, and (with Ollama)
+  whether the model runs on the GPU or spills over to the slower CPU.
+- **Thinking** from reasoning models is shown separately and folded away.
+- **Export** any chat as Markdown or JSON, for your records or to bring to a larger AI for review.
+- **Stop** and **Regenerate**, a **system prompt** per chat, light and dark themes.
+- Standard-library Python only. Nothing to `pip install`. MIT license.
+
+## Install
+
+You need Windows 10 or 11, macOS or Linux, and a backend such as Ollama. The installer can install
+Ollama for you on Windows.
+
+**Windows:** paste this into PowerShell (no admin rights needed):
+
+```powershell
+irm https://raw.githubusercontent.com/leducjjr/local-ai-chat/main/install.ps1 | iex
+```
+
+It installs Python if needed, offers to install Ollama, puts the program in
+`%LOCALAPPDATA%\Programs\Local AI Chat` and adds a **Local AI Chat** shortcut to the Start menu and
+desktop. Run the same command again to update. Answer **U** at the first question to uninstall
+(your chats are kept).
+
+**Mac or Linux:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/leducjjr/local-ai-chat/main/install.sh | sh
+```
+
+**By hand:** download `local_ai_chat.py`, `local_ai_chat.bat` (or `.sh`) and the `web` folder, keep
+them together, and double-click the `.bat` (or run `python3 local_ai_chat.py`).
+
+## Use
+
+1. Start **Local AI Chat**. It opens `http://127.0.0.1:8765` in your browser. A small window stays
+   open (minimized) while it runs; close it to stop the program.
+2. Pick a **model** at the top (type to filter the list). If the list is empty, download a model
+   first, for example in PowerShell: `ollama pull qwen3.5:9b`.
+3. Type your question. **Enter** sends, **Shift+Enter** starts a new line, **Esc** or **Stop** ends
+   a reply early.
+
+Under each answer you'll see its speed. *On GPU* means the whole model fits in your graphics card's
+memory; *x% GPU, rest on CPU* means part of it runs on the processor, which is much slower. Pick a
+smaller model or a shorter context length if that happens.
+
+| | |
+|---|---|
+| ![Search across all chats](docs/images/search.png) | ![Backends in Settings](docs/images/settings.png) |
+
+### Backends
+
+Ollama on this PC is set up for you. Add others in **Settings → Backends** (presets for LM Studio
+and the llama.cpp server are one click). The address is the server's OpenAI-compatible base URL:
+
+| Backend | Address | Type |
+|---|---|---|
+| Ollama | `http://127.0.0.1:11434/v1` | Ollama |
+| LM Studio | `http://127.0.0.1:1234/v1` | OpenAI-compatible |
+| llama.cpp server | `http://127.0.0.1:8080/v1` | OpenAI-compatible |
+| Ollama on another PC | `http://192.168.1.40:11434/v1` | Ollama |
+
+Choose type **Ollama** for Ollama servers to also see model sizes and GPU use. An API key is only
+needed for servers that ask for one; it is stored in your chat database on this PC and never sent
+to the page.
+
+### Recommended Ollama settings
+
+In the Ollama app's **Settings**:
+
+- **Cloud: off**, if you want everything to stay on your PC. That turns off Ollama's cloud models
+  and its own web search (which goes through Ollama's servers).
+- **Context length:** how much of a conversation the model can see at once. The 4k default
+  forgets the start of longer chats; 16k suits an 8 to 12 GB graphics card with a 7B to 14B model.
+  Higher settings use more graphics memory.
+
+### Exporting a chat
+
+**Export .md** saves a readable Markdown file with the backend, model, system prompt, every message
+and the speed of each answer. **Export .json** keeps everything, including the model's thinking.
+**Settings → Download all chats** saves one JSON file with all of them, as a backup.
+
+## Where your data is
+
+Chats are kept in `data\chats.db` (SQLite) inside the program folder. On Windows that folder is not
+in Documents on purpose: Documents is often synced by OneDrive, and a database that two PCs open
+at the same time through OneDrive can be damaged. Each PC keeps its own chats; use the exports to
+move them.
+
+Your messages go only to the backend you pick for each chat. If that backend is on the internet,
+the chat shows an orange **Internet** badge.
+
+## Command-line options
+
+```
+python local_ai_chat.py [--port 8765] [--data-dir FOLDER] [--no-browser] [--version]
+```
+
+Starting it again while it runs just opens the page. If the port is busy it tries the next nine.
+
+## Roadmap
+
+See [docs/ROADMAP.md](docs/ROADMAP.md). Next up: web search and page reading with your approval for
+each request, then a local memory database, then side-by-side model comparison.
+
+## Development
+
+```
+python tests/smoke_test.py         # the whole API against a fake backend, plus the Markdown checks
+node tests/markdown_test.js        # just the Markdown renderer
+python tests/make_screenshots.py   # README screenshots from made-up data (needs Playwright)
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+## Acknowledgements
+
+- [Open WebUI](https://github.com/open-webui/open-webui) showed what a self-hosted chat interface
+  can offer and inspired the feature list. No code from it is used.
+- [Ollama's API documentation](https://docs.ollama.com) for `/api/tags`, `/api/ps` and its
+  OpenAI-compatible endpoints.
+- The OpenAI-compatible Chat Completions format, which most self-hosted servers implement.
+
+No third-party code is included; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
