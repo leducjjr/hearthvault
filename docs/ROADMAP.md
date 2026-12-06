@@ -1,5 +1,19 @@
 # Roadmap
 
+## Next up (owner's notes, 2026-12-06)
+
+1. **Bug: the chat's own system prompt wasn't followed.** With the all-chats prompt on, Web on, and a long
+   chat prompt (a 10-day weather chart template), qwen3.5:9b acted as if it never saw the chat prompt;
+   pasting the same text as a message worked. Likely cause: `api_send` sends up to three separate
+   `system` messages (all-chats prompt, chat prompt, `WEB_NOTE`), and some model templates (Ollama's
+   Qwen template among them) only use the first system message. Fix: merge them into ONE system message
+   (all-chats, then chat, then the web note, separated by blank lines); add a smoke-test check that only
+   one system message is sent; ask the owner to retest with the weather template.
+2. **Resizable screen areas.** Wide tables in answers scroll sideways. Let the user drag to resize: the
+   sidebar width (drag handle, remembered per browser), and a wider chat column (a "wide view" toggle or
+   a drag handle on the message column, which is capped at about 860px today). Check that wide Markdown
+   tables then fit without the horizontal scroll bar.
+
 ## Planned
 
 1. **Memory database (v3).** Facts and notes reviewed and approved by you, recalled into chats by
