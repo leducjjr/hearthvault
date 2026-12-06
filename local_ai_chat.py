@@ -872,7 +872,9 @@ class SearxManager:
             (self.root / "settings.yml").write_text(SEARX_SETTINGS.format(port=self.port, secret=secret), "utf-8")
             tmp = str(self.root / "tmp")
             env = dict(os.environ, SEARXNG_SETTINGS_PATH=str(self.root / "settings.yml"),
-                       TMP=tmp, TEMP=tmp, TMPDIR=tmp, PYTHONIOENCODING="utf-8")
+                       TMP=tmp, TEMP=tmp, TMPDIR=tmp, PYTHONIOENCODING="utf-8", PYTHONUTF8="1",
+                       PYTHONUNBUFFERED="1")
+            log_start = (self.root / "searxng.log").stat().st_size if (self.root / "searxng.log").exists() else 0
             flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
             with open(self.root / "searxng.log", "ab") as log:
                 # stdin stays open while this program runs; the runner stops SearXNG when it closes.
@@ -881,9 +883,8 @@ class SearxManager:
                                              stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
             for _ in range(180):
                 if self.proc.poll() is not None:
-                    tail = (self.root / "searxng.log").read_text("utf-8", "replace").strip().splitlines()[-5:]
                     self.proc = None
-                    raise WebError("SearXNG stopped while starting. The end of its log: " + " | ".join(tail))
+                    raise WebError("SearXNG stopped while starting: " + startup_error(self.root / "searxng.log", log_start))
                 if self.healthy():
                     self.say(f"Running at {self.base_url()} (only this PC can reach it).")
                     return
@@ -931,6 +932,7 @@ SEARX_RUNNER = """# Written by Local AI Chat: starts SearXNG for this PC only.
 import os
 import sys
 import threading
+import traceback
 import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -949,17 +951,50 @@ if not hasattr(os, "getuid"):
 
 def watch_parent():
     # Local AI Chat keeps our stdin open. When it closes (the program stopped), stop too.
+    # os.read on the raw handle: a buffered read here would block Python's own shutdown.
     try:
-        sys.stdin.buffer.read()
-    finally:
-        os._exit(0)
+        while os.read(0, 1024):
+            pass
+    except OSError:
+        pass
+    os._exit(0)
 
 
 threading.Thread(target=watch_parent, daemon=True).start()
-from searx.webapp import run  # noqa: E402
-
-run()
+try:
+    from searx.webapp import run
+    run()
+    print("LOCAL-AI-CHAT: SearXNG stopped on its own.", flush=True)
+except BaseException:
+    print("LOCAL-AI-CHAT-ERROR", flush=True)
+    traceback.print_exc()
+    sys.stdout.flush()
+    sys.stderr.flush()
+os._exit(1)
 """
+
+
+def startup_error(log_path, start=0):
+    """The useful part of SearXNG's log after a failed start: the error, not shutdown noise."""
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(start)
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return "its log file couldn't be read."
+    if "LOCAL-AI-CHAT-ERROR" in lines:
+        tb = []
+        for line in lines[len(lines) - 1 - lines[::-1].index("LOCAL-AI-CHAT-ERROR") + 1:]:
+            if line.startswith("Fatal Python error"):
+                break
+            if line.strip():
+                tb.append(line)
+        last = [l.strip() for l in tb if not l.startswith((" ", "\t")) and not l.startswith("Traceback")][-1:]
+        where = [l.strip() for l in tb if l.strip().startswith("File ")][-1:]
+        return (last[0] if last else "unknown error") + (f" ({where[0]})" if where else "")
+    errors = [l.strip() for l in lines if re.search(r"Error|Exception|ERROR", l) and "Fatal Python error" not in l]
+    useful = errors[-3:] or [l.strip() for l in lines if l.strip()][-3:]
+    return " | ".join(useful) or "no details in its log."
 
 
 def run_quiet(cmd, timeout=300):

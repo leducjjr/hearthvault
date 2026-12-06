@@ -515,6 +515,17 @@ def run(tmp):
     st, x = c.req("PATCH", f"/api/chats/{tchat2['id']}", {"web": True, "think": "off"})
     check(x["web"] == 1 and x["think"] == "off", "web and thinking can be changed on a chat")
 
+    log = tmp / "searxng.log"
+    log.write_text("old run\nLOCAL-AI-CHAT-ERROR\nold\n" if False else "earlier run output\n", "utf-8")
+    start = log.stat().st_size
+    with open(log, "a", encoding="utf-8") as f:
+        f.write("starting\nLOCAL-AI-CHAT-ERROR\nTraceback (most recent call last):\n"
+                '  File "C:\\x\\searx\\webapp.py", line 10, in <module>\n    import thing\n'
+                "ModuleNotFoundError: No module named 'thing'\nFatal Python error: noise at shutdown\n")
+    msg = app.startup_error(log, start)
+    check(msg.startswith("ModuleNotFoundError: No module named 'thing'") and "webapp.py" in msg and "Fatal" not in msg,
+          "a failed private-search start shows the real error, not shutdown noise")
+
     print("\nDatabase upgrade")
     old = tmp / "old" / "chats.db"
     old.parent.mkdir()
