@@ -56,6 +56,10 @@ def main():
             page.wait_for_function("document.querySelector('#modelInp').value !== ''", timeout=5000)
             check(page.input_value("#modelInp") == "qwen3.5:9b", "with one model, it is picked and shown in the Model box")
             check(not page.is_visible("#restartBanner"), "no restart banner when nothing was updated")
+            page.click("#sysBtn")
+            check(page.is_checked("#sysUseGlobal") and "no system prompt for all chats" in page.text_content("#sysGlobalText"),
+                  "the chat's System prompt panel shows the prompt for all chats and its switch")
+            page.click("#sysClose")
             page.fill("#input", "Hello")
             page.keyboard.press("Enter")
             page.wait_for_selector(".msg.assistant .foot", timeout=20000)

@@ -4,7 +4,13 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
-Version 0.2.2: web search.
+Version 0.2.3: web search.
+
+- **System prompt for all chats** (Settings): sent first in every chat, before the chat's own prompt.
+  A chat can leave it out (tick box in its System prompt panel, which also shows the shared prompt).
+  Exports list both prompts. The old "Defaults: System prompt", which only copied text into new
+  chats, is replaced: its text moves to the all-chats prompt and the copies in chats are removed, so
+  nothing is sent twice.
 
 - **Trusted sites:** click **Always allow example.com** on a page request, or add sites in Settings,
   Trusted sites (add, edit, delete). Pages from a trusted site and its subdomains are read without

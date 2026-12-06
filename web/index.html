@@ -53,7 +53,10 @@
         <datalist id="modelList"></datalist>
       </div>
       <div id="sysPanel" class="panel" hidden>
-        <label for="sysText">System prompt for this chat</label>
+        <label class="check"><input id="sysUseGlobal" type="checkbox"> Use the system prompt for all chats
+          (<a href="#/settings" id="sysGlobalLink">change it in Settings</a>)</label>
+        <div id="sysGlobalText" class="globalprompt"></div>
+        <label for="sysText">System prompt for this chat (sent after the one for all chats)</label>
         <textarea id="sysText" rows="4" placeholder="For example: You are a careful assistant. Answer briefly and say when you're not sure."></textarea>
         <div class="row"><button id="sysSave" type="button" class="primary">Save</button><button id="sysClose" type="button">Close</button></div>
       </div>
@@ -142,6 +145,15 @@
       private search. (Chats with a backend on the internet aren't listed here; their badge says Internet.)</p>
     <div id="requestTable"></div>
 
+    <h2>System prompt for all chats</h2>
+    <p class="muted">Sent first in every chat, before the chat's own system prompt. A chat can leave it out:
+      open <b>System prompt</b> in that chat and untick <b>Use the system prompt for all chats</b>.</p>
+    <form id="globalForm" class="panel">
+      <label for="gSystem">System prompt for all chats</label>
+      <textarea id="gSystem" rows="4" placeholder="For example: You are a careful, home-based assistant. Say when you're not sure of something."></textarea>
+      <div class="row"><button type="submit" class="primary">Save</button></div>
+    </form>
+
     <h2>Defaults for new chats</h2>
     <form id="defaultsForm" class="panel">
       <div class="grid2">
@@ -152,7 +164,6 @@
         <label>Web search <select id="dWeb"><option value="0">Off</option><option value="1">On (asks before each request)</option></select></label>
         <label>Thinking <select id="dThink"><option value="">The model's choice</option><option value="off">Off (faster)</option></select></label>
       </div>
-      <label>System prompt <textarea id="dSystem" rows="3"></textarea></label>
       <label>Theme <select id="dTheme"><option value="auto">Same as Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <div class="row"><button type="submit" class="primary">Save defaults</button></div>
     </form>

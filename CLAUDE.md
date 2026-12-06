@@ -70,7 +70,8 @@ complete.
 `local_ai_chat.py` (top to bottom):
 
 1. **Store**: SQLite (`data/chats.db`, WAL). `MIGRATIONS` adds new columns to older databases.
-   Tables `meta`, `settings`, `backends`, `chats` (with `web`, `think`), `requests` (outbound log),
+   Tables `meta`, `settings`, `backends`, `chats` (with `web`, `think`, `use_global`), `trusted_sites`,
+   `requests` (outbound log),
    `messages` (with `thinking`, token counts, `tokens_estimated`, `first_token_ms`, `duration_ms`,
    `tokens_per_sec`, `gpu_percent`, `status` ok/stopped/error, `error`). One connection per call.
    First run adds "Ollama (this PC)" and makes it the default.
@@ -84,6 +85,9 @@ complete.
    3 MB / 8,000-character caps, web pages only; under 40 characters of text is a failure),
    `SearxManager`, `Approvals` (each waiting request keeps its url for "Always allow"). In a reply,
    `pages_done` reuses a page already read or tried instead of asking or fetching again.
+2c. **System prompts**: `system_prompts(store, chat)` gives the all-chats prompt (setting
+   `global_system_prompt`, unless the chat's `use_global` is 0) then the chat's own; used by
+   `api_send` and both exports. `default_system_prompt` is obsolete (moved once, see `Store.__init__`).
 3. **Export**: `chat_markdown` (no thinking; lists web activity via `describe_tool`), `chat_json`,
    `export_envelope`.
 4. **Handler**: routes in `ROUTES`. `api_send` saves the user message, streams NDJSON lines

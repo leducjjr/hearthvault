@@ -44,7 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "local-ai-chat"
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -137,12 +137,14 @@ MIGRATIONS = [
     ("chats", "web", "INTEGER NOT NULL DEFAULT 0"),
     ("chats", "think", "TEXT NOT NULL DEFAULT ''"),
     ("messages", "tools", "TEXT NOT NULL DEFAULT ''"),
+    ("chats", "use_global", "INTEGER NOT NULL DEFAULT 1"),
 ]
 
 DEFAULT_SETTINGS = {
     "default_backend_id": "",
     "default_model": "",
-    "default_system_prompt": "",
+    "default_system_prompt": "",        # older versions: copied into new chats (moved to the one below)
+    "global_system_prompt": "",         # sent first in every chat that hasn't switched it off
     "theme": "auto",
     "default_web": "0",                 # new chats start with web search off
     "default_think": "",                # '' = the model's default, 'off' = skip thinking
@@ -166,6 +168,15 @@ class Store:
             c.execute("INSERT OR REPLACE INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
             for k, v in DEFAULT_SETTINGS.items():
                 c.execute("INSERT OR IGNORE INTO settings VALUES(?, ?)", (k, v))
+            # Version 0.2.3: the "default system prompt" (copied into each new chat) became the prompt for all
+            # chats. Move it once, and clear the copies so chats don't get the same text twice.
+            if not c.execute("SELECT 1 FROM meta WHERE key='moved_default_prompt'").fetchone():
+                old = c.execute("SELECT value FROM settings WHERE key='default_system_prompt'").fetchone()[0] or ""
+                if old.strip():
+                    c.execute("UPDATE settings SET value=? WHERE key='global_system_prompt' AND value=''", (old,))
+                    c.execute("UPDATE chats SET system_prompt='' WHERE system_prompt=?", (old,))
+                    c.execute("UPDATE settings SET value='' WHERE key='default_system_prompt'")
+                c.execute("INSERT INTO meta VALUES('moved_default_prompt', ?)", (now(),))
             if not c.execute("SELECT 1 FROM backends LIMIT 1").fetchone():
                 p = PRESETS[0]
                 cur = c.execute("INSERT INTO backends(name, base_url, kind, created) VALUES(?,?,?,?)",
@@ -253,16 +264,18 @@ class Store:
         t = now()
         with self.connect() as c:
             cur = c.execute(
-                "INSERT INTO chats(title, backend_id, model, system_prompt, web, think, created, updated) "
-                "VALUES(?,?,?,?,?,?,?,?)",
+                "INSERT INTO chats(title, backend_id, model, system_prompt, web, think, use_global, created, updated) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
                 ((data.get("title") or "New chat").strip()[:200] or "New chat", data.get("backend_id"),
                  data.get("model") or "", data.get("system_prompt") or "", 1 if data.get("web") else 0,
-                 "off" if data.get("think") == "off" else "", t, t))
+                 "off" if data.get("think") == "off" else "", 0 if data.get("use_global") in (0, False) else 1, t, t))
             return cur.lastrowid
 
     def update_chat(self, chat_id, data, touch=False):
-        fields = {k: data[k] for k in ("title", "backend_id", "model", "system_prompt", "pinned", "web", "think")
-                  if k in data}
+        fields = {k: data[k] for k in ("title", "backend_id", "model", "system_prompt", "pinned", "web", "think",
+                                       "use_global") if k in data}
+        if "use_global" in fields:
+            fields["use_global"] = 1 if fields["use_global"] else 0
         if "web" in fields:
             fields["web"] = 1 if fields["web"] else 0
         if "think" in fields:
@@ -1184,8 +1197,8 @@ def chat_markdown(store, chat):
            f"- Started: {chat['created']}"]
     if chat.get("web"):
         out.append("- Web search: on (each request approved by the user)")
-    if chat["system_prompt"].strip():
-        out += ["", "**System prompt:**", "", "> " + chat["system_prompt"].strip().replace("\n", "\n> ")]
+    for label, text in system_prompts(store, chat):
+        out += ["", f"**System prompt ({label}):**", "", "> " + text.strip().replace("\n", "\n> ")]
     for m in chat["messages"]:
         out += ["", "---", ""]
         if m["role"] == "user":
@@ -1208,6 +1221,17 @@ def chat_markdown(store, chat):
     return "\n".join(out).rstrip() + "\n"
 
 
+def system_prompts(store, chat):
+    """The system prompts this chat uses, in order: [(label, text)]."""
+    out = []
+    glob = store.settings().get("global_system_prompt", "")
+    if chat.get("use_global", 1) and glob.strip():
+        out.append(("all chats", glob))
+    if chat["system_prompt"].strip():
+        out.append(("this chat", chat["system_prompt"]))
+    return out
+
+
 def message_tools(m):
     try:
         return json.loads(m.get("tools") or "[]")
@@ -1228,6 +1252,7 @@ def chat_json(store, chat):
     name, url = backend_label(store, chat["backend_id"])
     c = dict(chat)
     c["backend"] = {"name": name, "base_url": url}
+    c["system_prompts_used"] = [{"for": label, "text": text} for label, text in system_prompts(store, chat)]
     for m in c.get("messages", []):
         m["tools"] = message_tools(m)
     return c
@@ -1613,8 +1638,7 @@ class Handler(BaseHTTPRequestHandler):
 
         chat = self.store.chat(cid)
         history = []
-        if chat["system_prompt"].strip():
-            history.append({"role": "system", "content": chat["system_prompt"]})
+        history += [{"role": "system", "content": text} for _, text in system_prompts(self.store, chat)]
         use_web = bool(chat["web"])
         if use_web:
             history.append({"role": "system", "content": WEB_NOTE.format(date=datetime.now().strftime("%A, %B %d, %Y"))})

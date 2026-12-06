@@ -369,7 +369,7 @@ def run(tmp):
     r, text = c.req("GET", f"/api/chats/{chat['id']}/export?format=md", raw=True)
     cd = r.getheader("Content-Disposition") or ""
     check(r.status == 200 and "attachment" in cd and "Chat - Hello there - " in cd and cd.count(".md") >= 1, "Markdown export downloads with a safe name")
-    check("# Hello there" in text and "### You" in text and "**System prompt:**" in text and "7 tokens" in text, "Markdown export has the conversation and stats")
+    check("# Hello there" in text and "### You" in text and "**System prompt (this chat):**" in text and "7 tokens" in text, "Markdown export has the conversation and stats")
     check("Let me think" not in text, "Markdown export leaves out thinking")
     r, text = c.req("GET", f"/api/chats/{chat['id']}/export?format=json", raw=True)
     data = json.loads(text)
@@ -634,6 +634,24 @@ def run(tmp):
     c.req("DELETE", f"/api/trusted/{sites[0]['id']}")
     app.ALLOW_PRIVATE_PAGES = False
 
+    print("\nSystem prompt for all chats")
+    c.req("PUT", "/api/settings", {"global_system_prompt": "You are a home assistant."})
+    st, gchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny", "system_prompt": "Talk about cats."})
+    check(gchat["use_global"] == 1, "new chats use the prompt for all chats")
+    c.stream(gchat["id"], {"content": "hi"})
+    sys_msgs = [m["content"] for m in FakeAI.seen[-1]["messages"] if m["role"] == "system"]
+    check(sys_msgs == ["You are a home assistant.", "Talk about cats."], "the all-chats prompt is sent first, then the chat's own")
+    r, text = c.req("GET", f"/api/chats/{gchat['id']}/export?format=md", raw=True)
+    check("**System prompt (all chats):**" in text and "**System prompt (this chat):**" in text, "the export shows both prompts")
+    r, text = c.req("GET", f"/api/chats/{gchat['id']}/export?format=json", raw=True)
+    check([p["for"] for p in json.loads(text)["chats"][0]["system_prompts_used"]] == ["all chats", "this chat"],
+          "the JSON export lists the prompts used")
+    st, x = c.req("PATCH", f"/api/chats/{gchat['id']}", {"use_global": 0})
+    c.stream(gchat["id"], {"content": "again"})
+    sys_msgs = [m["content"] for m in FakeAI.seen[-1]["messages"] if m["role"] == "system"]
+    check(x["use_global"] == 0 and sys_msgs == ["Talk about cats."], "a chat can leave out the all-chats prompt")
+    c.req("PUT", "/api/settings", {"global_system_prompt": ""})
+
     print("\nDatabase upgrade")
     old = tmp / "old" / "chats.db"
     old.parent.mkdir()
@@ -645,12 +663,23 @@ def run(tmp):
                          "created TEXT, prompt_tokens INTEGER, completion_tokens INTEGER, tokens_estimated INTEGER NOT NULL DEFAULT 0, "
                          "first_token_ms INTEGER, duration_ms INTEGER, tokens_per_sec REAL, gpu_percent INTEGER, "
                          "status TEXT NOT NULL DEFAULT 'ok', error TEXT NOT NULL DEFAULT '');"
-                         "INSERT INTO chats(title, model) VALUES('Old chat', 'tiny');")
+                         "INSERT INTO chats(title, model) VALUES('Old chat', 'tiny');"
+                         "INSERT INTO chats(title, model, system_prompt) VALUES('Copied', 'tiny', 'Be kind.');"
+                         "INSERT INTO chats(title, model, system_prompt) VALUES('Own', 'tiny', 'Be brief.');"
+                         "CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT);"
+                         "INSERT INTO settings VALUES('default_system_prompt', 'Be kind.');")
     up = app.Store(old)
     chat_old = up.chat(1)
     check(chat_old["title"] == "Old chat" and chat_old["web"] == 0 and chat_old["think"] == "", "a version 1 database is upgraded in place")
     with up.connect() as db:
         check("tools" in {r["name"] for r in db.execute("PRAGMA table_info(messages)")}, "messages get the tools column")
+    st_old = up.settings()
+    check(st_old["global_system_prompt"] == "Be kind." and st_old["default_system_prompt"] == "",
+          "the old default system prompt becomes the prompt for all chats")
+    check(up.chat(2)["system_prompt"] == "" and up.chat(3)["system_prompt"] == "Be brief.",
+          "copies of it are removed from chats (no doubles); other chat prompts stay")
+    app.Store(old)
+    check(app.Store(old).settings()["global_system_prompt"] == "Be kind.", "the move happens only once")
     app.ALLOW_PRIVATE_PAGES = False
 
     print("\nUpdates")

@@ -18,7 +18,7 @@ OpenAI-compatible chat API. Your chats are saved in a file on your PC and go now
   one click: no Docker, no command line. Every outbound request is listed in Settings.
 - **Thinking** from reasoning models is shown separately and folded away, or switched off for speed.
 - **Export** any chat as Markdown or JSON, for your records or to bring to a larger AI for review.
-- **Stop** and **Regenerate**, a **system prompt** per chat, light and dark themes.
+- **Stop** and **Regenerate**, a **system prompt for all chats** plus one per chat, light and dark themes.
 - Standard-library Python only. Nothing to `pip install`. MIT license.
 
 ## Install

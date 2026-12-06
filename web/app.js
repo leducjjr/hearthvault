@@ -239,7 +239,7 @@ function makeTable({ columns, rows, placeholder = 'Type to filter', onRowClick, 
 const S = {
   settings: {}, backends: [], presets: [], dataFile: '',
   chats: [], chat: null,                      // chat = saved chat with messages
-  draft: { backend_id: null, model: '', system_prompt: '', web: 0, think: '' },   // a new chat before its first message
+  draft: { backend_id: null, model: '', system_prompt: '', web: 0, think: '', use_global: 1 },   // a new chat before its first message
   web: null,                                  // web search settings and private-search status
   models: {},                                 // backend id -> [{id, size, params, quant}]
   modelErr: {},                               // backend id -> error text
@@ -327,7 +327,7 @@ function newChat() {
   if (S.streaming) S.streaming.abort();
   S.chat = null;
   S.draft = { backend_id: Number(S.settings.default_backend_id) || (S.backends[0] && S.backends[0].id) || null,
-    model: S.settings.default_model || '', system_prompt: S.settings.default_system_prompt || '',
+    model: S.settings.default_model || '', system_prompt: '', use_global: 1,
     web: S.settings.default_web === '1' ? 1 : 0, think: S.settings.default_think === 'off' ? 'off' : '' };
   showView('chatView');
   drawChatHeader();
@@ -347,7 +347,14 @@ function drawChatHeader() {
   }
   $('#pinBtn').disabled = $('#deleteBtn').disabled = !S.chat;
   $('#pinBtn').textContent = S.chat && S.chat.pinned ? 'Unpin' : 'Pin';
-  $('#sysBtn').classList.toggle('on', !!(c.system_prompt || '').trim());
+  const glob = (S.settings.global_system_prompt || '').trim();
+  const useGlobal = c.use_global !== 0;
+  $('#sysBtn').classList.toggle('on', !!(c.system_prompt || '').trim() || (useGlobal && !!glob));
+  $('#sysBtn').title = [useGlobal && glob ? 'Uses the system prompt for all chats' : '', (c.system_prompt || '').trim() ? 'has its own system prompt' : '']
+    .filter(Boolean).join(' and ') || 'No system prompt';
+  $('#sysUseGlobal').checked = useGlobal;
+  $('#sysGlobalText').textContent = glob || 'There is no system prompt for all chats yet. Add one in Settings.';
+  $('#sysGlobalText').classList.toggle('off', !useGlobal && !!glob);
   $('#webBtn').setAttribute('aria-pressed', c.web ? 'true' : 'false');
   $('#webBtn').textContent = c.web ? 'Web: on' : 'Web: off';
   $('#thinkSel').value = c.think === 'off' ? 'off' : '';
@@ -521,7 +528,7 @@ function nearBottom(box) { return box.scrollHeight - box.scrollTop - box.clientH
 async function ensureChat() {
   if (S.chat) return S.chat;
   const d = S.draft;
-  const c = await api('POST', '/api/chats', { backend_id: d.backend_id, model: d.model, system_prompt: d.system_prompt, web: d.web, think: d.think });
+  const c = await api('POST', '/api/chats', { backend_id: d.backend_id, model: d.model, system_prompt: d.system_prompt, web: d.web, think: d.think, use_global: d.use_global });
   c.messages = [];
   S.chat = c;
   S.chats.unshift({ id: c.id, title: c.title, pinned: 0, updated: c.updated, model: c.model, backend_id: c.backend_id, message_count: 0 });
@@ -722,7 +729,7 @@ async function openSettings() {
   const db = backendById(S.settings.default_backend_id);
   $('#dBackend').value = db ? db.name : '';
   $('#dModel').value = S.settings.default_model || '';
-  $('#dSystem').value = S.settings.default_system_prompt || '';
+  $('#gSystem').value = S.settings.global_system_prompt || '';
   $('#dTheme').value = S.settings.theme || 'auto';
   $('#dWeb').value = S.settings.default_web === '1' ? '1' : '0';
   $('#dThink').value = S.settings.default_think === 'off' ? 'off' : '';
@@ -915,7 +922,17 @@ function wire() {
   $('#sysBtn').addEventListener('click', () => { $('#sysPanel').hidden = !$('#sysPanel').hidden; if (!$('#sysPanel').hidden) $('#sysText').focus(); });
   $('#sysClose').addEventListener('click', () => { $('#sysPanel').hidden = true; });
   $('#sysSave').addEventListener('click', async () => {
-    try { await patchChat({ system_prompt: $('#sysText').value }); $('#sysPanel').hidden = true; toast('System prompt saved for this chat.'); }
+    try {
+      await patchChat({ system_prompt: $('#sysText').value, use_global: $('#sysUseGlobal').checked ? 1 : 0 });
+      $('#sysPanel').hidden = true; toast('System prompt saved for this chat.');
+    } catch (e) { toast(e.message, true); }
+  });
+  $('#sysUseGlobal').addEventListener('change', e => {
+    $('#sysGlobalText').classList.toggle('off', !e.target.checked && !!(S.settings.global_system_prompt || '').trim());
+  });
+  $('#globalForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    try { S.settings = await api('PUT', '/api/settings', { global_system_prompt: $('#gSystem').value }); toast('Saved. Every chat uses it unless the chat switches it off.'); }
     catch (e) { toast(e.message, true); }
   });
 
@@ -980,7 +997,7 @@ function wire() {
     const b = S.backends.find(x => x.name === $('#dBackend').value);
     try {
       S.settings = await api('PUT', '/api/settings', { default_backend_id: b ? b.id : '', default_model: $('#dModel').value.trim(),
-        default_system_prompt: $('#dSystem').value, theme: $('#dTheme').value,
+        theme: $('#dTheme').value,
         default_web: $('#dWeb').value, default_think: $('#dThink').value });
       document.documentElement.dataset.theme = S.settings.theme;
       toast('Defaults saved. New chats will use them.');
