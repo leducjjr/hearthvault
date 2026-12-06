@@ -13,6 +13,13 @@
    sidebar width (drag handle, remembered per browser), and a wider chat column (a "wide view" toggle or
    a drag handle on the message column, which is capped at about 860px today). Check that wide Markdown
    tables then fit without the horizontal scroll bar.
+3. **Export a selection of chats, with a choice of what's included.** An Export screen with a chat table
+   (sortable, type-to-filter, tick boxes, "select all") to export some or all chats in one file (Markdown or
+   JSON). Options for what's included, **everything ticked by default**: the model's thinking, web
+   activity (searches, pages read, results), system prompts, speed and token stats, timestamps, and
+   stopped or failed replies. Users can untick what they don't want to share (thinking is the main one).
+   The per-chat Export .md / .json buttons should use the same options (today Markdown leaves thinking out
+   and JSON includes it). Remember the last choices.
 
 ## Planned
 
