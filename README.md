@@ -78,6 +78,11 @@ smaller model or a shorter context length if that happens.
 |---|---|
 | ![The model asks to search; Allow or Deny](docs/images/web-approval.png) | ![The answer with its search results and the page it read](docs/images/web-answer.png) |
 
+**Trusted sites:** on a page request, **Always allow example.com** reads that page and, from then on,
+any page from that site without asking. Manage the list in **Settings → Trusted sites** (add, edit,
+delete). Searches always ask. Only trust sites you'd visit yourself: the whole page address is sent
+without a prompt.
+
 The searches and pages are saved with the answer and included in the Markdown export. For safety,
 pages on this PC or your own network can't be read, and web text is passed to the model as untrusted
 data. Small models are hit-and-miss at deciding when to search and at using what they read, so check

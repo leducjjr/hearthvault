@@ -126,6 +126,17 @@
       <div id="wTestOut"></div>
     </div>
 
+    <h2>Trusted sites</h2>
+    <p class="muted">Pages from these sites (and their subdomains) are read <b>without asking</b>. Searches still
+      ask every time. Only add sites you would happily visit yourself: the full page address, including anything
+      after a <code>?</code>, is sent without a prompt. You can also click <b>Always allow</b> on a page request in a chat.</p>
+    <div id="trustedTable"></div>
+    <form id="trustedForm" class="row">
+      <input id="tSite" placeholder="example.com" aria-label="Trusted site" spellcheck="false" autocomplete="off">
+      <button id="tAdd" type="submit" class="primary">Add site</button>
+      <button id="tCancel" type="button" hidden>Cancel</button>
+    </form>
+
     <h2>Outbound requests</h2>
     <p class="muted">Everything Local AI Chat sent out to the web: searches, pages it read, and the downloads for
       private search. (Chats with a backend on the internet aren't listed here; their badge says Internet.)</p>

@@ -19,6 +19,11 @@ check the sources listed with an answer. The private SearXNG that Local AI Chat 
 on `127.0.0.1` only, has its own secret key, and stops when Local AI Chat stops. Every outbound request
 is listed in Settings.
 
+Trusted sites, which you add yourself, are the one exception to asking: their pages are read without
+a prompt (never searches). A trusted page can't redirect to another site without asking, and local
+addresses and very broad names (like co.uk) can't be trusted. A model could still put words from your
+chat into an address on a trusted site, so trust only sites you'd visit yourself.
+
 ## Reporting a problem
 
 Please report security problems **privately**, not in a public issue:

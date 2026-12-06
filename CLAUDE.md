@@ -22,7 +22,11 @@ complete.
 - **Web access is opt-in and approved per request.** Chats have `web` (off by default). Every
   `web_search` and `read_page` tool call waits in `Approvals` for Allow/Deny (10-minute timeout,
   closing the page denies). Never add a path that sends a search or fetches a page without an
-  approval, except the user's own Test search in Settings. Log every outbound request
+  approval, except the user's own Test search in Settings and page reads on the user's **trusted
+  sites** (`trusted_sites` table, `Store.trusted_for`; added with "Always allow <site>" on a card or in
+  Settings). Trusted reads may only redirect within the trusted site (`SafeRedirect(stay_on)`), are
+  logged as read without asking, and never cover searches. `normalise_domain` refuses IPs, local names
+  and too-broad names like co.uk. Log every outbound request
   (`Store.log_request`), including declined ones ("not sent") and setup downloads.
 - **read_page can't reach this PC or the user's network** (`check_public`, re-checked on every
   redirect by `SafeRedirect`). Only tests set `ALLOW_PRIVATE_PAGES`. Page and search text goes to
@@ -77,7 +81,9 @@ complete.
 2b. **Web search**: `TOOLS`, `WEB_NOTE` (today's date, use sparingly, untrusted data, cite
    sources), provider `search_searxng` (setting `web_provider`: `searxng` managed / `searxng_url`;
    the owner removed a Wikipedia-only option, so don't add it back unasked), `read_page` (`PageText` HTML to text,
-   3 MB / 8,000-character caps, web pages only), `SearxManager`, `Approvals`.
+   3 MB / 8,000-character caps, web pages only; under 40 characters of text is a failure),
+   `SearxManager`, `Approvals` (each waiting request keeps its url for "Always allow"). In a reply,
+   `pages_done` reuses a page already read or tried instead of asking or fetching again.
 3. **Export**: `chat_markdown` (no thinking; lists web activity via `describe_tool`), `chat_json`,
    `export_envelope`.
 4. **Handler**: routes in `ROUTES`. `api_send` saves the user message, streams NDJSON lines

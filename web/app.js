@@ -416,17 +416,22 @@ const TOOL_STATE = {
   timeout: 'Not answered in time. Nothing was sent.',
 };
 
-function toolCard(t, approvalId) {
+function toolCard(t, approvalId, auto) {
   const isSearch = t.name === 'web_search';
   const what = isSearch
     ? el('div', { class: 'what' }, el('b', {}, 'Search the web for '), '“', t.query || '', '”')
     : el('div', { class: 'what' }, el('b', {}, 'Read this page: '),
         el('a', { href: t.url, target: '_blank', rel: 'noopener noreferrer' }, t.url || ''));
-  const card = el('div', { class: 'tool ' + (approvalId ? 'pending' : t.status), 'data-approval': approvalId || null }, what);
-  if (approvalId) {
+  const card = el('div', { class: 'tool ' + (approvalId && !auto ? 'pending' : t.status), 'data-approval': approvalId || null }, what);
+  if (approvalId && auto) fillToolState(card, t, true);
+  else if (approvalId) {
     const allow = el('button', { type: 'button', class: 'primary', onclick: () => decide(card, approvalId, true) }, 'Allow');
     const deny = el('button', { type: 'button', onclick: () => decide(card, approvalId, false) }, 'Deny');
-    card.append(el('div', { class: 'row' }, allow, deny, el('span', { class: 'muted' }, TOOL_STATE.pending)));
+    const always = !isSearch && t.domain ? el('button', {
+      type: 'button', title: `Read pages from ${t.domain} without asking from now on (change this in Settings, Trusted sites)`,
+      onclick: () => decide(card, approvalId, true, true),
+    }, `Always allow ${t.domain}`) : null;
+    card.append(el('div', { class: 'row' }, allow, always, deny, el('span', { class: 'muted' }, TOOL_STATE.pending)));
     setTimeout(() => allow.focus(), 50);
   } else fillToolState(card, t);
   return card;
@@ -437,9 +442,12 @@ function fillToolState(card, t, working) {
   card.className = 'tool ' + (working ? 'working' : t.status);
   const isSearch = t.name === 'web_search';
   let text;
-  if (working) text = isSearch ? 'Allowed. Searching…' : 'Allowed. Reading the page…';
-  else if (t.status === 'done') text = isSearch ? `Found ${t.summary || 'results'}.` : `Read ${t.summary || 'the page'}${t.title && t.title !== t.url ? ': ' + t.title : ''}.`;
-  else if (t.status === 'error') text = "Didn't work: " + (t.error || 'unknown problem');
+  const trustedNote = t.auto ? `Trusted site ${t.auto}, read without asking. ` : '';
+  if (working) text = isSearch ? 'Allowed. Searching…' : (t.auto ? `Trusted site ${t.auto}: reading without asking…` : 'Allowed. Reading the page…');
+  else if (t.repeat && t.status === 'done') text = 'Already read above, so it was not read again.';
+  else if (t.repeat) text = 'Already tried above: ' + (t.error || "it didn't work") + ' Not tried again.';
+  else if (t.status === 'done') text = isSearch ? `Found ${t.summary || 'results'}.` : `${trustedNote}Read ${t.summary || 'the page'}${t.title && t.title !== t.url ? ': ' + t.title : ''}.`;
+  else if (t.status === 'error') text = trustedNote + "Didn't work: " + (t.error || 'unknown problem');
   else text = TOOL_STATE[t.status] || t.status;
   card.append(el('div', { class: 'state' }, text));
   if (!working && isSearch && t.results && t.results.length) {
@@ -448,10 +456,13 @@ function fillToolState(card, t, working) {
   }
 }
 
-async function decide(card, approvalId, allow) {
+async function decide(card, approvalId, allow, trustSite = false) {
   card.querySelectorAll('button').forEach(b => { b.disabled = true; });
-  try { await api('POST', `/api/approvals/${approvalId}`, { allow }); }
-  catch (e) { toast(e.message, true); card.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
+  try {
+    const r = await api('POST', `/api/approvals/${approvalId}`, { allow, trust_site: trustSite });
+    if (r.trusted) toast(`${r.trusted} is now a trusted site: its pages are read without asking. Change this in Settings.`);
+    if (r.warning) toast(r.warning, true);
+  } catch (e) { toast(e.message, true); card.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
 }
 
 function parseTools(m) {
@@ -594,11 +605,14 @@ async function send(regenerate = false) {
         else if (ev.type === 'tool_request') {
           if (answer && !answer.endsWith('\n\n')) answer += '\n\n';
           toolsBox.hidden = false;
-          toolsBox.append(toolCard(ev.tool, ev.approval_id));
+          toolsBox.append(toolCard(ev.tool, ev.approval_id, ev.auto));
           box.scrollTop = box.scrollHeight;
         } else if (ev.type === 'tool_status') {
           const card = toolsBox.querySelector(`[data-approval="${ev.approval_id}"]`);
           if (card) fillToolState(card, ev.tool || {}, ev.status === 'working');
+        } else if (ev.type === 'tool_note') {
+          toolsBox.hidden = false;
+          toolsBox.append(toolCard(ev.tool));
         } else if (ev.type === 'note') {
           toolsBox.hidden = false;
           toolsBox.append(el('div', { class: 'note' }, ev.text));
@@ -717,6 +731,7 @@ async function openSettings() {
   $('#wProvider').value = S.web.provider;
   $('#wUrl').value = S.web.searxng_url || '';
   drawWebSettings();
+  drawTrusted();
   drawRequests();
   $('#dataFile').textContent = S.dataFile;
 }
@@ -813,6 +828,30 @@ async function webAction(path) {
   catch (e) { toast(e.message, true); }
   drawWebSettings();
   if (path === 'remove') toast('Private search removed.');
+}
+
+let editingSite = null;
+async function drawTrusted() {
+  let rows = [];
+  try { rows = await api('GET', '/api/trusted'); } catch (e) { toast(e.message, true); }
+  $('#trustedTable').replaceChildren(makeTable({
+    rows, placeholder: 'Filter sites', empty: 'No trusted sites yet. Every page asks first.', sortKey: 'domain',
+    columns: [
+      { key: 'domain', label: 'Site (and its subdomains)', render: r => el('code', {}, r.domain), value: r => r.domain },
+      { key: 'created', label: 'Added', nowrap: true, render: r => when(r.created) },
+      { key: 'pages_read', label: 'Pages read', sort: r => r.pages_read },
+      { key: 'actions', label: '', sortable: false, value: () => '', render: r => el('span', { class: 'row', style: 'margin:0;flex-wrap:nowrap' },
+          el('button', { type: 'button', class: 'small', onclick: () => { editingSite = r.id; $('#tSite').value = r.domain; $('#tAdd').textContent = 'Save change'; $('#tCancel').hidden = false; $('#tSite').focus(); } }, 'Edit'),
+          el('button', { type: 'button', class: 'small danger', onclick: e => confirmClick(e.target, 'Delete', async () => {
+            try { await api('DELETE', `/api/trusted/${r.id}`); toast(`${r.domain} removed: its pages will ask first again.`); drawTrusted(); }
+            catch (err) { toast(err.message, true); }
+          }) }, 'Delete')) },
+    ],
+  }));
+}
+
+function resetTrustedForm() {
+  editingSite = null; $('#tSite').value = ''; $('#tAdd').textContent = 'Add site'; $('#tCancel').hidden = true;
 }
 
 async function drawRequests() {
@@ -949,6 +988,16 @@ function wire() {
   });
   $('#dTheme').addEventListener('change', e => { document.documentElement.dataset.theme = e.target.value; });
   $('#wProvider').addEventListener('change', drawWebSettings);
+  $('#trustedForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      if (editingSite) await api('PUT', `/api/trusted/${editingSite}`, { domain: $('#tSite').value });
+      else await api('POST', '/api/trusted', { domain: $('#tSite').value });
+      toast(editingSite ? 'Site updated.' : 'Site added: its pages will be read without asking.');
+      resetTrustedForm(); drawTrusted();
+    } catch (err) { toast(err.message, true); }
+  });
+  $('#tCancel').addEventListener('click', resetTrustedForm);
   $('#wSave').addEventListener('click', async () => {
     try {
       S.settings = await api('PUT', '/api/settings', { web_provider: $('#wProvider').value, web_searxng_url: $('#wUrl').value.trim() });

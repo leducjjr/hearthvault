@@ -4,7 +4,16 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
-Version 0.2.1: web search.
+Version 0.2.2: web search.
+
+- **Trusted sites:** click **Always allow example.com** on a page request, or add sites in Settings,
+  Trusted sites (add, edit, delete). Pages from a trusted site and its subdomains are read without
+  asking; searches still ask. A trusted page can't redirect to an untrusted site without asking. The
+  outbound log marks pages read this way.
+- Pages with no readable text (sites that need JavaScript or block automated readers, like some
+  IMDb pages) now count as a failure with a clear reason, instead of "Read 0 characters".
+- If the model asks for a page it already read (or tried) in the same answer, the earlier result is
+  reused: no second request and no second prompt.
 
 - **Web: on/off** per chat (off by default). The model can search the web and read pages, and every
   search and every page waits for your **Allow** or **Deny**; nothing is sent until you choose.

@@ -21,7 +21,6 @@
 
 - Download and remove Ollama models from Settings (asked for; a good next small feature).
 - Read PDFs found on the web, not just web pages.
-- Optional "allow searches without asking" per chat (page reads would still ask).
 - Attach documents (text, PDF, code) for the model to read.
 - Import chats from a JSON export (to move chats between PCs).
 - Per-chat context length and temperature.
@@ -30,4 +29,5 @@
 
 - v0.2.1: web search with per-request approval (self-installing private SearXNG, or your
   own SearXNG), outbound request log, Thinking on/off per chat.
+- v0.2.2: trusted sites (pages read without asking), clearer empty-page failures, no repeated reads.
 - v0.1.0: chat, saved chats, search, export, backends, speed and GPU stats.

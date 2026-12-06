@@ -94,6 +94,16 @@ class FakeAI(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             return self.wfile.write(html)
+        if self.path == "/empty.html":          # like a JavaScript-only page
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            return self.wfile.write(b"<html><head><script>render()</script></head><body><div id=app></div></body></html>")
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", f"http://localhost:{port}/page.html")
+            self.end_headers()
+            return
         if self.path == "/file.pdf":
             self.send_response(200)
             self.send_header("Content-Type", "application/pdf")
@@ -134,6 +144,15 @@ class FakeAI(BaseHTTPRequestHandler):
                 else:                        # 3: answer from what came back
                     chunk({"choices": [{"delta": {"content": "ANSWER from: " + tool_msgs[-1]["content"][:300]}}]})
                 chunk({"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 5}})
+            elif model == "reader" and body.get("tools"):
+                n = sum(1 for m in body["messages"] if m["role"] == "tool")
+                port = self.server.server_address[1]
+                plan = ["/page.html", "/page.html", "/empty.html", "/empty.html"]
+                if n < len(plan):
+                    chunk({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": f"r{n}", "function": {
+                        "name": "read_page", "arguments": json.dumps({"url": f"http://127.0.0.1:{port}{plan[n]}"})}}]}}]})
+                else:
+                    chunk({"choices": [{"delta": {"content": "Done reading."}}]})
             elif model == "slow":
                 for i in range(200):
                     chunk({"choices": [{"delta": {"content": f"word{i} "}}]})
@@ -432,7 +451,7 @@ def run(tmp):
                 continue
             ev = json.loads(raw)
             events.append(ev)
-            if ev["type"] == "tool_request":
+            if ev["type"] == "tool_request" and not ev.get("auto"):
                 if stop_at_request:
                     sock.shutdown(socket.SHUT_RDWR)
                     sock.close()
@@ -525,6 +544,95 @@ def run(tmp):
     msg = app.startup_error(log, start)
     check(msg.startswith("ModuleNotFoundError: No module named 'thing'") and "webapp.py" in msg and "Fatal" not in msg,
           "a failed private-search start shows the real error, not shutdown noise")
+
+    print("\nTrusted sites and page reading fixes")
+    norm = app.normalise_domain
+    check(norm("https://www.IMDb.com/list/ls1/?x=1") == "imdb.com", "a pasted address becomes its site name (www. dropped)")
+    check(norm("news.bbc.co.uk") == "news.bbc.co.uk", "subdomains can be trusted on their own")
+    for bad, why in (("co.uk", "too broad"), ("printer.local", "own network"), ("localhost2", "doesn't look"), ("", "Type a site")):
+        try:
+            norm(bad)
+            check(False, f"'{bad}' is refused")
+        except ValueError as e:
+            check(why in str(e), f"'{bad}' is refused ({why})")
+    app.ALLOW_PRIVATE_PAGES = False
+    try:
+        norm("192.168.1.1")
+        check(False, "number addresses are refused")
+    except ValueError:
+        check(True, "number addresses are refused")
+    app.ALLOW_PRIVATE_PAGES = True
+    try:
+        app.read_page(f"http://127.0.0.1:{fake_port}/empty.html")
+        check(False, "a page with no readable text is a clear failure")
+    except app.WebError as e:
+        check("no readable text" in str(e), "a page with no readable text is a clear failure (not 'Read 0 characters')")
+    try:
+        app.read_page(f"http://127.0.0.1:{fake_port}/redirect", stay_on="127.0.0.1")
+        check(False, "a trusted page can't redirect to an untrusted site")
+    except app.WebError as e:
+        check("isn't a trusted site" in str(e), "a page read without asking can't redirect to an untrusted site")
+    check(app.read_page(f"http://127.0.0.1:{fake_port}/redirect")["title"] == "Coon Care Guide", "an approved page may redirect")
+
+    st, sites = c.req("POST", "/api/trusted", {"domain": "https://www.Example.com/a"})
+    check(st == 201 and sites[0]["domain"] == "example.com", "a trusted site can be added")
+    check(c.req("POST", "/api/trusted", {"domain": "example.com"})[0] == 400, "the same site can't be added twice")
+    st, sites = c.req("PUT", f"/api/trusted/{sites[0]['id']}", {"domain": "example.org"})
+    check(st == 200 and sites[0]["domain"] == "example.org", "a trusted site can be changed")
+    st, sites = c.req("DELETE", f"/api/trusted/{sites[0]['id']}")
+    check(st == 200 and sites == [], "a trusted site can be deleted")
+    check(c.req("POST", "/api/trusted", {"domain": "co.uk"})[0] == 400, "a too-broad site is refused by the API")
+
+    st, sites = c.req("POST", "/api/trusted", {"domain": "127.0.0.1"})
+    st, rchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "reader", "web": True})
+    asked = []
+    events = run_with_approvals(rchat["id"], {"content": "read things"}, lambda t: asked.append(t) or False)
+    tools = json.loads(events[-1]["message"]["tools"])
+    check(asked == [], "pages on a trusted site are read without asking")
+    check(any(e["type"] == "tool_request" and e.get("auto") == "127.0.0.1" for e in events), "the page is told it was a trusted site")
+    check([t["status"] for t in tools] == ["done", "done", "error", "error"], "read, reused, failed, not retried")
+    check(tools[1].get("repeat") and tools[3].get("repeat"), "repeated requests for a page are marked as repeats")
+    st, log = c.req("GET", "/api/requests")
+    pages = [r for r in log if r["chat_id"] == rchat["id"]]
+    check(len(pages) == 2, "a repeated page is not fetched again (one read, one failed attempt)")
+    check(any("trusted site 127.0.0.1" in r["detail"] for r in pages), "the log says the page was read without asking")
+    st, sites = c.req("GET", "/api/trusted")
+    check(sites[0]["pages_read"] >= 1, "Settings counts the pages read from each trusted site")
+    c.req("DELETE", f"/api/trusted/{sites[0]['id']}")
+
+    st, achat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "searcher", "web": True})
+    trusted_answers = []
+
+    def allow_and_trust(t):
+        if t["name"] == "read_page":
+            trusted_answers.append(t.get("domain"))
+        return True
+    data = json.dumps({"content": "trust me"}).encode()
+    sock = socket.create_connection(("127.0.0.1", port), timeout=30)
+    sock.sendall(f"POST /api/chats/{achat['id']}/send HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                 f"Content-Type: application/json\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data)
+    f = sock.makefile("rb")
+    while f.readline().strip():
+        pass
+    for raw in f:
+        if not raw.strip():
+            continue
+        ev = json.loads(raw)
+        if ev["type"] == "tool_request":
+            trust = ev["tool"]["name"] == "read_page"
+            if trust:
+                trusted_answers.append(ev["tool"].get("domain"))
+            st, r = c.req("POST", f"/api/approvals/{ev['approval_id']}", {"allow": True, "trust_site": trust})
+            if trust:
+                check(r.get("trusted") == "127.0.0.1", "'Always allow' adds the page's site to the trusted list")
+        if ev["type"] == "done":
+            break
+    sock.close()
+    check(trusted_answers == ["127.0.0.1"], "page requests show which site 'Always allow' would trust")
+    st, sites = c.req("GET", "/api/trusted")
+    check([x["domain"] for x in sites] == ["127.0.0.1"], "the trusted list shows the new site")
+    c.req("DELETE", f"/api/trusted/{sites[0]['id']}")
+    app.ALLOW_PRIVATE_PAGES = False
 
     print("\nDatabase upgrade")
     old = tmp / "old" / "chats.db"
