@@ -22,6 +22,8 @@ Version 0.2.1: web search.
   and a running copy always serves the page that matches it (no more "Unknown address"). The banner
   compares the files themselves, so it also appears for fixes that keep the same version number.
 - Fixed: the private search status no longer ends in a stray "null".
+- Fixed: private search didn't start on PCs without git (most Windows PCs). SearXNG asked git for its
+  version number; Local AI Chat now writes that information for it.
 - Private search: if SearXNG fails to start, Settings now shows the real error instead of a Python
   shutdown message, and its parent-watch no longer causes that shutdown message.
 - Removed the "Wikipedia only" search choice (it only found Wikipedia articles). Anyone who had chosen

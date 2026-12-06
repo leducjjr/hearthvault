@@ -833,6 +833,16 @@ class SearxManager:
         self._start()
         self.say("Private search is ready.")
 
+    def write_version_file(self):
+        """SearXNG works out its version with git, which most PCs don't have (it then fails to start).
+        Its own fallback is a version_frozen.py file, so write one."""
+        f = self.root / "src" / "searx" / "version_frozen.py"
+        if f.parent.is_dir() and not f.is_file():
+            stamp = (self.info().get("installed") or now())[:10].replace("-", ".")
+            f.write_text(f'# Written by Local AI Chat (no git on this PC).\nVERSION_STRING = "{stamp}"\n'
+                         f'VERSION_TAG = "{stamp}"\nDOCKER_TAG = ""\n'
+                         'GIT_URL = "https://github.com/searxng/searxng"\nGIT_BRANCH = "master"\n', "utf-8")
+
     def write_files(self):
         try:
             secret = json.loads((self.root / "secret.json").read_text("utf-8"))["secret"]
@@ -840,6 +850,7 @@ class SearxManager:
             secret = secrets.token_hex(24)
             (self.root / "secret.json").write_text(json.dumps({"secret": secret}), "utf-8")
         (self.root / "runner.py").write_text(SEARX_RUNNER, "utf-8")
+        self.write_version_file()
         (self.root / "tmp").mkdir(exist_ok=True)
         return secret
 

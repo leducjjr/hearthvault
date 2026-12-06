@@ -30,7 +30,9 @@ complete.
 - **Private search (SearXNG) is downloaded at run time, never committed** (AGPL). `SearxManager`
   installs it into `data/searxng` (zip from GitHub, venv, `pip install -r requirements.txt`),
   writes `settings.yml` (127.0.0.1, JSON on, limiter off, own secret) and `runner.py` (a `pwd` shim
-  for Windows; exits when its stdin closes, so it dies with Local AI Chat). It must stay usable by
+  for Windows; exits when its stdin closes, so it dies with Local AI Chat) and
+  `searx/version_frozen.py` (otherwise SearXNG runs `git` at start and crashes on PCs without git).
+  Run `tests/searxng_test.py` with an empty PATH to check it works without git. It must stay usable by
   non-technical people: no Docker, no command line, progress shown in Settings. The Windows side is
   only verifiable on the owner's PC; ask him to test after changing it.
 - **API keys never reach the page** (`Store.backends` drops them; exports leave them out).

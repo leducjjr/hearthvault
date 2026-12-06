@@ -5,6 +5,8 @@ Installs, starts, searches and removes the private SearXNG for real (slow: downl
 Python packages from pypi.org). Not part of smoke_test.py.
 
 Run:  python tests/searxng_test.py
+      Also run it with PATH emptied (no git), as most Windows PCs have no git:
+      PATH= /usr/bin/python3 tests/searxng_test.py
       LOCAL_AI_CHAT_SEARXNG_ZIP=path/to/searxng.zip python tests/searxng_test.py   (use a local copy)
 """
 
@@ -43,6 +45,7 @@ def main():
         st = m.status()
         check(st["state"] == "running" and not st["error"], "installed and running" + (": " + st["error"] if st["error"] else ""))
         check(m.base_url().startswith("http://127.0.0.1:"), "it listens on this PC only")
+        check((m.root / "src" / "searx" / "version_frozen.py").is_file(), "SearXNG's version file is written (it doesn't need git)")
         settings = (m.root / "settings.yml").read_text()
         check("bind_address: \"127.0.0.1\"" in settings and "json" in settings and "limiter: false" in settings,
               "settings: this PC only, JSON on, no limiter")
