@@ -82,4 +82,5 @@ history, Regenerate, Stop, errors, search, exports, pinning, deleting and settin
 ## Roadmap
 
 [`docs/ROADMAP.md`](docs/ROADMAP.md). Planned: web search with per-request approval (v2), a
-local memory database (v3), side-by-side model comparison.
+local memory database (v3; shared through OneDrive with one log file per machine, each memory
+recording its machine and a general or machine-specific scope; see the roadmap), side-by-side model comparison.
