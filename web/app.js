@@ -793,7 +793,7 @@ function drawWebSettings() {
   }, label);
   const busy = m.state === 'installing' || m.state === 'starting';
   const buttons = [];
-  if (!m.python_ok) buttons.push(el('span', { class: 'state-bad' }, `Needs Python 3.10 or newer (this PC has ${m.python}). Run the installer again, or use Wikipedia.`));
+  if (!m.python_ok) buttons.push(el('span', { class: 'state-bad' }, `Needs Python 3.10 or newer (this PC has ${m.python}). Run the Local AI Chat installer again to get it.`));
   else if (busy) buttons.push(el('span', { class: 'muted' }, 'Working…'));
   else if (m.state === 'not_installed') buttons.push(btn('Set up private search', 'setup', 'primary'));
   else {
@@ -887,7 +887,7 @@ function wire() {
       await loadWeb();
       const w = S.web;
       if (w.provider === 'searxng' && w.managed.state === 'not_installed')
-        toast('Web is on. Private search isn\'t set up yet: go to Settings, Web search, and click Set up (or choose Wikipedia).', true);
+        toast('Web is on. Private search isn\'t set up yet: go to Settings, Web search, and click Set up.', true);
       else toast('Web is on. The model will ask before every search or page.');
     }
   });

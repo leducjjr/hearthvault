@@ -11,8 +11,7 @@ Version 0.2.1: web search.
   Results and pages read are kept with the answer and listed in the Markdown export.
 - **Private search that sets itself up:** Settings, Web search, **Set up private search** installs
   SearXNG on this PC (no Docker, no technical steps), starts it when a chat needs it, stops it with
-  the program, and updates or removes it with one click. Wikipedia and your own SearXNG server are
-  other choices.
+  the program, and updates or removes it with one click. Your own SearXNG server is the other choice.
 - **Outbound requests** table in Settings: every search, page and setup download, with its chat.
 - **Thinking: off** per chat (and as a default) for faster answers from models that think first.
 - Safety: pages on this PC or your network can't be read, web text is marked as untrusted data for
@@ -23,6 +22,8 @@ Version 0.2.1: web search.
   and a running copy always serves the page that matches it (no more "Unknown address"). The banner
   compares the files themselves, so it also appears for fixes that keep the same version number.
 - Fixed: the private search status no longer ends in a stray "null".
+- Removed the "Wikipedia only" search choice (it only found Wikipedia articles). Anyone who had chosen
+  it is moved to private search.
 - Fixed: Set up, Start, Stop and Remove for private search were refused ("Request refused: it didn't
   come from this app's own page").
 

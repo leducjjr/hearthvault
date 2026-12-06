@@ -68,7 +68,7 @@ smaller model or a shorter context length if that happens.
 1. Go to **Settings → Web search** and click **Set up private search**. It downloads SearXNG (free,
    open-source search) and the parts it needs, about 60 MB, and starts it. That's the only setup:
    afterwards Local AI Chat starts it when a chat searches and stops it when you close the program.
-   Prefer nothing to install? Choose **Wikipedia only**. Already run SearXNG? Enter its address.
+   Already run SearXNG? Choose **A SearXNG server you already run** and enter its address.
 2. In a chat, click **Web: off** to turn it **on**.
 3. Ask something that needs current or local facts. When the model wants to search or read a page,
    a card shows the exact search words or address. Nothing is sent until you click **Allow**;

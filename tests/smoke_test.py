@@ -86,8 +86,6 @@ class FakeAI(BaseHTTPRequestHandler):
                 {"title": "Not a web address", "url": "javascript:alert(1)", "content": "x"}]})
         if self.path.startswith("/deadsearx/search?"):
             return self.send_json({"results": [], "unresponsive_engines": [["duckduckgo", "timeout"]]})
-        if self.path.startswith("/wiki/w/api.php?"):
-            return self.send_json({"query": {"search": [{"title": "Maine Coon", "snippet": "a <span>large</span> cat"}]}})
         if self.path == "/page.html":
             html = ("<html><head><title>Coon Care Guide</title><script>var secret=1;</script><style>p{}</style></head>"
                     "<body><nav>Menu Home About</nav><h1>Caring for Maine Coons</h1><p>Brush them twice a week.</p>"
@@ -414,11 +412,9 @@ def run(tmp):
     c.req("PUT", "/api/settings", {"web_searxng_url": f"127.0.0.1:{fake_port}/deadsearx"})
     st, err = c.req("GET", "/api/websearch/test?q=x")
     check(st == 502 and "didn't answer" in err["error"], "engines not answering is explained")
-    app.WIKIPEDIA_API = f"http://127.0.0.1:{fake_port}/wiki/w/api.php"
-    c.req("PUT", "/api/settings", {"web_provider": "wikipedia"})
-    st, res = c.req("GET", "/api/websearch/test?q=maine%20coon")
-    check(st == 200 and res["results"][0]["url"].endswith("/wiki/Maine_Coon") and res["results"][0]["snippet"] == "a large cat",
-          "Wikipedia works as a provider")
+    c.req("PUT", "/api/settings", {"web_provider": "wikipedia"})       # an option that was removed
+    st, ws = c.req("GET", "/api/websearch")
+    check(ws["provider"] == "searxng" and "wikipedia" not in ws["providers"], "a removed search choice falls back to private search")
     c.req("PUT", "/api/settings", {"web_provider": "searxng_url", "web_searxng_url": f"http://127.0.0.1:{fake_port}/searx"})
 
     def run_with_approvals(chat_id, body, decide, stop_at_request=False):

@@ -73,8 +73,8 @@ complete.
    like `ollama ps`), `stream_chat` (SSE from `/chat/completions` with
    `stream_options.include_usage`; `reasoning_content` or `reasoning` deltas are thinking).
 2b. **Web search**: `TOOLS`, `WEB_NOTE` (today's date, use sparingly, untrusted data, cite
-   sources), providers (`search_searxng`, `search_wikipedia`; setting `web_provider`:
-   `searxng` managed / `searxng_url` / `wikipedia`), `read_page` (`PageText` HTML to text,
+   sources), provider `search_searxng` (setting `web_provider`: `searxng` managed / `searxng_url`;
+   the owner removed a Wikipedia-only option, so don't add it back unasked), `read_page` (`PageText` HTML to text,
    3 MB / 8,000-character caps, web pages only), `SearxManager`, `Approvals`.
 3. **Export**: `chat_markdown` (no thinking; lists web activity via `describe_tool`), `chat_json`,
    `export_envelope`.
@@ -107,7 +107,7 @@ tool cards (`toolCard`, `fillToolState`, `decide`), hash routing
 and `/api/ps`; models `tiny`, `slow`, `broken`; a `/secure/` path needing an API key) and the app
 on free ports, and checks the security rules, backends and keys, streaming, thinking, stats,
 history, Regenerate, Stop, errors, search, exports, pinning, deleting, settings, and web search
-(fake SearXNG, Wikipedia and web page on the fake server; a `searcher` model that searches, reads,
+(fake SearXNG and web page on the fake server; a `searcher` model that searches, reads,
 then answers; `notools`; Allow, Deny, closing the page while waiting, the page safety checks,
 the outbound log and the database upgrade). It also runs
 `tests/markdown_test.js` when Node.js is installed and `tests/ui_test.py` (browser checks with
