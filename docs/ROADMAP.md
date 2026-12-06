@@ -2,6 +2,9 @@
 
 ## Planned
 
+0. **Think on/off per chat.** For models that can reason, a switch to skip the thinking step so quick
+   questions are answered in seconds (Ollama's native chat API has a `think` option). Small; can ship
+   before or with v2.
 1. **Web search and page reading (v2).** Read-only tools the model can ask to use. Each request shows
    the exact address and waits for your approval; a per-chat switch, off by default; a log of every
    outbound request. Optional private search through a self-hosted SearXNG.
