@@ -37,6 +37,12 @@
    setting (and probably its backend, model and Thinking setting too); with no chat open, use the
    Defaults in Settings. Consider a Settings choice: "New chats copy the open chat's settings" vs "New
    chats use the defaults". (Today's workaround: Settings > Defaults for new chats > Web search: On.)
+5. **Collapsible sections in Settings.** Settings is getting long (trusted sites, do-not-use sites and
+   the outbound log grow every day). Make each section (Backends, Web search, Trusted sites, Do-not-use
+   sites, Outbound requests, System prompt for all chats, Defaults, Your data, Privacy) collapsible,
+   with a row count in its heading (for example "Trusted sites (9)"), remembered per browser. Long
+   tables could also show the first 10 to 20 rows with "Show all". Consider a small table of contents
+   or tabs at the top of Settings.
 
 ## Planned
 
