@@ -287,6 +287,7 @@ const S = {
   models: {},                                 // backend id -> [{id, size, params, quant}]
   modelErr: {},                               // backend id -> error text
   streaming: null,                            // AbortController while a reply streams
+  pending: [],                                // pictures and documents waiting to go with the next message
 };
 
 const current = () => S.chat || S.draft;
@@ -444,7 +445,8 @@ async function drawPickers() {
   if (!b) return;
   const models = await loadModels(b.id);
   if (current() !== c) return;      // the user moved on while models loaded
-  $('#modelList').replaceChildren(...models.map(m => el('option', { value: m.id }, [m.params, m.quant, bytes(m.size)].filter(Boolean).join(' · '))));
+  $('#modelList').replaceChildren(...models.map(m => el('option', { value: m.id },
+    [m.params, m.quant, bytes(m.size), m.vision ? 'reads pictures' : ''].filter(Boolean).join(' · '))));
   if (S.modelErr[b.id]) setStatus(S.modelErr[b.id], true);
   else setStatus(`${b.name}: ${models.length} ${models.length === 1 ? 'model' : 'models'} available` +
     (models.length ? '' : '. Download one first, for example in PowerShell: ollama pull qwen3.5:9b'));
@@ -455,7 +457,128 @@ async function drawPickers() {
 function showModelInfo() {
   const c = current();
   const m = (S.models[c.backend_id] || []).find(x => x.id === c.model);
-  $('#modelInfo').textContent = m ? [m.params && m.params + ' parameters', m.quant, bytes(m.size)].filter(Boolean).join(' · ') : '';
+  $('#modelInfo').textContent = m ? [m.params && m.params + ' parameters', m.quant, bytes(m.size),
+    m.vision ? 'reads pictures' : ''].filter(Boolean).join(' · ') : '';
+  drawAttachRow();
+}
+
+/* ============================================================================ attachments */
+
+const MAX_SIDE = 1600;          // pictures are shrunk to this many pixels on the longest side before sending
+const currentModel = () => (S.models[current().backend_id] || []).find(x => x.id === current().model);
+
+function readDataURL(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error("couldn't read the file"));
+    r.readAsDataURL(blob);
+  });
+}
+
+// Large pictures are shrunk (screenshots stay PNG so text stays sharp; photos become JPEG).
+async function shrinkPicture(dataUrl, type) {
+  const img = new Image();
+  await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error("this picture can't be opened")); img.src = dataUrl; });
+  const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+  if (scale >= 1 && dataUrl.length < 6e6) return dataUrl;
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  cv.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+  return type === 'image/png' ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.9);
+}
+
+function attachmentMeta(a) {
+  if (a.kind === 'image') return '';
+  const bits = [];
+  if (a.pages) bits.push(`${a.pages} page${a.pages === 1 ? '' : 's'}`);
+  if (a.chars) bits.push(`about ${Math.max(1, Math.round(a.chars / 4)).toLocaleString()} tokens`);
+  return bits.join(' · ');
+}
+
+async function addFiles(files) {
+  for (const file of files) {
+    if (S.pending.length >= 10) { toast('At most 10 files go with one message.', true); break; }
+    const picture = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
+    const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '-');
+    const name = file.name || (picture ? `Pasted picture ${stamp}.png` : `Pasted text ${stamp}.txt`);
+    const item = { key: Math.random(), name, kind: picture ? 'image' : 'document', busy: true };
+    S.pending.push(item);
+    drawAttachRow();
+    try {
+      if (file.size > 25e6 && !picture) throw new Error('larger than 25 MB');
+      let url = await readDataURL(file);
+      if (picture && file.type !== 'image/gif') url = await shrinkPicture(url, file.type);
+      const att = await api('POST', '/api/attachments', { name, data: url.slice(url.indexOf(',') + 1) });
+      Object.assign(item, att, { busy: false, preview: picture ? url : null });
+    } catch (e) {
+      S.pending = S.pending.filter(x => x !== item);
+      toast(`${name}: ${e.message}`, true);
+    }
+    drawAttachRow();
+  }
+}
+
+function removePending(item) {
+  S.pending = S.pending.filter(x => x !== item);
+  if (item.id) api('DELETE', `/api/attachments/${item.id}`).catch(() => {});
+  drawAttachRow();
+}
+
+function drawAttachRow() {
+  const row = $('#attachRow');
+  if (!row) return;
+  row.hidden = !S.pending.length;
+  const chips = S.pending.map(a => el('span', { class: 'chip' + (a.busy ? ' busy' : ''), title: a.name },
+    a.preview ? el('img', { src: a.preview, alt: '' }) : a.kind === 'image' ? null : el('span', { 'aria-hidden': 'true' }, '📄'),
+    el('span', { class: 'name' }, a.name),
+    el('span', { class: 'muted' }, a.busy ? (a.kind === 'image' ? 'Adding…' : 'Reading…') : attachmentMeta(a)),
+    el('button', { type: 'button', title: 'Remove', 'aria-label': 'Remove ' + a.name, onclick: () => removePending(a) }, '✕')));
+  const m = currentModel();
+  if (S.pending.some(a => a.kind === 'image') && m && m.vision === false)
+    chips.push(el('div', { class: 'attachwarn' }, `${m.id} can't read pictures. Pick a model marked "reads pictures", or remove the picture.`));
+  const chars = S.pending.reduce((n, a) => n + (a.chars || 0), 0);
+  if (chars > 60000) chips.push(el('div', { class: 'attachwarn' },
+    'The model gets the first 60,000 characters of each document (about 15,000 tokens). Many models read less at once; ask about one part at a time if answers miss things.'));
+  row.replaceChildren(...chips);
+}
+
+async function takeScreenshot() {
+  if (!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)) {
+    toast('Screenshots need a secure connection, which this page doesn’t have here. Snip with Windows+Shift+S, then paste with Ctrl+V.', true);
+    return;
+  }
+  let stream;
+  try { stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }); }
+  catch (e) { if (e.name !== 'NotAllowedError') toast("Couldn't take a screenshot: " + e.message, true); return; }
+  try {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.srcObject = stream;
+    await video.play();
+    await new Promise(r => setTimeout(r, 300));       // let a full frame arrive
+    const cv = document.createElement('canvas');
+    cv.width = video.videoWidth; cv.height = video.videoHeight;
+    cv.getContext('2d').drawImage(video, 0, 0);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+    const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '-');
+    await addFiles([new File([blob], `Screenshot ${stamp}.png`, { type: 'image/png' })]);
+  } catch (e) {
+    toast("Couldn't take a screenshot: " + e.message, true);
+  } finally {
+    stream.getTracks().forEach(t => t.stop());
+  }
+  $('#input').focus();
+}
+
+function attachmentsEl(list) {
+  if (!list || !list.length) return null;
+  return el('div', { class: 'atts' }, list.map(a => a.kind === 'image'
+    ? el('a', { href: a.id ? `/api/attachments/${a.id}` : '#', target: '_blank', rel: 'noopener', title: a.name },
+        el('img', { src: a.preview || `/api/attachments/${a.id}`, alt: a.name, loading: 'lazy' }))
+    : el('a', { class: 'doc', href: `/api/attachments/${a.id}`, title: 'Download ' + a.name },
+        el('span', { 'aria-hidden': 'true' }, '📄'), a.name, el('span', { class: 'muted' }, attachmentMeta(a)))));
 }
 
 function setStatus(text, bad = false) {
@@ -602,7 +725,9 @@ function messageEl(m) {
   if (m.thinking) body.append(el('details', { class: 'thinking' }, el('summary', {}, 'Thinking'), el('div', { class: 'md', html: md(m.thinking) })));
   const tools = parseTools(m);
   if (tools.length) body.append(el('div', { class: 'tools' }, tools.map(t => toolCard(t))));
-  body.append(el('div', { class: 'md', html: md(m.content) }));
+  const atts = attachmentsEl(m.attachments);
+  if (atts) body.append(atts);
+  if (m.content || !atts) body.append(el('div', { class: 'md', html: md(m.content) }));
   let used = [];
   try { used = Array.isArray(m.memories) ? m.memories : (m.memories ? JSON.parse(m.memories) : []); } catch (e) { used = []; }
   if (used.length) body.append(el('details', { class: 'used' }, el('summary', {}, `Used ${used.length} memor${used.length === 1 ? 'y' : 'ies'}`),
@@ -700,7 +825,9 @@ async function send(regenerate = false) {
   if (S.streaming) return;
   const input = $('#input');
   const text = input.value.trim();
-  if (!regenerate && !text) return;
+  const files = regenerate ? [] : S.pending.slice();
+  if (files.some(a => a.busy)) { toast('Wait a moment: an attachment is still being added.'); return; }
+  if (!regenerate && !text && !files.length) return;
   const c = current();
   if (!backendById(c.backend_id)) { toast('Pick a backend first.', true); $('#backendInp').focus(); return; }
   if (!c.model) { toast('Pick a model first.', true); $('#modelInp').focus(); return; }
@@ -717,8 +844,9 @@ async function send(regenerate = false) {
     box.querySelectorAll('.foot button:not([data-copymsg])').forEach(b => b.remove());
   } else {
     input.value = ''; autosize();
+    S.pending = []; drawAttachRow();
     box.querySelectorAll('.foot button:not([data-copymsg])').forEach(b => b.remove());
-    box.append(messageEl({ role: 'user', content: text, created: new Date().toISOString() }));
+    box.append(messageEl({ role: 'user', content: text, created: new Date().toISOString(), attachments: files }));
   }
   const thinkBox = el('div', { class: 'md' });
   const think = el('details', { class: 'thinking', open: true, hidden: true }, el('summary', {}, 'Thinking…'), thinkBox);
@@ -749,9 +877,14 @@ async function send(regenerate = false) {
   try {
     const r = await fetch(`/api/chats/${chat.id}/send`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(regenerate ? { regenerate: true } : { content: text }), signal: ctrl.signal,
+      body: JSON.stringify(regenerate ? { regenerate: true } : { content: text, attachments: files.map(a => a.id) }), signal: ctrl.signal,
     });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `${r.status} ${r.statusText}`); }
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      if (files.length && !S.pending.length) { S.pending = files; drawAttachRow(); }   // not sent: keep them for another try
+      if (!regenerate && !input.value) { input.value = text; autosize(); }
+      throw new Error(d.error || `${r.status} ${r.statusText}`);
+    }
     const reader = r.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
@@ -1544,6 +1677,30 @@ function wire() {
   });
 
   $('#composer').addEventListener('submit', e => { e.preventDefault(); if (S.streaming) S.streaming.abort(); else send(false); });
+  $('#attachBtn').addEventListener('click', () => $('#fileInp').click());
+  $('#fileInp').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
+  const canShoot = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia;
+  if (!canShoot) {
+    $('#shotBtn').disabled = true;
+    $('#shotBtn').title = 'Screenshots need a secure (HTTPS) connection, which this page doesn’t have here. ' +
+      'Snip with Windows+Shift+S (or your system’s screenshot keys), then paste with Ctrl+V.';
+  }
+  $('#shotBtn').addEventListener('click', takeScreenshot);
+  $('#input').addEventListener('paste', e => {
+    const files = [...(e.clipboardData ? e.clipboardData.files : [])];
+    if (files.length) { e.preventDefault(); addFiles(files); }
+  });
+  const chatView = $('#chatView');
+  chatView.addEventListener('dragover', e => {
+    if (![...e.dataTransfer.types].includes('Files')) return;
+    e.preventDefault(); chatView.classList.add('dropping');
+  });
+  chatView.addEventListener('dragleave', e => { if (!chatView.contains(e.relatedTarget)) chatView.classList.remove('dropping'); });
+  chatView.addEventListener('drop', e => {
+    chatView.classList.remove('dropping');
+    if (!e.dataTransfer.files.length) return;
+    e.preventDefault(); addFiles([...e.dataTransfer.files]);
+  });
   $('#input').addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!S.streaming) send(false); }
   });

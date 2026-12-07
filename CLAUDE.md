@@ -130,13 +130,28 @@ complete.
 2b. **Web search**: `TOOLS`, `WEB_NOTE` (today's date, use sparingly, untrusted data, cite
    sources), provider `search_searxng` (setting `web_provider`: `searxng` managed / `searxng_url`;
    the owner removed a Wikipedia-only option, so don't add it back unasked), `read_page` (`PageText` HTML to text,
-   3 MB / 8,000-character caps, web pages only; under 40 characters of text is a failure),
+   3 MB / 8,000-character caps; PDFs via `pdf_text`; under 40 characters of text is a failure),
    `SearxManager`, `Approvals` (each waiting request keeps its url for "Always allow"). In a reply,
    `pages_done` reuses a page already read or tried instead of asking or fetching again.
+2b2. **Documents and pictures** (section "documents and pictures"): a small stdlib PDF reader (`_Pdf`, `_Lexer`,
+   `_FontDecoder` with ToUnicode/Differences/widths, `_TextWriter` placing text by position incl. `cm`/Type3),
+   `pdf_text` (refuses scanned/locked/damaged with a `DocumentError` reason), `docx_text`, `plain_text`,
+   `read_document`, `image_type` (magic bytes; no SVG). Table `attachments` (message_id NULL until sent; files in
+   `data/attachments`, removed with their chat; unsent ones after a day by `prune_files`, which leaves files under
+   10 minutes old alone). Routes `POST /api/attachments` (base64 JSON, `MAX_UPLOAD_BODY`), `GET`/`DELETE
+   /api/attachments/<id>` (documents always download as octet-stream; only whitelisted picture types inline).
+   `api_send` takes `attachments` ids; `content_for_model` puts documents' text before the question
+   (`DOC_CHARS_TO_MODEL`) and pictures as `image_url` data URLs. `model_reads_images` (Ollama `/api/show`
+   capabilities, cached in `MODEL_VISION`; `NO_IMAGE_MODELS` after a refusal). After a reply, `ollama_loaded`'s
+   `context_length` vs the largest prompt adds a "filled the context" note. `read_page` reads PDFs too
+   (`MAX_PDF_BYTES`, `MAX_PDF_CHARS`; a PDF that can't be read is a plain `WebError`, never `SiteBlocksReaders`).
+   Page: `S.pending`, `addFiles` (shrinks pictures to `MAX_SIDE` in a canvas), `drawAttachRow`, `takeScreenshot`
+   (`getDisplayMedia`: only on secure pages, so disabled on paired devices), paste and drop handlers,
+   `attachmentsEl`.
 2c. **System prompts**: `system_prompts(store, chat)` gives the all-chats prompt (setting
    `global_system_prompt`, unless the chat's `use_global` is 0) then the chat's own; used by
    `api_send` and both exports. `default_system_prompt` is obsolete (moved once, see `Store.__init__`).
-3. **Export**: `EXPORT_PARTS` (thinking, web, prompts, stats, times, failed; all by default; setting
+3. **Export**: `EXPORT_PARTS` (thinking, web, prompts, stats, times, failed, memories, attachments; all by default; setting
    `export_include`), optional period (`from`/`to` ISO times, `parse_time`, `in_period`, `period_text`;
    chats with no messages in it are skipped), `models_used` (also in the chats list), `chat_markdown(include)` (thinking in a folded `<details>`), `chat_json(include)`,
    `export_envelope`; `/api/export?ids=&format=md|json&include=` for selections. Settings transfer:

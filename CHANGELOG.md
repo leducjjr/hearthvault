@@ -4,6 +4,23 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.9.0: **pictures and documents**.
+
+- **Attach** pictures and documents to a message: the Attach button, drag and drop onto the chat, or paste
+  (Ctrl+V) a copied or snipped picture. Each shows as a chip above the message box (✕ removes it).
+- **Screenshot** captures a screen or window you choose and attaches it (on the hub PC itself; paired
+  devices need HTTPS for that, so snip and paste there).
+- Pictures go to models that can read them; the model line says **reads pictures** for those (Ollama tells
+  which). A picture for a model that can't read it is refused before sending, with the reason.
+- Documents: text and code files, PDFs and Word (.docx). Their text goes to the model with your question
+  (up to 60,000 characters each). Scanned and password-locked PDFs are refused with the reason.
+- When a question and its files fill all the model's context, the answer says so and suggests a larger
+  context length in Ollama's settings.
+- The model can read **PDFs found on the web** (read_page), not just web pages. A scanned PDF there is a
+  plain failure; it doesn't put the site on the do-not-use list.
+- Attached files stay with the chat and are deleted with it. Exports list them; the new export part
+  "Attached files' text and pictures" adds the documents' text (Markdown and JSON) and the pictures (JSON).
+
 Version 0.8.2:
 
 - Home hub: the address list shows your home-network address and leaves out VPN addresses (such as

@@ -194,7 +194,7 @@ def main():
             # Export screen
             page.goto(f"http://127.0.0.1:{port}/#/export")
             page.wait_for_selector("#exportTable table")
-            check(page.locator("#exportParts input:checked").count() == 7, "the export includes everything by default")
+            check(page.locator("#exportParts input:checked").count() == 8, "the export includes everything by default")
             check("disabled" in page.get_attribute("#exDownload", "class"), "Download waits until a chat is picked")
             page.click("#exSelAll")
             page.uncheck("#exportParts input[value=thinking]")
@@ -384,6 +384,46 @@ def main():
             page.keyboard.press("Escape")
             check(page.input_value("#modelInp") == other, "Escape puts the choice back too")
             Demo.only_one = True
+
+            # Attachments: a picture and a document go with a message
+            page.goto(f"http://127.0.0.1:{port}/#/new")
+            page.wait_for_function("document.querySelector('#modelInp').value !== ''")
+            page.fill("#modelInp", "qwen3.5:9b")
+            page.dispatch_event("#modelInp", "change")
+            page.focus("#input")
+            page.wait_for_function("document.querySelector('#modelInfo').textContent.includes('reads pictures')")
+            check("reads pictures" in page.text_content("#modelInfo"), "the model line says when a model reads pictures")
+            png = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63f8cf"
+                                "c0f01f0005000201a5d8b2c90000000049454e44ae426082")
+            page.set_input_files("#fileInp", files=[
+                {"name": "dot.png", "mimeType": "image/png", "buffer": png},
+                {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"The boiler was serviced in March."}])
+            page.wait_for_function("document.querySelectorAll('#attachRow .chip:not(.busy)').length === 2")
+            chips = page.inner_text("#attachRow")
+            check("dot.png" in chips and "notes.txt" in chips and "tokens" in chips, "attached files show as chips above the message box")
+            check(page.locator("#attachRow .chip img").count() == 1, "...a picture with a small preview")
+            page.fill("#input", "What do these say?")
+            page.keyboard.press("Enter")
+            page.wait_for_selector(".msg.assistant .foot", timeout=20000)
+            page.wait_for_selector(".msg.user .atts img[src^='/api/attachments/']")
+            check(page.is_hidden("#attachRow"), "the chips clear once the message is sent")
+            check(page.locator(".msg.user .atts a.doc").count() == 1 and "notes.txt" in page.inner_text(".msg.user .atts"),
+                  "the message shows its picture and document")
+            natural = page.evaluate("document.querySelector('.msg.user .atts img').naturalWidth")
+            check(natural == 1, "the picture loads from the app")
+            sent = Demo.last_messages[-1]["content"]
+            check(isinstance(sent, list) and "The boiler was serviced in March." in sent[0]["text"]
+                  and sent[1]["image_url"]["url"].startswith("data:image/png"), "the model gets the document's text and the picture")
+            shot_disabled = page.is_disabled("#shotBtn")
+            check(not shot_disabled, "the Screenshot button works on this PC (127.0.0.1 is a secure page)")
+            page.evaluate("""() => { const dt = new DataTransfer();
+                dt.items.add(new File(['pasted words'], 'clip.txt', {type: 'text/plain'}));
+                const ev = new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true});
+                document.querySelector('#input').dispatchEvent(ev); }""")
+            page.wait_for_function("document.querySelectorAll('#attachRow .chip:not(.busy)').length === 1")
+            check("clip.txt" in page.inner_text("#attachRow"), "pasting a file attaches it")
+            page.click("#attachRow .chip button")
+            check(page.is_hidden("#attachRow"), "...and ✕ removes it again")
 
             # Settings export and import
             page.goto(f"http://127.0.0.1:{port}/#/settings/data")

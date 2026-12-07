@@ -245,3 +245,22 @@ mark { background: #fde68a; color: #1d2125; border-radius: 2px; }
   #side, #sideHandle { display: none; }
   .grid2 { grid-template-columns: 1fr; }
 }
+
+/* attachments */
+.attachbtns { display: flex; flex-direction: column; gap: 4px; }
+.attachbtns button { font-size: 12.5px; padding: 3px 8px; }
+#attachRow { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 20px 0; max-width: 900px; width: 100%; margin: 0 auto; }
+body.wide #attachRow { max-width: none; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--bg2);
+  border-radius: 8px; padding: 4px 6px 4px 4px; font-size: 13px; max-width: 320px; }
+.chip img { height: 40px; width: auto; max-width: 80px; border-radius: 4px; object-fit: cover; }
+.chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip .muted { white-space: nowrap; }
+.chip button { padding: 0 6px; font-size: 13px; line-height: 1.4; }
+.chip.busy { opacity: .7; }
+.attachwarn { flex-basis: 100%; color: var(--warn); font-size: 13px; }
+.atts { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 6px; }
+.atts img { max-height: 180px; max-width: 320px; border-radius: 6px; border: 1px solid var(--line); display: block; }
+.atts a.doc { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 8px;
+  padding: 4px 10px; background: var(--bg2); text-decoration: none; color: var(--fg); font-size: 13.5px; }
+#chatView.dropping #messages { outline: 2px dashed var(--accent); outline-offset: -6px; }

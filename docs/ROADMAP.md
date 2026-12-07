@@ -40,13 +40,17 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
 
 ## Ideas
 
-- Read PDFs found on the web, not just web pages.
-- Attach documents (text, PDF, code) for the model to read.
+- HTTPS on the home network (also lets paired devices take screenshots).
+- Spreadsheets (.xlsx) and older Word (.doc) files as attachments; reading scanned PDFs (would need a
+  picture-reading model per page).
+- Per-chat context length (Ollama's OpenAI-compatible API can't set it; would need its own API).
 - Import chats from a JSON export (to move chats between PCs).
-- Per-chat context length and temperature.
+- Per-chat temperature.
 
 ## Done
 
+- v0.9.0: pictures and documents: attach, paste, drop or screenshot; pictures to models that read them;
+  text, code, PDF and Word files read for the model; PDFs found on the web are read too.
 - v0.8.0: home hub: other computers use this PC's Hearthvault after pairing with a one-time code.
 - v0.7.0: household memory: Memories screen, recall into chats, "remember that..." suggestions you approve,
   export and import.

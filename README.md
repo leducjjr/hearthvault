@@ -74,6 +74,28 @@ smaller model or a shorter context length if that happens.
 |---|---|
 | ![Search across all chats](docs/images/search.png) | ![Backends in Settings](docs/images/settings.png) |
 
+### Pictures and documents
+
+Attach files to a message with **Attach**, by dropping them on the chat, or by pasting (**Ctrl+V**) a
+picture you copied or snipped (Windows+Shift+S). **Screenshot** captures a screen or window you choose.
+Each file shows as a chip above the message box until you send it; ✕ removes it.
+
+- **Pictures** (PNG, JPEG, GIF, WebP) go to models that can read them. The model line says
+  **reads pictures** for those (qwen3.5 and gemma4, for example). Large pictures are shrunk to 1,600 pixels
+  on the longest side first.
+- **Documents**: text and code files, PDFs and Word (.docx) files. Hearthvault reads the text out of them
+  and gives it to the model with your question (up to 60,000 characters of each, about 15,000 tokens).
+  Scanned PDFs (pictures of pages) and password-locked PDFs can't be read.
+
+Attached files stay with the chat (in the `data\attachments` folder) and are listed in exports; the JSON
+export can carry the pictures themselves. A model only sees as much as its **context length** allows (see
+Recommended Ollama settings): if a document doesn't fit, the answer says so.
+
+![A screenshot and a document attached to a question](docs/images/attachments.png)
+
+**Screenshot** only works on the hub PC itself: browsers allow screen capture only on secure (HTTPS) pages,
+and paired devices connect without HTTPS for now. On those, snip and paste instead.
+
 ### Web search
 
 1. Go to **Settings → Web search** and click **Set up private search**. It downloads SearXNG (free,
@@ -101,7 +123,7 @@ without a prompt.
 
 The searches and pages are saved with the answer and included in the Markdown export. For safety,
 pages on this PC or your own network can't be read, and web text is passed to the model as untrusted
-data. Small models are hit-and-miss at deciding when to search and at using what they read, so check
+data. The model can read PDFs it finds as well as web pages. Small models are hit-and-miss at deciding when to search and at using what they read, so check
 the sources. SearXNG asks search engines on your behalf without an account or cookies; they still
 see the search words and your internet address.
 
@@ -179,14 +201,14 @@ In the Ollama app's **Settings**:
 - **Cloud: off**, if you want everything to stay on your PC. That turns off Ollama's cloud models
   and its own web search (which goes through Ollama's servers).
 - **Context length:** how much of a conversation the model can see at once. The 4k default
-  forgets the start of longer chats; 16k suits an 8 to 12 GB graphics card with a 7B to 14B model.
-  Higher settings use more graphics memory.
+  forgets the start of longer chats and can't take in more than a few pages of an attached document;
+  16k suits an 8 to 12 GB graphics card with a 7B to 14B model. Higher settings use more graphics memory.
 
 ### Exporting a chat
 
 **Export** (sidebar) lets you pick chats, choose Markdown or JSON, and choose what to include: the model's
-thinking, web activity, system prompts, speed and token counts, dates, and stopped or failed replies
-(all included unless you untick them). The **Export .md / .json** buttons on a chat use the same
+thinking, web activity, system prompts, speed and token counts, dates, stopped or failed replies, and
+the text of attached files and the pictures (all included unless you untick them). The **Export .md / .json** buttons on a chat use the same
 choices. **From** and **To** keep only the messages from a period (chats with nothing in it are left
 out), and each export lists the models that answered in each chat. **Settings → Your data → Download all
 chats** saves one JSON file with everything, as a backup.

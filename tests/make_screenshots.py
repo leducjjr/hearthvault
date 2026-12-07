@@ -98,6 +98,10 @@ class Demo(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/show":       # what a model can do: the qwen3.5 models read pictures
+            return self.send_json({"capabilities": ["completion", "tools", "thinking"]
+                                   + (["vision"] if body.get("model", "").startswith("qwen3.5") else [])})
+        Demo.last_messages = body.get("messages")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -244,6 +248,16 @@ def main():
                 page.wait_for_selector("#memTable table")
                 page.evaluate("document.querySelector('#toast').hidden = true")
                 page.screenshot(path=str(OUT / "memories.png"))
+                # pictures and documents waiting to go with a message
+                page.goto(url + "#/new")
+                page.wait_for_function("document.querySelector('#status').textContent.includes('models available')")
+                page.set_input_files("#fileInp", files=[
+                    {"name": "Screenshot 14-02-11.png", "mimeType": "image/png", "buffer": (OUT / "settings-models.png").read_bytes()},
+                    {"name": "Furnace manual.txt", "mimeType": "text/plain",
+                     "buffer": ("Made-up example manual. Replace the 16x25x1 filter every 90 days. " * 40).encode()}])
+                page.wait_for_function("document.querySelectorAll('#attachRow .chip:not(.busy)').length === 2")
+                page.fill("#input", "Which of these models fits my graphics card, and how often should I change the furnace filter?")
+                page.screenshot(path=str(OUT / "attachments.png"))
             else:
                 page.goto(url + "#/chat/4")
                 page.wait_for_selector(".msg.assistant")

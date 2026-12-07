@@ -77,7 +77,8 @@ class FakeAI(BaseHTTPRequestHandler):
                                                "details": {"parameter_size": "1B", "quantization_level": "Q4_K_M"}}]
                                    + [{"name": n, "size": 2_000_000, "details": {"parameter_size": "2B"}} for n in FakeAI.pulled]})
         if self.path == "/api/ps":
-            return self.send_json({"models": [{"name": "tiny:1b", "size": 100, "size_vram": 100}]})
+            return self.send_json({"models": [{"name": "tiny:1b", "size": 100, "size_vram": 100},
+                                              {"name": "bigprompt", "size": 100, "size_vram": 100, "context_length": 4096}]})
         port = self.server.server_address[1]
         if self.path.startswith("/searx/search?"):          # a SearXNG server
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1])
@@ -119,11 +120,18 @@ class FakeAI(BaseHTTPRequestHandler):
             self.send_header("Location", f"http://localhost:{port}/page.html")
             self.end_headers()
             return
-        if self.path == "/file.pdf":
+        if self.path in ("/file.pdf", "/scanned.pdf", "/report"):
             self.send_response(200)
-            self.send_header("Content-Type", "application/pdf")
+            self.send_header("Content-Type", "application/octet-stream" if self.path == "/report" else "application/pdf")
             self.end_headers()
-            return self.wfile.write(b"%PDF-1.4")
+            return self.wfile.write(make_pdf([]) if self.path == "/scanned.pdf" else make_pdf(
+                ["Harbor Bridge inspection", "The welds on span 3 are cracked.", "Repairs take about eight months."],
+                compress=True))
+        if self.path == "/file.zip":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.end_headers()
+            return self.wfile.write(b"PK\x03\x04")
         self.send_json({"error": "nope"}, 404)
 
     def do_DELETE(self):
@@ -155,6 +163,9 @@ class FakeAI(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/pull":
             return self.pull(body)
+        if self.path == "/api/show":            # Ollama: what a model can do
+            return self.send_json({"capabilities": ["completion", "vision"] if body["model"].startswith("seer")
+                                   else ["completion"]})
         FakeAI.seen.append(body)
         model = body.get("model")
         if model == "broken":
@@ -222,8 +233,14 @@ class FakeAI(BaseHTTPRequestHandler):
                 for i in range(200):
                     chunk({"choices": [{"delta": {"content": f"word{i} "}}]})
                     time.sleep(0.03)
+            elif model == "bigprompt":
+                chunk({"choices": [{"delta": {"content": "That was a lot to read."}}]})
+                chunk({"choices": [], "usage": {"prompt_tokens": 4096, "completion_tokens": 6}})
             else:
                 last = body["messages"][-1]["content"]
+                if isinstance(last, list):        # a message with pictures
+                    pictures = sum(1 for p in last if p.get("type") == "image_url")
+                    last = "".join(p.get("text", "") for p in last) + f" [{pictures} picture(s)]"
                 chunk({"choices": [{"delta": {"reasoning": "Let me think. "}}]})
                 chunk({"choices": [{"delta": {"content": "You said: "}}]})
                 chunk({"choices": [{"delta": {"content": last}}]})
@@ -234,6 +251,45 @@ class FakeAI(BaseHTTPRequestHandler):
 
 
 # ---------------------------------------------------------------------------------- helpers
+
+def make_pdf(lines, compress=False, encrypt=False):
+    """A small PDF with one page of text in Helvetica (no lines: a page with no text, like a scan)."""
+    import zlib
+    ops = "BT /F1 12 Tf 72 720 Td 14 TL " + " ".join(
+        "(%s) Tj T*" % l.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") for l in lines) + " ET"
+    stream = ops.encode("latin-1")
+    extra = b""
+    if compress:
+        stream, extra = zlib.compress(stream), b" /Filter /FlateDecode"
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            b"<< /Length %d%s >>\nstream\n" % (len(stream), extra) + stream + b"\nendstream"]
+    out, offsets = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R%s >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objs) + 1, b" /Encrypt 9 0 R /ID [<ab><ab>]" if encrypt else b"", xref)
+    return bytes(out)
+
+
+def make_docx(paragraphs):
+    import io
+    import zipfile
+    body = "".join(f"<w:p><w:r><w:t xml:space=\"preserve\">{t}</w:t></w:r></w:p>" for t in paragraphs)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("word/document.xml", f'<?xml version="1.0"?><w:document xmlns:w="x"><w:body>{body}</w:body></w:document>')
+    return buf.getvalue()
+
+
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63f8cf"
+                    "c0f01f0005000201a5d8b2c90000000049454e44ae426082")
 
 class Client:
     def __init__(self, port):
@@ -249,7 +305,7 @@ class Client:
         h.update(headers or {})
         c.request(method, path, body=data, headers=h)
         r = c.getresponse()
-        text = r.read().decode("utf-8")
+        text = r.read().decode("utf-8", "replace")
         c.close()
         if raw:
             return r, text
@@ -614,10 +670,10 @@ def run(tmp):
           "scripts, menus and footers are left out")
     check("# Caring for Maine Coons" in page["text"] and "- Big food bowl" in page["text"], "headings and lists keep their shape")
     try:
-        app.read_page(f"http://127.0.0.1:{fake_port}/file.pdf")
-        check(False, "non-web-page files are refused")
+        app.read_page(f"http://127.0.0.1:{fake_port}/file.zip")
+        check(False, "files that aren't web pages or PDFs are refused")
     except app.WebError as e:
-        check("not a web page" in str(e), "non-web-page files are refused")
+        check("not a web page" in str(e), "files that aren't web pages or PDFs are refused")
 
     st, ws = c.req("GET", "/api/websearch")
     check(st == 200 and ws["provider"] == "searxng" and ws["managed"]["state"] == "not_installed",
@@ -1271,6 +1327,129 @@ def run(tmp):
     check(st == 400 and "settings export" in r["error"], "a file that isn't a settings export is refused")
     st, r = c.req("POST", "/api/settings/import", exported)
     check(st == 200 and r["backends_added"] == 0, "the page can import a settings file")
+
+    print("\nAttachments: pictures and documents")
+    import base64
+    b64 = lambda b: base64.b64encode(b).decode()
+    text, pages = app.pdf_text(make_pdf(["Water heater replaced in 2024.", "Filter size (16x25x1)."]))
+    check(pages == 1 and "Water heater replaced in 2024." in text and "Filter size (16x25x1)." in text,
+          "the PDF reader gets the text out of a PDF, page by page")
+    check(text.index("Water heater") < text.index("Filter size") and "\n" in text.split("[Page 1]")[1].strip(),
+          "...in reading order, one line per line")
+    text, _ = app.pdf_text(make_pdf(["Packed text inside."], compress=True))
+    check("Packed text inside." in text, "...also from compressed PDFs")
+    for bad, what in ((make_pdf([]), "scanned"), (make_pdf(["Secret"], encrypt=True), "locked"),
+                      (b"%PDF-1.4 garbage", "damaged")):
+        try:
+            app.pdf_text(bad)
+            check(False, f"a {what} PDF is explained, not read as nonsense")
+        except app.DocumentError as e:
+            check(any(w in str(e) for w in ("scanned", "locked", "damaged")), f"a {what} PDF is explained, not read as nonsense")
+    check(app.docx_text(make_docx(["First paragraph", "Second &amp; last"])) == "First paragraph\nSecond & last",
+          "Word (.docx) files are read paragraph by paragraph")
+    check(app.plain_text("caf\u00e9".encode("utf-16")) == "caf\u00e9" and app.plain_text("caf\u00e9".encode("cp1252")) == "caf\u00e9",
+          "text files in UTF-16 or Windows encodings are read")
+    check(app.plain_text(b"\x00\x01\x02binary") is None, "binary files are not taken for text")
+
+    st, att = c.req("POST", "/api/attachments", {"name": "shot.png", "data": b64(PNG)})
+    check(st == 201 and att["kind"] == "image" and att["mime"] == "image/png" and att["message_id"] is None,
+          "a pasted picture is kept until its message is sent")
+    r, _ = c.req("GET", f"/api/attachments/{att['id']}", raw=True)
+    check(r.status == 200 and r.getheader("Content-Type") == "image/png" and r.getheader("X-Content-Type-Options") == "nosniff",
+          "the page can show the picture (from this app only)")
+    st, notes = c.req("POST", "/api/attachments", {"name": "notes.txt", "data": b64("Boiler serviced in March.".encode())})
+    check(st == 201 and notes["kind"] == "document" and notes["chars"] == 25 and "text" not in notes,
+          "a text file is read when attached (its text stays on the server)")
+    r, body = c.req("GET", f"/api/attachments/{notes['id']}", raw=True)
+    check(r.getheader("Content-Type") == "application/octet-stream" and "attachment" in (r.getheader("Content-Disposition") or ""),
+          "attached documents download; the page never opens them itself")
+    st, pdf = c.req("POST", "/api/attachments", {"name": "report.pdf", "data": b64(make_pdf(["Span 3 welds are cracked."]))})
+    check(st == 201 and pdf["pages"] == 1 and pdf["mime"] == "application/pdf", "a PDF is read when attached")
+    st, err = c.req("POST", "/api/attachments", {"name": "scan.pdf", "data": b64(make_pdf([]))})
+    check(st == 400 and "scanned" in err["error"], "a scanned PDF is refused with the reason")
+    st, err = c.req("POST", "/api/attachments", {"name": "budget.xlsx", "data": b64(b"PK\x03\x04 sheet")})
+    check(st == 400 and "PDF" in err["error"], "files it can't read are refused with what it can read")
+    st, err = c.req("POST", "/api/attachments", {"name": "x.txt", "data": "not base64!"})
+    check(st == 400, "a damaged upload is refused")
+    st, gone = c.req("POST", "/api/attachments", {"name": "oops.txt", "data": b64(b"Never mind.")})
+    check(c.req("DELETE", f"/api/attachments/{gone['id']}")[0] == 200, "an attachment can be removed before sending")
+
+    st, achat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b"})
+    st, err = c.req("POST", f"/api/chats/{achat['id']}/send", {"content": "What is this?", "attachments": [att["id"]]})
+    check(st == 400 and "can't read pictures" in err["error"], "a picture for a model that can't read pictures is refused before sending")
+    st, m = c.req("GET", f"/api/backends/{ollama_id}/models")
+    check(m["models"][0]["vision"] is False, "the model list says which models read pictures")
+    FakeAI.seen.clear()
+    st, ev = c.stream(achat["id"], {"content": "When was it serviced?", "attachments": [notes["id"], pdf["id"]]})
+    sent = FakeAI.seen[-1]["messages"][-1]["content"]
+    check(st == 200 and isinstance(sent, str) and "Boiler serviced in March." in sent and "Span 3 welds are cracked." in sent
+          and sent.rstrip().endswith("When was it serviced?"), "attached documents go to the model before the question")
+    st, full = c.req("GET", f"/api/chats/{achat['id']}")
+    user = full["messages"][-2]
+    check([a["name"] for a in user["attachments"]] == ["notes.txt", "report.pdf"], "the chat lists a message's attachments")
+    check(c.req("DELETE", f"/api/attachments/{notes['id']}")[0] == 400, "a sent attachment stays with the chat")
+    st, err = c.req("POST", f"/api/chats/{achat['id']}/send", {"content": "again", "attachments": [notes["id"]]})
+    check(st == 400, "an attachment can't be sent twice")
+
+    st, vchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "seer:1b"})
+    FakeAI.seen.clear()
+    st, ev = c.stream(vchat["id"], {"content": "", "attachments": [att["id"]]})
+    parts = FakeAI.seen[-1]["messages"][-1]["content"]
+    check(isinstance(parts, list) and parts[1]["image_url"]["url"].startswith("data:image/png;base64,iVBOR"),
+          "pictures go to a model that reads them (as the OpenAI image format)")
+    st, vfull = c.req("GET", f"/api/chats/{vchat['id']}")
+    check(vfull["title"] == "shot.png", "a message with only a picture is allowed; the chat is named after it")
+    FakeAI.seen.clear()
+    c.stream(vchat["id"], {"content": "And now?"})
+    first = FakeAI.seen[-1]["messages"][1]["content"]
+    check(isinstance(first, list) and len(first) == 2, "earlier pictures stay in the conversation")
+    c.req("PATCH", f"/api/chats/{vchat['id']}", {"model": "tiny:1b"})
+    FakeAI.seen.clear()
+    st, ev = c.stream(vchat["id"], {"content": "Switched models"})
+    first = FakeAI.seen[-1]["messages"][1]["content"]
+    check(isinstance(first, str) and "can't see pictures" in first, "after switching to a model without sight, it's told a picture was there")
+
+    r, md_text = c.req("GET", f"/api/chats/{achat['id']}/export?format=md", raw=True)
+    check("Attached: notes.txt (text file, 25 characters)" in md_text and "Attached: report.pdf (PDF, 1 page," in md_text
+          and "Boiler serviced in March." in md_text, "the Markdown export lists attachments with their text")
+    r, md_text = c.req("GET", f"/api/chats/{achat['id']}/export?format=md&include=times", raw=True)
+    check("Attached: notes.txt" in md_text and "Text of notes.txt" not in md_text, "...and leaves the text out when asked")
+    st, js = c.req("GET", f"/api/chats/{vchat['id']}/export?format=json")
+    a0 = js["chats"][0]["messages"][0]["attachments"][0]
+    check(a0["data_base64"] == b64(PNG) and "file" not in a0, "the JSON export carries the picture itself")
+    st, js = c.req("GET", f"/api/chats/{vchat['id']}/export?format=json&include=times")
+    check("data_base64" not in js["chats"][0]["messages"][0]["attachments"][0], "...unless attachments are left out")
+
+    st, big = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "bigprompt"})
+    st, ev = c.stream(big["id"], {"content": "Read all this"})
+    done = [e for e in ev if e["type"] == "done"][0]["message"]
+    check("filled all 4,096 tokens" in done["content"], "a reply says when the question didn't fit in the model's context")
+
+    files = Path(tmp) / "attachments"
+    check(sorted(f.suffix for f in files.iterdir()) == [".bin", ".bin", ".png"], "attachments are kept as files in the data folder")
+    with sqlite3.connect(str(Path(tmp) / "chats.db")) as db:
+        db.execute("INSERT INTO attachments(kind, name, file, created) VALUES('document','old.txt','old.bin','2020-01-01T00:00:00+00:00')")
+    (files / "stray.bin").write_bytes(b"x")
+    os.utime(files / "stray.bin", (time.time() - 7200, time.time() - 7200))
+    app.Store(Path(tmp) / "chats.db").prune_files()
+    with sqlite3.connect(str(Path(tmp) / "chats.db")) as db:
+        check(not db.execute("SELECT 1 FROM attachments WHERE name='old.txt'").fetchone(), "attachments never sent are removed after a day")
+    check(not (files / "stray.bin").exists(), "...and so are files left behind")
+    c.req("DELETE", f"/api/chats/{vchat['id']}")
+    check(sorted(f.suffix for f in files.iterdir()) == [".bin", ".bin"], "deleting a chat deletes its pictures")
+
+    app.ALLOW_PRIVATE_PAGES = True       # the fake web site runs on this PC
+    page = app.read_page(f"http://127.0.0.1:{fake_port}/file.pdf")
+    check(page["title"] == "PDF: file.pdf (1 page)" and "The welds on span 3 are cracked." in page["text"],
+          "read_page reads PDFs found on the web")
+    page = app.read_page(f"http://127.0.0.1:{fake_port}/report")
+    check("Repairs take about eight months." in page["text"], "...even when the site doesn't say it's a PDF")
+    try:
+        app.read_page(f"http://127.0.0.1:{fake_port}/scanned.pdf")
+        check(False, "a scanned PDF on the web is a plain failure")
+    except app.WebError as e:
+        check(not isinstance(e, app.SiteBlocksReaders) and "scanned" in str(e),
+              "a scanned PDF on the web is a plain failure (the site isn't put on the do-not-use list)")
 
     print("\nUpdates")
     st, state = c.req("GET", "/api/state")

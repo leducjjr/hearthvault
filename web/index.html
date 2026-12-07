@@ -71,8 +71,14 @@
       </div>
     </header>
     <div id="messages" aria-live="polite"></div>
+    <div id="attachRow" hidden></div>
     <form id="composer" autocomplete="off">
-      <textarea id="input" rows="2" placeholder="Message (Enter to send, Shift+Enter for a new line)" aria-label="Message"></textarea>
+      <div class="attachbtns">
+        <button id="attachBtn" type="button" title="Attach pictures or documents (text, code, PDF, Word). You can also paste a picture (Ctrl+V) or drop files here.">Attach</button>
+        <button id="shotBtn" type="button" title="Take a screenshot of a screen or window and attach it">Screenshot</button>
+      </div>
+      <input id="fileInp" type="file" multiple hidden>
+      <textarea id="input" rows="2" placeholder="Message (Enter to send, Shift+Enter for a new line; paste or drop pictures and files)" aria-label="Message"></textarea>
       <button id="sendBtn" type="submit" class="primary">Send</button>
     </form>
     <div id="status" class="muted"></div>
