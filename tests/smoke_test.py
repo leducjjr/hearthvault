@@ -1208,6 +1208,8 @@ def run(tmp):
         reached = False
     check(not reached, "...so nothing listens on the home network")
     st, h = c.req("PUT", "/api/hub", {"enabled": True, "port": hub_port})
+    check(h["addresses"][0] == f"http://{socket.gethostname().lower()}:{hub_port}",
+          "the hub's address list starts with the PC's name (it outlasts a changed IP address)")
     check(st == 200 and h["running"] and h["port"] == hub_port and all(a.endswith(f":{hub_port}") for a in h["addresses"]),
           "turning it on listens on the home network and shows the addresses to open")
     r, text = hreq("GET", "/")

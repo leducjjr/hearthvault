@@ -4,6 +4,10 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+- The model picker's list starts each entry with the model's name (Edge showed only the size and type).
+- Settings → Home hub lists the PC's name address first (for example `http://office-pc:8780`): it keeps
+  working when the router gives the PC a different IP address. A device paired at one address isn't paired
+  at another, because browsers keep the pairing per address.
 - The links under the chat list (Search, Memories, Export, Settings) wrap onto a second line when the
   chat list is narrow, instead of running into the chat.
 

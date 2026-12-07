@@ -445,8 +445,9 @@ async function drawPickers() {
   if (!b) return;
   const models = await loadModels(b.id);
   if (current() !== c) return;      // the user moved on while models loaded
+  // (the label starts with the name: some browsers show only the label in the list)
   $('#modelList').replaceChildren(...models.map(m => el('option', { value: m.id },
-    [m.params, m.quant, bytes(m.size), m.vision ? 'reads pictures' : ''].filter(Boolean).join(' · '))));
+    [m.id, m.params, m.quant, bytes(m.size), m.vision ? 'reads pictures' : ''].filter(Boolean).join(' · '))));
   if (S.modelErr[b.id]) setStatus(S.modelErr[b.id], true);
   else setStatus(`${b.name}: ${models.length} ${models.length === 1 ? 'model' : 'models'} available` +
     (models.length ? '' : '. Download one first, for example in PowerShell: ollama pull qwen3.5:9b'));

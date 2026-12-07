@@ -3268,7 +3268,9 @@ class HubManager:
         port = self.running_port() or int(st.get("hub_port") or 8780)
         names = [socket.gethostname()]
         return {"enabled": st.get("hub_enabled") == "1", "running": bool(self.httpd), "port": port,
-                "error": self.error, "addresses": [f"http://{h}:{port}" for h in lan_addresses() + names],
+                # the PC's name first: it keeps working when the router gives the PC a new address
+                "error": self.error, "addresses": [f"http://{h.lower()}:{port}" for h in names] +
+                                                  [f"http://{h}:{port}" for h in lan_addresses()],
                 "code": self.code_status(), "devices": self.store.devices(), "hub_name": machine_name(self.store)}
 
 

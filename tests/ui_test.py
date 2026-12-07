@@ -401,6 +401,9 @@ def main():
             page.focus("#input")
             page.wait_for_function("document.querySelector('#modelInfo').textContent.includes('reads pictures')")
             check("reads pictures" in page.text_content("#modelInfo"), "the model line says when a model reads pictures")
+            label = page.evaluate("document.querySelector('#modelList option').label")
+            check(label.startswith(page.evaluate("document.querySelector('#modelList option').value") + " · "),
+                  "each model in the picker list starts with its name (some browsers show only the label)")
             png = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63f8cf"
                                 "c0f01f0005000201a5d8b2c90000000049454e44ae426082")
             page.set_input_files("#fileInp", files=[
