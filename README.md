@@ -136,6 +136,19 @@ another PC, or a readable list to give to a public AI.
 
 ![The Memories screen](docs/images/memories.png)
 
+### Using it from your other computers (home hub)
+
+On the PC with the best graphics card, open **Settings → Home hub**, tick **Let paired devices on my home
+network use this Hearthvault** and click **Save** (if Windows asks whether Python may use the network,
+choose *Private networks*). It shows an address such as `http://192.168.1.20:8780`. Click **Add a device**
+to get a one-time code, open the address on the other computer, give it a name and type the code. That
+computer now uses the hub's chats, memories and models in its browser. Remove a device in the same place.
+
+![Home hub settings](docs/images/settings-hub.png)
+
+Only paired devices on your home network can use it, and they can't change the hub's settings. Traffic on
+your home network isn't encrypted yet; for use away from home, a VPN into your home (planned) will carry it.
+
 ### Starting fresh in a long chat
 
 Every question normally sends the whole chat to the model, so long chats get slow. **Start fresh** at the

@@ -6,6 +6,7 @@ Run:  python tests/ui_test.py   (smoke_test.py runs it too)
 """
 
 import shutil
+import re
 import sys
 import tempfile
 import threading
@@ -230,7 +231,7 @@ def main():
             for i in range(2):
                 page.evaluate(f"fetch('/api/chats', {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify({{title: 'Throwaway {i}'}})}})")
             page.goto(f"http://127.0.0.1:{port}/#/export")
-            page.wait_for_selector("#exportTable tbody tr")
+            page.wait_for_function("document.querySelector('#exportTable').innerText.includes('Throwaway 1')")   # the new table, not the old one
             before = page.locator("#exportTable tbody tr").count()
             page.fill("#exportTable input[type=search]", "Throwaway")
             page.click("#exSelAll")
@@ -262,6 +263,35 @@ def main():
             page.click("details.earlier button:has-text('Include them again')")
             page.wait_for_function("!document.querySelector('details.earlier')")
             check(page.locator("#messages > .msg").count() == n and not page.is_disabled("#freshBtn"), "...and can be undone")
+
+            # Home hub: turn it on, make a code, pair a second browser
+            hub_port = free_port()
+            page.goto(f"http://127.0.0.1:{port}/#/settings/hub")
+            page.wait_for_selector("#hubOn")
+            page.check("#hubOn")
+            page.fill("#hubPort", str(hub_port))
+            page.click("#hubSave")
+            page.wait_for_function("document.querySelector('#hubStatus').textContent.startsWith('On.')")
+            check(f":{hub_port}" in page.inner_text("#hubAddresses"), "Settings shows the address to open on other devices")
+            page.click("#hubCode")
+            page.wait_for_selector("#hubCodeBox .code")
+            code = page.inner_text("#hubCodeBox .code")
+            other = b.new_context().new_page()
+            other.goto(f"http://127.0.0.1:{hub_port}/")
+            check("Pair this device" in other.content(), "another device sees the pairing page first")
+            other.fill("input[name=name]", "Test laptop")
+            other.fill("input[name=code]", code)
+            check(re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", code) is not None, "the pairing code is shown: " + code)
+            other.click("button[type=submit]")
+            other.wait_for_selector("#remoteLine:not([hidden])", timeout=10000)
+            check("Test laptop" in other.inner_text("#remoteLine") and other.is_hidden("#settingsLink"),
+                  "after pairing it opens Hearthvault, says it uses the hub, and hides the hub's Settings")
+            page.wait_for_function("document.querySelector('#hubDevices').innerText.includes('Test laptop')", timeout=10000)
+            check(True, "the hub's Settings lists the new device")
+            other.context.close()
+            page.uncheck("#hubOn")
+            page.click("#hubSave")
+            page.wait_for_function("document.querySelector('#hubStatus').textContent.startsWith('Off')")
 
             # Memories screen
             page.goto(f"http://127.0.0.1:{port}/#/memories")

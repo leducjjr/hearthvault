@@ -156,6 +156,15 @@ details.earlier > summary { cursor: pointer; color: var(--muted); font-size: 14p
 details.used { font-size: 13px; color: var(--muted); margin-top: 6px; }
 details.used ul { margin: 4px 0 0 18px; padding: 0; }
 .scopetag { font-size: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; white-space: nowrap; }
+#hubCodeBox .code { font: 600 22px/1 ui-monospace, Consolas, monospace; letter-spacing: 2px; padding: 6px 12px;
+  border: 1px solid var(--line); border-radius: 8px; margin-left: 8px; }
+#hubAddresses code { user-select: all; }
+#remoteLine { padding: 4px 2px 0; }
+body.pairpage { display: block; }
+.pairbox { max-width: 560px; margin: 48px auto; padding: 0 16px; }
+.pairbox h1 { display: flex; gap: 10px; align-items: center; font-size: 22px; }
+.pairbox label { display: block; margin: 10px 0; }
+.pairbox input { width: 100%; }
 .tryit { margin-top: 22px; }
 .state-running { color: var(--local); font-weight: 600; }
 .state-bad { color: var(--danger); font-weight: 600; }

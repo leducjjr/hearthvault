@@ -4,6 +4,20 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.8.0: **the home hub**.
+
+- **Settings → Home hub** (off by default): let your other computers use this PC's Hearthvault (its chats,
+  memories, models and web search) in their browser. It shows the address to open (for example
+  `http://192.168.1.20:8780`).
+- **Pairing**: a device that opens the address sees only a pairing page. On the hub, **Add a device** shows
+  a one-time code (10 minutes; five wrong tries cancel it); type it on the device with a name such as
+  "Laptop". Paired devices are listed with their last address and use, and can be removed.
+- Only devices on your home network (or a home VPN) are answered, other web sites and domain names can't
+  use it, and paired devices can't change the hub, its backends or web search setup, or shut it down. They
+  don't see Settings; the page says which hub they use, and the backend badge says *Hub PC*.
+- Memories added or used from a paired device are about that device (its name is the computer's name).
+- Not encrypted on the home network yet (see the roadmap).
+
 Version 0.7.1:
 
 - When Windows Smart App Control (or an organisation's app control) stops private search from starting,

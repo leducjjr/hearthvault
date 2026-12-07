@@ -1100,6 +1100,90 @@ def run(tmp):
     st, r = c.req("POST", "/api/memories/delete", {"ids": [m3["id"], m4["id"]]})
     check(st == 200 and r["deleted"] == 2 and len(c.req("GET", "/api/memories")[1]["memories"]) == 4, "memories can be deleted")
 
+    print("\nHome hub")
+    check(app.home_address("192.168.1.5") and app.home_address("100.101.2.3") and app.home_address("::ffff:10.0.0.2")
+          and not app.home_address("8.8.8.8") and not app.home_address("2001:4860::1"), "home-network addresses are told apart")
+    hub_port = free_port()
+
+    def hreq(method, path, body=None, headers=None, form=False):
+        h = {"Host": f"127.0.0.1:{hub_port}", **(headers or {})}
+        data = None
+        if body is not None:
+            data = urllib.parse.urlencode(body).encode() if form else json.dumps(body).encode()
+            h.setdefault("Content-Type", "application/x-www-form-urlencoded" if form else "application/json")
+        conn = http.client.HTTPConnection("127.0.0.1", hub_port, timeout=10)
+        conn.request(method, path, body=data, headers=h)
+        r = conn.getresponse()
+        text = r.read().decode("utf-8", "replace")
+        conn.close()
+        return r, text
+    st, h = c.req("GET", "/api/hub")
+    check(st == 200 and not h["enabled"] and not h["running"], "the home hub is off by default")
+    try:
+        hreq("GET", "/")
+        reached = True
+    except OSError:
+        reached = False
+    check(not reached, "...so nothing listens on the home network")
+    st, h = c.req("PUT", "/api/hub", {"enabled": True, "port": hub_port})
+    check(st == 200 and h["running"] and h["port"] == hub_port and all(a.endswith(f":{hub_port}") for a in h["addresses"]),
+          "turning it on listens on the home network and shows the addresses to open")
+    r, text = hreq("GET", "/")
+    check(r.status == 200 and "Pair this device" in text and "form-action 'self'" in (r.getheader("Content-Security-Policy") or ""),
+          "an unpaired device gets the pairing page")
+    r, text = hreq("GET", "/api/chats")
+    check(r.status == 401, "...and nothing else")
+    r, text = hreq("GET", "/", headers={"Host": f"evil.example.com:{hub_port}"})
+    check(r.status == 403, "another domain name is refused (DNS rebinding)")
+    origin = {"Origin": f"http://127.0.0.1:{hub_port}"}
+    r, text = hreq("POST", "/api/pair", {"name": "Laptop", "code": "ABCD-EFGH"}, origin, form=True)
+    check(r.status == 400 and "no pairing code waiting" in text, "pairing needs a code made on the hub")
+    st, h = c.req("POST", "/api/hub/code", {})
+    code = h["code"]["code"]
+    check(re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", code) is not None and h["code"]["seconds"] > 500, "the hub makes a one-time code")
+    r, text = hreq("POST", "/api/pair", {"name": "Laptop", "code": "WXYZ-2345"}, origin, form=True)
+    check(r.status == 400 and "Check it on the hub PC" in text, "a wrong code is refused")
+    r, text = hreq("POST", "/api/pair", {"name": "Laptop", "code": code}, {"Origin": "http://evil.example.com"}, form=True)
+    check(r.status == 403, "another site can't submit the pairing form")
+    r, text = hreq("POST", "/api/pair", {"name": "Laptop", "code": code.lower().replace("-", " ")}, origin, form=True)
+    cookie = (r.getheader("Set-Cookie") or "").split(";")[0]
+    check(r.status == 303 and cookie.startswith("hv_device=") and "HttpOnly" in r.getheader("Set-Cookie")
+          and "SameSite=Strict" in r.getheader("Set-Cookie"), "the right code pairs the device (case and dashes don't matter)")
+    r, text = hreq("POST", "/api/pair", {"name": "Other", "code": code}, origin, form=True)
+    check(r.status == 400, "a code works only once")
+    dev = {"Cookie": cookie}
+    r, text = hreq("GET", "/api/state", headers=dev)
+    state = json.loads(text)
+    check(r.status == 200 and state["remote"]["device"] == "Laptop", "the paired device can use Hearthvault and knows it is remote")
+    check(hreq("GET", "/api/chats", headers=dev)[0].status == 200, "...including chats")
+    for method, path, body in (("POST", "/api/shutdown", {}), ("PUT", "/api/settings", {"theme": "dark"}),
+                               ("POST", "/api/backends", {"name": "x", "base_url": "http://1.2.3.4/v1"}), ("GET", "/api/hub", None),
+                               ("POST", "/api/hub/code", {}), ("POST", "/api/websearch/remove", {})):
+        r, text = hreq(method, path, body, {**dev, **origin})
+        check(r.status == 403, f"a paired device can't {method} {path}")
+    r, text = hreq("POST", "/api/memories", {"text": "Runs on battery most of the day.", "scope": "machine"}, {**dev, **origin})
+    mem = json.loads(text)
+    check(r.status == 201 and mem["about"] == "Laptop" and mem["created_on"] == "Laptop",
+          "memories from a paired device record that device as the computer")
+    c.req("POST", "/api/hub/code", {})
+    for _ in range(5):
+        r, text = hreq("POST", "/api/pair", {"name": "Guess", "code": "AAAA-AAAA"}, origin, form=True)
+    check("Too many wrong codes" in text and c.req("GET", "/api/hub")[1]["code"] is None, "five wrong codes cancel the code")
+    st, h = c.req("GET", "/api/hub")
+    laptop = next(d for d in h["devices"] if d["name"] == "Laptop")
+    check(laptop["last_ip"] == "127.0.0.1" and "token_hash" not in laptop, "the hub lists paired devices (without their secrets)")
+    c.req("POST", "/api/hub/devices/delete", {"ids": [laptop["id"]]})
+    check(hreq("GET", "/api/chats", headers=dev)[0].status == 401, "a removed device can't use it any more")
+    st, h = c.req("PUT", "/api/hub", {"enabled": False})
+    try:
+        hreq("GET", "/")
+        reached = True
+    except OSError:
+        reached = False
+    check(not h["running"] and not reached, "turning the hub off stops listening")
+    check(c.req("PUT", "/api/hub", {"port": port})[0] == 400, "the hub can't use the main port")
+    c.req("POST", "/api/memories/delete", {"ids": [mem["id"]]})
+
     print("\nRenamed from Local AI Chat")
     old_settings = {"kind": "local-ai-chat-settings", "settings": {"global_system_prompt": "From the old name"}}
     st, r = c.req("POST", "/api/settings/import", old_settings)

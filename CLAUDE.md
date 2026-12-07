@@ -15,7 +15,15 @@ complete.
 ## Hard rules
 
 - **Nothing leaves the PC unless the user picks a backend that is elsewhere.** The server binds
-  `127.0.0.1` only. The page's CSP (`CSP` in `hearthvault.py`) allows only `'self'`: no CDNs,
+  `127.0.0.1` only, except the opt-in **home hub** (`HubManager`, setting `hub_enabled`, off by default): a
+  second listener on `0.0.0.0:hub_port` (8780) using a `remote=True` handler. On it: only `home_address`
+  clients (private ranges, link-local, 100.64/10 for Tailscale); Host must be an IP literal or this PC's
+  name; Origin must match Host; unpaired devices get only `PAIR_PAGE` (a plain form, the only page with
+  `form-action 'self'` and `Referrer-Policy: same-origin`, so Chrome sends its Origin) and `/api/pair`;
+  pairing codes are one-time, 10 minutes, `PAIR_TRIES` wrong tries cancel them; the device cookie
+  (`hv_device`, HttpOnly, SameSite=Strict) holds a secret whose sha256 is in `devices`; `REMOTE_DENIED`
+  route names are refused for devices (hub admin, backends, settings, web search setup, shutdown).
+  `Handler.machine()` is the device's name for memories. No TLS yet (stdlib can't make certificates). The page's CSP (`CSP` in `hearthvault.py`) allows only `'self'`: no CDNs,
   fonts, analytics or remote images (Markdown pictures render as links). Don't loosen it.
 - **Other sites must not be able to drive the app:** `allowed_host` (DNS rebinding) and
   `allowed_origin` (Origin must be ours; POST/PUT/PATCH must be `application/json`); no CORS.
@@ -161,7 +169,9 @@ Delete selected, backed by `POST /api/sites/<kind>/delete` and `/api/requests/de
 also deletes the ticked chats that are shown, `exDeleteIds`, via `POST /api/chats/delete`),
 layout (`wireLayout`: sidebar drag handle, Wide view), `newChat` copying the open chat's settings (setting
 `new_chat_copies`), hash routing (`#/new`, `#/chat/ID[/mID]`, `#/search?q=`, `#/settings[/section]`,
-`#/export`, `#/memories`). Memories screen: `openMemories`, `drawMemories` (`bulkTable`; export links follow
+`#/export`, `#/memories`). Home hub settings: `drawHub`/`wireHub` (`/api/hub` GET/PUT, `/api/hub/code`,
+`/api/hub/devices/delete`); when `S.remote` is set (a paired device) Settings is hidden, `#remoteLine` says
+which hub, and `WHERE.local` reads "Hub PC". Memories screen: `openMemories`, `drawMemories` (`bulkTable`; export links follow
 the filter), `wireMemories` (form, import, the chat's `#memBtn`); `memoryCard` is the Save/Skip card for a
 suggested memory (`decide(..., memory)` sends the edits); "Remember..." under user messages pre-fills the form.
 

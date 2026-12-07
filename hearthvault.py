@@ -23,6 +23,7 @@ import hashlib
 import zlib
 import io
 import ipaddress
+from html import escape as html_escape
 import json
 import math
 import os
@@ -48,7 +49,7 @@ from pathlib import Path
 APP_ID = "hearthvault"
 APP_NAME = "Hearthvault"
 OLD_APP_IDS = ("local-ai-chat",)      # the name before 0.6.0: its exports and settings files still import
-VERSION = "0.7.1"
+VERSION = "0.8.0"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -143,6 +144,13 @@ CREATE TABLE IF NOT EXISTS memories(
     updated TEXT,
     created_on TEXT NOT NULL DEFAULT '',     -- the machine that created it
     updated_on TEXT NOT NULL DEFAULT '');    -- the machine that last changed it
+CREATE TABLE IF NOT EXISTS devices(
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,          -- sha256 of the device's secret; the secret itself isn't kept
+    created TEXT,
+    last_seen TEXT,
+    last_ip TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS requests(
     id INTEGER PRIMARY KEY,
     created TEXT,
@@ -175,6 +183,8 @@ DEFAULT_SETTINGS = {
     "default_web": "0",                 # new chats start with web search off
     "default_memory": "1",              # new chats use the household memory
     "machine_name": "",                 # this PC's name for machine-specific memories ('' = its network name)
+    "hub_enabled": "0",                 # let paired devices on the home network use this Hearthvault
+    "hub_port": "8780",
     "default_think": "",                # '' = the model's default, 'off' = skip thinking
     "web_provider": "searxng",          # searxng (managed here) | searxng_url
     "web_searxng_url": "",
@@ -413,6 +423,30 @@ class Store:
                          str(item.get("created_on") or ""), str(item.get("updated_on") or "")))
                     done["added"] += 1
         return done
+
+    # ---- paired devices (home hub)
+
+    def add_device(self, name, token_hash, ip):
+        t = now()
+        with self.connect() as c:
+            return c.execute("INSERT INTO devices(name, token_hash, created, last_seen, last_ip) VALUES(?,?,?,?,?)",
+                             (name, token_hash, t, t, ip)).lastrowid
+
+    def devices(self):
+        with self.connect() as c:
+            return [{k: r[k] for k in ("id", "name", "created", "last_seen", "last_ip")}
+                    for r in c.execute("SELECT * FROM devices ORDER BY last_seen DESC")]
+
+    def device_for(self, token_hash, ip):
+        with self.connect() as c:
+            r = c.execute("SELECT id, name FROM devices WHERE token_hash=?", (token_hash,)).fetchone()
+            if r:
+                c.execute("UPDATE devices SET last_seen=?, last_ip=? WHERE id=?", (now(), ip, r["id"]))
+        return dict(r) if r else None
+
+    def delete_devices(self, ids):
+        with self.connect() as c:
+            return sum(c.execute("DELETE FROM devices WHERE id=?", (int(i),)).rowcount for i in ids)
 
     def start_fresh(self, chat_id, on=True):
         """Start fresh: later answers don't read the messages so far (they stay in the chat and exports)."""
@@ -2027,12 +2061,165 @@ def settings_import(store, data):
 
 # ------------------------------------------------------------------------------------- server
 
+# ------------------------------------------------------------------------------------- home hub
+
+# Addresses a home network uses (private ranges, link-local, and 100.64/10, which Tailscale uses).
+HOME_NETWORKS = [ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10",
+    "::1/128", "fc00::/7", "fe80::/10")]
+PAIR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"      # no 0/O or 1/I/L to misread
+PAIR_MINUTES = 10
+PAIR_TRIES = 5
+DEVICE_COOKIE = "hv_device"
+# What a paired device may not do: only someone at the hub PC can change where chats go, the hub itself,
+# or the program.
+REMOTE_DENIED = {"shutdown", "put_settings", "post_backend", "put_backend", "delete_backend", "pull_model",
+                 "delete_model", "settings_import", "websearch_setup", "websearch_start", "websearch_stop",
+                 "websearch_remove", "delete_requests", "get_hub", "put_hub", "hub_code", "hub_devices_delete"}
+
+
+def home_address(ip):
+    try:
+        a = ipaddress.ip_address(ip.split("%")[0])
+    except ValueError:
+        return False
+    if a.version == 6 and a.ipv4_mapped:
+        a = a.ipv4_mapped
+    return any(a in n for n in HOME_NETWORKS if n.version == a.version)
+
+
+def lan_addresses():
+    """This PC's addresses on the home network. Nothing is sent: a UDP 'connect' only picks a route."""
+    ips = set()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            ips.add(s.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except OSError:
+        pass
+    return sorted(ip for ip in ips if home_address(ip) and not ip.startswith("127."))
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+class HubManager:
+    """The second listener that paired devices on the home network use, and the pairing codes."""
+
+    def __init__(self, store, handler_cls):
+        self.store, self.base = store, handler_cls
+        self.httpd, self.error, self.code = None, "", None
+        self.lock = threading.Lock()
+
+    def running_port(self):
+        return self.httpd.server_address[1] if self.httpd else None
+
+    def start(self, port):
+        self.stop()
+        try:
+            httpd = ThreadingHTTPServer(("0.0.0.0", port), type("HubHandler", (self.base,), {"remote": True, "port": port}))
+        except OSError as e:
+            self.error = f"Couldn't listen on port {port}: {e.strerror or e}. Try another port."
+            return False
+        httpd.daemon_threads = True
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.httpd, self.error = httpd, ""
+        return True
+
+    def stop(self):
+        if self.httpd:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+            self.httpd = None
+
+    def apply_settings(self):
+        st = self.store.settings()
+        if st.get("hub_enabled") == "1":
+            port = int(st.get("hub_port") or 8780)
+            if self.running_port() != port:
+                self.start(port)
+        else:
+            self.stop()
+            self.error = ""
+            self.code = None
+
+    def new_code(self):
+        raw = "".join(secrets.choice(PAIR_ALPHABET) for _ in range(8))
+        with self.lock:
+            self.code = {"code": raw, "expires": time.monotonic() + PAIR_MINUTES * 60, "tries": 0}
+        return raw[:4] + "-" + raw[4:]
+
+    def code_status(self):
+        with self.lock:
+            c = self.code
+            if not c or time.monotonic() > c["expires"]:
+                return None
+            return {"code": c["code"][:4] + "-" + c["code"][4:], "seconds": int(c["expires"] - time.monotonic())}
+
+    def pair(self, code, name, ip):
+        """Checks a pairing code; returns the new device's secret, or raises ValueError with what's wrong."""
+        typed = re.sub(r"[^A-Z0-9]", "", (code or "").upper())
+        name = " ".join((name or "").split())[:60]
+        if not name:
+            raise ValueError("Give this device a name, for example Laptop.")
+        with self.lock:
+            c = self.code
+            if not c or time.monotonic() > c["expires"]:
+                raise ValueError("There is no pairing code waiting. On the hub PC, open Settings, Home hub, "
+                                 "and click Add a device.")
+            if not secrets.compare_digest(typed, c["code"]):
+                c["tries"] += 1
+                if c["tries"] >= PAIR_TRIES:
+                    self.code = None
+                    raise ValueError("Too many wrong codes. On the hub PC, click Add a device again for a new code.")
+                raise ValueError("That code isn't right. Check it on the hub PC and type it again.")
+            self.code = None          # one code pairs one device
+        token = secrets.token_urlsafe(32)
+        self.store.add_device(name, token_hash(token), ip)
+        return token
+
+    def status(self):
+        st = self.store.settings()
+        port = self.running_port() or int(st.get("hub_port") or 8780)
+        names = [socket.gethostname()]
+        return {"enabled": st.get("hub_enabled") == "1", "running": bool(self.httpd), "port": port,
+                "error": self.error, "addresses": [f"http://{h}:{port}" for h in lan_addresses() + names],
+                "code": self.code_status(), "devices": self.store.devices(), "hub_name": machine_name(self.store)}
+
+
+PAIR_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pair with Hearthvault</title><link rel="stylesheet" href="/style.css"></head>
+<body class="pairpage"><main class="pairbox">
+<h1><img src="/logo.svg" alt="" width="28" height="28"> Hearthvault on {hub}</h1>
+<p>This device isn't paired with the household's Hearthvault yet. On the hub PC ({hub}), open
+<b>Settings</b>, <b>Home hub</b>, and click <b>Add a device</b>. Then type the code it shows here.</p>
+{error}
+<form method="post" action="/api/pair" class="panel">
+<label>A name for this device <input name="name" required maxlength="60" placeholder="For example: Laptop" value="{name}"></label>
+<label>Pairing code <input name="code" required maxlength="12" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX"></label>
+<div class="row"><button type="submit" class="primary">Pair this device</button></div>
+</form>
+<p class="muted">Only devices you pair can use it. You can remove a device at any time on the hub PC.</p>
+</main></body></html>
+"""
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = f"LocalAIChat/{VERSION}"
+    server_version = f"Hearthvault/{VERSION}"
     store = None          # set in serve()
     searx = None          # SearxManager, set in serve()
     approvals = None      # Approvals, set in serve()
     downloads = None      # ModelDownloads, set in serve()
+    hub = None            # HubManager, set in serve()
+    remote = False        # True on the home-network listener (paired devices)
+    device = None         # the paired device making this request (remote only)
     port = DEFAULT_PORT
 
     def log_message(self, fmt, *args):   # keep the console quiet; errors are shown in the page
@@ -2041,23 +2228,78 @@ class Handler(BaseHTTPRequestHandler):
     # ---- checks
     def allowed_host(self):
         host = (self.headers.get("Host") or "").lower()
-        return host in {f"127.0.0.1:{self.port}", f"localhost:{self.port}", f"[::1]:{self.port}"}
+        if not self.remote:
+            return host in {f"127.0.0.1:{self.port}", f"localhost:{self.port}", f"[::1]:{self.port}"}
+        # Home network: an address, or this PC's own name. Never another domain (DNS rebinding).
+        name, _, port = host.rpartition(":")
+        if port != str(self.port) or not name:
+            return False
+        name = name.strip("[]")
+        try:
+            ipaddress.ip_address(name)
+            return True
+        except ValueError:
+            me = socket.gethostname().lower()
+            return name in (me, me + ".local", me + ".lan", me + ".home")
 
     def allowed_origin(self):
         """Blocks other web sites from using this server through your browser."""
         origin = self.headers.get("Origin")
-        if origin and origin.lower() not in {f"http://127.0.0.1:{self.port}", f"http://localhost:{self.port}",
-                                             f"http://[::1]:{self.port}"}:
+        if self.remote:
+            ok = {"http://" + (self.headers.get("Host") or "").lower()}
+        else:
+            ok = {f"http://127.0.0.1:{self.port}", f"http://localhost:{self.port}", f"http://[::1]:{self.port}"}
+        if origin and origin.lower() not in ok:
             return False
         if self.command in ("POST", "PUT", "PATCH"):
-            return (self.headers.get("Content-Type") or "").split(";")[0].strip() == "application/json"
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
+            if self.remote and self.path == "/api/pair":       # the pairing page is a plain form (no scripts)
+                return ctype == "application/x-www-form-urlencoded" and bool(origin)
+            return ctype == "application/json"
         return True
 
+    def paired_device(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == DEVICE_COOKIE and v:
+                return self.store.device_for(token_hash(v), self.client_address[0])
+        return None
+
+    def machine(self):
+        """The computer a request comes from: a paired device's name, or this PC's."""
+        return self.device["name"] if self.device else machine_name(self.store)
+
+    def pair_page(self, error="", name="", status=200):
+        body = PAIR_PAGE.format(hub=html_escape(machine_name(self.store)), name=html_escape(name),
+                                error=f'<p class="state-bad">{html_escape(error)}</p>' if error else "").encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        # Its form posts here only; "same-origin" makes the browser send our Origin (not "null") with it.
+        self.common_headers(CSP.replace("form-action 'none'", "form-action 'self'"), referrer="same-origin")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def api_pair(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        form = urllib.parse.parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+        name, code = (form.get("name") or [""])[0], (form.get("code") or [""])[0]
+        try:
+            token = self.hub.pair(code, name, self.client_address[0])
+        except ValueError as e:
+            return self.pair_page(str(e), name, 400)
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.send_header("Set-Cookie", f"{DEVICE_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000")
+        self.send_header("Content-Length", "0")
+        self.common_headers()
+        self.end_headers()
+
     # ---- responses
-    def common_headers(self):
-        self.send_header("Content-Security-Policy", CSP)
+    def common_headers(self, csp=CSP, referrer="no-referrer"):
+        self.send_header("Content-Security-Policy", csp)
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Referrer-Policy", referrer)
         self.send_header("Cache-Control", "no-store")
 
     def send_json(self, obj, status=200, filename=None):
@@ -2148,15 +2390,32 @@ class Handler(BaseHTTPRequestHandler):
         ("DELETE", r"/api/sites/(trusted|blocked)/(\d+)", "delete_site"),
         ("POST", r"/api/sites/(trusted|blocked)/delete", "delete_sites"),
         ("POST", r"/api/requests/delete", "delete_requests"),
+        ("GET", r"/api/hub", "get_hub"),
+        ("PUT", r"/api/hub", "put_hub"),
+        ("POST", r"/api/hub/code", "hub_code"),
+        ("POST", r"/api/hub/devices/delete", "hub_devices_delete"),
     ]
 
     def route(self):
+        if self.remote and not home_address(self.client_address[0]):
+            return self.error(403, "Only devices on your home network can use this hub.")
         if not self.allowed_host():
             return self.error(403, "Wrong host name. Open the page at http://127.0.0.1:%d" % self.port)
         if not self.allowed_origin():
             return self.error(403, "Request refused: it didn't come from this app's own page.")
         url = urllib.parse.urlsplit(self.path)
         self.query = urllib.parse.parse_qs(url.query)
+        self.device = None
+        if self.remote:
+            self.device = self.paired_device()
+            if not self.device:
+                if url.path == "/api/pair" and self.command == "POST":
+                    return self.api_pair()
+                if self.command == "GET" and url.path in ("/style.css", "/logo.svg"):
+                    return self.static(url.path)
+                if self.command == "GET" and not url.path.startswith("/api/"):
+                    return self.pair_page()
+                return self.error(401, "This device isn't paired with the hub (or was removed). Reload the page to pair it.")
         if not url.path.startswith("/api/"):
             if self.command != "GET":
                 return self.error(405, "Not allowed.")
@@ -2164,6 +2423,8 @@ class Handler(BaseHTTPRequestHandler):
         for method, pattern, name in self.ROUTES:
             m = re.fullmatch(pattern, url.path)
             if m and method == self.command:
+                if self.remote and name in REMOTE_DENIED:
+                    return self.error(403, "Only someone at the hub PC can do that (open Hearthvault there).")
                 try:
                     return getattr(self, "api_" + name)(*(int(g) if g.isdigit() else g for g in m.groups()))
                 except (ValueError, KeyError) as e:
@@ -2203,6 +2464,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_state(self):
         self.send_json({"app": APP_ID, "version": VERSION, "restart_needed": restart_needed(),
+                        "remote": {"device": self.device["name"], "hub": machine_name(self.store)} if self.device else None,
                         "settings": self.store.settings(),
                         "backends": self.store.backends(), "presets": PRESETS, "providers": PROVIDERS,
                         "export_parts": EXPORT_PARTS,
@@ -2335,18 +2597,47 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(export_envelope([chat_json(self.store, chat, include)]), filename=base + ".json")
         self.send_text(chat_markdown(self.store, chat, include), "text/markdown; charset=utf-8", filename=base + ".md")
 
+    def api_get_hub(self):
+        self.send_json(self.hub.status())
+
+    def api_put_hub(self):
+        data = self.body()
+        changes = {}
+        if "enabled" in data:
+            changes["hub_enabled"] = "1" if data["enabled"] else "0"
+        if "port" in data:
+            port = int(data["port"])
+            if not 1024 <= port <= 65535 or port == self.port:
+                raise ValueError(f"Pick a port number from 1024 to 65535, other than {self.port}.")
+            changes["hub_port"] = str(port)
+        self.store.save_settings(changes)
+        self.hub.apply_settings()
+        self.send_json(self.hub.status())
+
+    def api_hub_code(self):
+        if not self.hub.httpd:
+            raise ValueError("Turn the home hub on first.")
+        self.hub.new_code()
+        self.send_json(self.hub.status())
+
+    def api_hub_devices_delete(self):
+        ids = self.body().get("ids")
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+            raise ValueError("Pick at least one device to remove.")
+        self.send_json({"deleted": self.store.delete_devices(ids), **self.hub.status()})
+
     def api_get_memories(self):
         mems = self.store.memories()
-        self.send_json({"memories": mems, "machine": machine_name(self.store), "scopes": MEMORY_SCOPES,
-                        "machines": sorted({m["about"] for m in mems if m["scope"] == "machine"} | {machine_name(self.store)}),
+        self.send_json({"memories": mems, "machine": self.machine(), "scopes": MEMORY_SCOPES,
+                        "machines": sorted({m["about"] for m in mems if m["scope"] == "machine"} | {self.machine()}),
                         "people": sorted({m["about"] for m in mems if m["scope"] == "person"})})
 
     def api_add_memory(self):
-        mid = self.store.add_memory(self.body(), machine_name(self.store))
+        mid = self.store.add_memory(self.body(), self.machine())
         self.send_json(self.store.memory(mid), 201)
 
     def api_patch_memory(self, mid):
-        self.send_json(self.store.update_memory(mid, self.body(), machine_name(self.store)))
+        self.send_json(self.store.update_memory(mid, self.body(), self.machine()))
 
     def api_delete_memories(self):
         ids = self.body().get("ids")
@@ -2365,7 +2656,7 @@ class Handler(BaseHTTPRequestHandler):
             mems = [m for m in mems if m["id"] in wanted]
         if not mems:
             return self.error(400, "There are no memories to export.")
-        machine = machine_name(self.store)
+        machine = self.machine()
         name = safe_filename(f"{APP_NAME} memories - {machine} - {now()[:10]}")
         if (self.query.get("format") or ["json"])[0] == "md":
             return self.send_text(memories_markdown(mems, machine), "text/markdown; charset=utf-8", name + ".md")
@@ -2375,7 +2666,7 @@ class Handler(BaseHTTPRequestHandler):
         data = self.body()
         if data.get("kind") != MEMORY_KIND or not isinstance(data.get("memories"), list):
             raise ValueError(f"That file isn't a {APP_NAME} memories export (use Export on the Memories screen).")
-        self.send_json(self.store.import_memories(data["memories"], machine_name(self.store)))
+        self.send_json(self.store.import_memories(data["memories"], self.machine()))
 
     def api_settings_export(self):
         name = safe_filename(f"Hearthvault settings - {socket.gethostname()} - {now()[:10]}")
@@ -2596,7 +2887,7 @@ class Handler(BaseHTTPRequestHandler):
         history = []
         use_web = bool(chat["web"])
         use_memory = bool(chat.get("memory", 1))
-        machine = machine_name(self.store)
+        machine = self.machine()
         recalled = recall_memories(self.store, last_user["content"] if last_user else "", machine) if use_memory else []
         tool_key = (backend["id"], chat["model"])
         offer_memory = (use_memory and tool_key not in NO_TOOL_MODELS and last_user is not None
@@ -2967,14 +3258,18 @@ def serve(port=DEFAULT_PORT, data_dir=None, open_browser=True, ready=None):
     httpd = None
     for p in range(port, port + 10):
         try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", p), type("H", (Handler,), {
-                "store": store, "port": p, "searx": searx, "approvals": Approvals(),
-                "downloads": ModelDownloads(store)}))
+            handler = type("H", (Handler,), {"store": store, "port": p, "searx": searx, "approvals": Approvals(),
+                                             "downloads": ModelDownloads(store)})
+            httpd = ThreadingHTTPServer(("127.0.0.1", p), handler)
             break
         except OSError:
             continue
     if not httpd:
         sys.exit(f"Ports {port}-{port + 9} are all busy. Try --port with another number.")
+    handler.hub = HubManager(store, handler)
+    handler.hub.apply_settings()          # listens on the home network only if you turned the hub on
+    if handler.hub.httpd:
+        print(f"Home hub: paired devices can use it at port {handler.hub.running_port()}")
     httpd.daemon_threads = True
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"Hearthvault {VERSION} is running at {url}")
@@ -2991,6 +3286,7 @@ def serve(port=DEFAULT_PORT, data_dir=None, open_browser=True, ready=None):
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
+        handler.hub.stop()
         httpd.server_close()
         searx.stop()
     return httpd

@@ -291,13 +291,21 @@ const S = {
 
 const current = () => S.chat || S.draft;
 const backendById = id => S.backends.find(b => b.id === Number(id));
-const WHERE = { local: ['This PC', 'Runs on this computer'], network: ['Your network', 'Runs on another device on your network'],
+let WHERE = { local: ['This PC', 'Runs on this computer'], network: ['Your network', 'Runs on another device on your network'],
   internet: ['Internet', 'Your messages leave this PC and go to this server'] };
 
 async function loadState() {
   const st = await api('GET', '/api/state');
   S.settings = st.settings; S.backends = st.backends; S.presets = st.presets; S.dataFile = st.data_file;
   S.exportParts = st.export_parts || {};
+  S.remote = st.remote || null;
+  if (S.remote) {
+    // A paired device: the hub PC's settings are changed there.
+    $('#settingsLink').hidden = true;
+    $('#remoteLine').hidden = false;
+    $('#remoteLine').textContent = `${S.remote.device}, using the home hub on ${S.remote.hub}`;
+    WHERE.local = ['Hub PC', `Runs on the hub PC (${S.remote.hub})`];
+  }
   document.documentElement.dataset.theme = S.settings.theme || 'auto';
   $('#aboutLine').textContent = `Hearthvault ${st.version}. MIT license.`;
   $('#restartBanner').hidden = !st.restart_needed;
@@ -870,6 +878,8 @@ let editingBackend = null;
 async function openSettings(section) {
   showView('settingsView');
   await loadState();
+  if (S.remote) { location.hash = '#/new'; return; }
+  drawHub();
   restoreSections();
   drawBackendTable();
   setCount('backends', S.backends.length);
@@ -1156,6 +1166,51 @@ async function drawDownloads() {
   if (jobs.some(j => j.state === 'downloading') && !$('#settingsView').hidden) dlPoll = setTimeout(drawDownloads, 1000);
 }
 
+/* ============================================================================ home hub */
+
+let hubPoll = null;
+async function drawHub(status) {
+  let h = status;
+  if (!h) { try { h = await api('GET', '/api/hub'); } catch (e) { return; } }
+  $('#hubOn').checked = h.enabled;
+  $('#hubPort').value = h.port;
+  setCount('hub', h.running ? 'on' : 'off');
+  $('#hubStatus').textContent = h.error ? h.error :
+    h.running ? `On. ${h.devices.length} paired device${h.devices.length === 1 ? '' : 's'}. This PC is called ${h.hub_name}.` :
+    'Off: only this PC can use Hearthvault.';
+  $('#hubStatus').className = h.error ? 'state-bad' : h.running ? 'state-ok' : 'muted';
+  $('#hubAddresses').replaceChildren(...(h.running ? [el('p', {}, 'On another computer on your home network, open one of these in the browser: ',
+    ...h.addresses.flatMap((a, i) => [i ? ' or ' : '', el('code', {}, a)]))] : []));
+  $('#hubCode').disabled = !h.running;
+  $('#hubCodeBox').replaceChildren(...(h.code ? [el('span', { class: 'code' }, h.code.code),
+    el('span', { class: 'muted' }, ` Type this on the other device within ${Math.ceil(h.code.seconds / 60)} min. It works once.`)] : []));
+  $('#hubDevices').replaceChildren(bulkTable({
+    rows: h.devices, placeholder: 'Filter devices', sortKey: 'last_seen', sortDir: -1,
+    empty: h.running ? 'No devices yet. Click Add a device, then open the address above on the other device.' : 'No devices.',
+    columns: [
+      { key: 'name', label: 'Device' },
+      { key: 'last_ip', label: 'Last address' },
+      { key: 'last_seen', label: 'Last used', nowrap: true, value: r => when(r.last_seen), sort: r => r.last_seen || '' },
+      { key: 'created', label: 'Paired', nowrap: true, value: r => when(r.created), sort: r => r.created || '' },
+    ],
+  }, { noun: 'device', deleteIds: async ids => { drawHub(await api('POST', '/api/hub/devices/delete', { ids })); } }));
+  clearTimeout(hubPoll);
+  if (h.code && !$('#settingsView').hidden) hubPoll = setTimeout(() => drawHub(), 4000);   // shows the device once it pairs
+}
+
+function wireHub() {
+  $('#hubSave').addEventListener('click', async () => {
+    try {
+      const h = await api('PUT', '/api/hub', { enabled: $('#hubOn').checked, port: Number($('#hubPort').value) });
+      drawHub(h);
+      toast(h.error ? h.error : h.running ? 'Home hub is on.' : 'Home hub is off: only this PC can use Hearthvault.', !!h.error);
+    } catch (e) { toast(e.message, true); }
+  });
+  $('#hubCode').addEventListener('click', async () => {
+    try { drawHub(await api('POST', '/api/hub/code')); } catch (e) { toast(e.message, true); }
+  });
+}
+
 /* ============================================================================ memories */
 
 let memData = null, memEditing = null, memShown = [];
@@ -1429,6 +1484,7 @@ function showAllChoices(input) {
 function wire() {
   document.querySelectorAll('input[list]').forEach(showAllChoices);
   wireMemories();
+  wireHub();
   window.addEventListener('hashchange', route);
   wireLayout();
   document.querySelectorAll('details.sect').forEach(d => d.addEventListener('toggle', saveSections));

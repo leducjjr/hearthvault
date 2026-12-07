@@ -26,7 +26,8 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
    - **scope:** household (applies everywhere), machine-specific (a PC's CPU, GPU, disks: used only
      on or about that machine) and optionally person-specific. The app can offer to record a
      machine's own hardware as machine-specific memories.
-2. **The home hub.** One PC (ideally always on, with the best graphics card) is the hub: one database,
+2. **The home hub. Done in v0.8.0** (pairing, home-network only, limits for devices); still to do: HTTPS
+   on the home network and per-device permissions. One PC (ideally always on, with the best graphics card) is the hub: one database,
    no syncing. Other machines connect with a browser. Needs: listening on the home network as an
    opt-in, **device pairing** (each device approved once with a code on the hub, revocable),
    encrypted connections, and per-device permissions. The other machines' own graphics cards can
@@ -46,6 +47,7 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
 
 ## Done
 
+- v0.8.0: home hub: other computers use this PC's Hearthvault after pairing with a one-time code.
 - v0.7.0: household memory: Memories screen, recall into chats, "remember that..." suggestions you approve,
   export and import.
 - v0.6.0: renamed from Local AI Chat to **Hearthvault** (repo `leducjjr/hearthvault`, hearthvault.org);
