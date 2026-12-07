@@ -86,6 +86,16 @@ class FakeAI(BaseHTTPRequestHandler):
                 {"title": "Not a web address", "url": "javascript:alert(1)", "content": "x"}]})
         if self.path.startswith("/deadsearx/search?"):
             return self.send_json({"results": [], "unresponsive_engines": [["duckduckgo", "timeout"]]})
+        if self.path == "/gzip.html":
+            import gzip as _gz
+            FakeAI.seen_headers = dict(self.headers)
+            body = _gz.compress(b"<html><head><title>Packed</title></head><body><p>This page arrived compressed with gzip, "
+                                b"and the reader unpacked it correctly.</p></body></html>")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Encoding", "gzip")
+            self.end_headers()
+            return self.wfile.write(body)
         if self.path == "/page.html":
             html = ("<html><head><title>Coon Care Guide</title><script>var secret=1;</script><style>p{}</style></head>"
                     "<body><nav>Menu Home About</nav><h1>Caring for Maine Coons</h1><p>Brush them twice a week.</p>"
@@ -146,6 +156,14 @@ class FakeAI(BaseHTTPRequestHandler):
                 else:                        # 3: answer from what came back
                     chunk({"choices": [{"delta": {"content": "ANSWER from: " + tool_msgs[-1]["content"][:300]}}]})
                 chunk({"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 5}})
+            elif model in ("repeater", "asker") and body.get("tools"):
+                n = sum(1 for m in body["messages"] if m["role"] == "tool")
+                plan = ["Same Words", "same  words"] if model == "repeater" else ["first thing", "second thing"]
+                if n < len(plan):
+                    chunk({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": f"q{n}", "function": {
+                        "name": "web_search", "arguments": json.dumps({"query": plan[n]})}}]}}]})
+                else:
+                    chunk({"choices": [{"delta": {"content": "Answer after searching."}}]})
             elif model == "reader" and body.get("tools"):
                 n = sum(1 for m in body["messages"] if m["role"] == "tool")
                 port = self.server.server_address[1]
@@ -316,7 +334,8 @@ def run(tmp):
     check(done["gpu_percent"] == 100, "the GPU share is read from Ollama")
     check(done["duration_ms"] is not None and done["first_token_ms"] is not None, "timings are saved")
     sent = FakeAI.seen[-1]
-    check(sent["messages"][0] == {"role": "system", "content": "Be brief."}, "the system prompt is sent first")
+    check(sent["messages"][0]["role"] == "system" and sent["messages"][0]["content"].endswith("Be brief.")
+          and app.CHAT_PROMPT_INTRO in sent["messages"][0]["content"], "the chat's prompt is sent first, as standing instructions")
     check(sent["stream"] is True and sent["stream_options"]["include_usage"], "streaming with usage is requested")
     st, full = c.req("GET", f"/api/chats/{chat['id']}")
     check(full["title"] == "Hello there", "the first message names the chat")
@@ -372,12 +391,27 @@ def run(tmp):
     cd = r.getheader("Content-Disposition") or ""
     check(r.status == 200 and "attachment" in cd and "Chat - Hello there - " in cd and cd.count(".md") >= 1, "Markdown export downloads with a safe name")
     check("# Hello there" in text and "### You" in text and "**System prompt (this chat):**" in text and "7 tokens" in text, "Markdown export has the conversation and stats")
-    check("Let me think" not in text, "Markdown export leaves out thinking")
+    check("<summary>Thinking</summary>" in text and "Let me think" in text, "Markdown export includes thinking by default")
+    r, text = c.req("GET", f"/api/chats/{chat['id']}/export?format=md&include=web,prompts", raw=True)
+    check("Let me think" not in text and "tokens/s" not in text and "### You\n" in text and "### You ·" not in text
+          and "Left out of this export: the model's thinking, speed and token counts, dates and times, stopped and failed replies" in text,
+          "export options leave out what's unticked, and say so")
+    r, text = c.req("GET", f"/api/chats/{chat['id']}/export?format=json&include=prompts", raw=True)
+    m0 = json.loads(text)["chats"][0]["messages"][1]
+    check("thinking" not in m0 and "tools" not in m0 and "tokens_per_sec" not in m0 and "created" not in m0,
+          "JSON export leaves out the same parts")
     r, text = c.req("GET", f"/api/chats/{chat['id']}/export?format=json", raw=True)
     data = json.loads(text)
     check(data["app"] == "local-ai-chat" and data["chats"][0]["backend"]["name"] == "Fake Ollama", "JSON export has the chat and backend")
     r, text = c.req("GET", "/api/export", raw=True)
     check(SECRET not in text and len(json.loads(text)["chats"]) == 4, "Export all has every chat and no API keys")
+    r, text = c.req("GET", f"/api/export?ids={chat['id']},{bad['id']}&format=md", raw=True)
+    check(r.status == 200 and text.count("\n# ") == 2 and "2 chats" in (r.getheader("Content-Disposition") or ""),
+          "a selection of chats exports as one Markdown file")
+    r, text = c.req("GET", f"/api/export?ids={bad['id']}&format=json&include=prompts", raw=True)
+    check(all(m["status"] not in ("error", "stopped") for m in json.loads(text)["chats"][0]["messages"]),
+          "failed replies can be left out")
+    check(c.req("GET", "/api/export?ids=99999")[0] == 400, "exporting a selection of nothing is explained")
     c.req("PATCH", f"/api/chats/{slow['id']}", {"pinned": True, "title": "Pinned one"})
     st, chats = c.req("GET", "/api/chats")
     check(chats[0]["title"] == "Pinned one" and chats[0]["pinned"] == 1, "pinned chats come first")
@@ -702,7 +736,9 @@ def run(tmp):
     check(gchat["use_global"] == 1, "new chats use the prompt for all chats")
     c.stream(gchat["id"], {"content": "hi"})
     sys_msgs = [m["content"] for m in FakeAI.seen[-1]["messages"] if m["role"] == "system"]
-    check(sys_msgs == ["You are a home assistant.", "Talk about cats."], "the all-chats prompt is sent first, then the chat's own")
+    check(len(sys_msgs) == 1, "all instructions go in ONE system message (some models only read the first)")
+    check(sys_msgs[0].startswith("You are a home assistant.") and sys_msgs[0].endswith("Talk about cats.")
+          and app.CHAT_PROMPT_INTRO in sys_msgs[0], "the all-chats prompt comes first, then the chat's own as standing instructions")
     r, text = c.req("GET", f"/api/chats/{gchat['id']}/export?format=md", raw=True)
     check("**System prompt (all chats):**" in text and "**System prompt (this chat):**" in text, "the export shows both prompts")
     r, text = c.req("GET", f"/api/chats/{gchat['id']}/export?format=json", raw=True)
@@ -711,8 +747,49 @@ def run(tmp):
     st, x = c.req("PATCH", f"/api/chats/{gchat['id']}", {"use_global": 0})
     c.stream(gchat["id"], {"content": "again"})
     sys_msgs = [m["content"] for m in FakeAI.seen[-1]["messages"] if m["role"] == "system"]
-    check(x["use_global"] == 0 and sys_msgs == ["Talk about cats."], "a chat can leave out the all-chats prompt")
+    check(x["use_global"] == 0 and len(sys_msgs) == 1 and "home assistant" not in sys_msgs[0] and sys_msgs[0].endswith("Talk about cats."),
+          "a chat can leave out the all-chats prompt")
+    c.req("PATCH", f"/api/chats/{gchat['id']}", {"web": True, "use_global": 1})
+    st, x = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "searcher", "web": True, "system_prompt": "Report as a table."})
+    run_with_approvals(x["id"], {"content": "weather"}, lambda t: False)
+    sys_all = [m for m in FakeAI.seen[-1]["messages"] if m["role"] == "system"]
+    check(len(sys_all) == 1 and "web_search" in sys_all[0]["content"] and "Report as a table." in sys_all[0]["content"]
+          and "follow them" in sys_all[0]["content"], "with Web on, the web note joins the same single message and points to the chat's instructions")
     c.req("PUT", "/api/settings", {"global_system_prompt": ""})
+
+    print("\nFixes from the first week of use")
+    app.ALLOW_PRIVATE_PAGES = False
+    try:
+        app.check_public("http://localhost/x")
+        check(False, "a private-address refusal says which address")
+    except app.WebError as e:
+        check("looked up as" in str(e) and ("127.0.0.1" in str(e) or "::1" in str(e)), "a private-address refusal says which address the name became")
+    app.ALLOW_PRIVATE_PAGES = True
+    page = app.read_page(f"http://127.0.0.1:{fake_port}/gzip.html")
+    check(page["title"] == "Packed" and "unpacked it correctly" in page["text"], "compressed (gzip) pages are unpacked")
+    check("Chrome" in FakeAI.seen_headers.get("User-Agent", "") and "gzip" in FakeAI.seen_headers.get("Accept-Encoding", ""),
+          "pages are requested the way an ordinary browser asks for them")
+    st, rchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "repeater", "web": True})
+    asked = []
+    events = run_with_approvals(rchat["id"], {"content": "go"}, lambda t: asked.append(t) or True)
+    tools = json.loads(events[-1]["message"]["tools"])
+    check(len(asked) == 1 and tools[1].get("repeat") and tools[1]["status"] == "done",
+          "the same search asked twice in one answer is done once (no second prompt)")
+    real_timeout = app.APPROVAL_TIMEOUT
+    app.APPROVAL_TIMEOUT = 2
+    st, achat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "asker", "web": True})
+    asked = []
+    events = run_with_approvals(achat["id"], {"content": "go"}, lambda t: asked.append(t) and None)
+    app.APPROVAL_TIMEOUT = real_timeout
+    tools = json.loads(events[-1]["message"]["tools"])
+    check(len(asked) == 1 and [t["status"] for t in tools] == ["timeout"] and events[-1]["message"]["content"],
+          "after one request goes unanswered, it doesn't ask again in that answer, and still answers")
+    st, b = c.req("POST", "/api/sites/blocked", {"domain": "old-blocked.example"})
+    with app.Store(tmp / "chats.db").connect() as db:
+        db.execute("UPDATE blocked_sites SET auto=1, created='2020-01-01T00:00:00-06:00' WHERE domain='old-blocked.example'")
+    st, b = c.req("GET", "/api/sites/blocked")
+    check(all(x["domain"] != "old-blocked.example" for x in b), "sites added automatically come off the do-not-use list after 30 days")
+    app.ALLOW_PRIVATE_PAGES = False
 
     print("\nDatabase upgrade")
     old = tmp / "old" / "chats.db"

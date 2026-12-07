@@ -42,6 +42,10 @@ complete.
   Run `tests/searxng_test.py` with an empty PATH to check it works without git. It must stay usable by
   non-technical people: no Docker, no command line, progress shown in Settings. The Windows side is
   only verifiable on the owner's PC; ask him to test after changing it.
+- **One system message.** `system_message()` joins the all-chats prompt, the chat's prompt (introduced by
+  `CHAT_PROMPT_INTRO` as standing instructions that win) and the web note into ONE system message:
+  Qwen and other templates ignore later system messages. Never send a second system message (the
+  "answer now" nudge after `MAX_TOOL_ROUNDS` is a user message).
 - **API keys never reach the page** (`Store.backends` drops them; exports leave them out).
 - **Standard library only**, Python 3.9+. Plain HTML/CSS/JS in `web/`, no build step, no libraries.
   If a library is ever needed, vendor it and list it in `THIRD_PARTY_NOTICES.md`.
@@ -91,8 +95,9 @@ complete.
 2c. **System prompts**: `system_prompts(store, chat)` gives the all-chats prompt (setting
    `global_system_prompt`, unless the chat's `use_global` is 0) then the chat's own; used by
    `api_send` and both exports. `default_system_prompt` is obsolete (moved once, see `Store.__init__`).
-3. **Export**: `chat_markdown` (no thinking; lists web activity via `describe_tool`), `chat_json`,
-   `export_envelope`.
+3. **Export**: `EXPORT_PARTS` (thinking, web, prompts, stats, times, failed; all by default; setting
+   `export_include`), `chat_markdown(include)` (thinking in a folded `<details>`), `chat_json(include)`,
+   `export_envelope`; `/api/export?ids=&format=md|json&include=` for selections.
 4. **Handler**: routes in `ROUTES`. `api_send` saves the user message, streams NDJSON lines
    (`start`, `thinking`, `text`, `tool_request`, `tool_status`, `note`, `ping`, `done`) and saves the
    reply with stats and `tools` (JSON list of what was asked, allowed and found). With web on it loops
@@ -109,13 +114,17 @@ complete.
    banner. `install.ps1` calls `POST /api/shutdown` (`Stop-RunningCopy`) before updating and starts
    the program again afterwards.
 
-`web/app.js`: helpers (`el`, `api`, `toast`, `confirmClick`), a safe Markdown renderer
+`web/app.js`: helpers (`el`, `api`, `toast`, `confirmClick`, `pref`/`setPref` for per-browser layout
+prefs in localStorage), a safe Markdown renderer
 (`md`; escapes first; tested by `tests/markdown_test.js`), `makeTable`, state `S`, sidebar,
 chat view (`send` reads the NDJSON stream and re-renders with `requestAnimationFrame`;
 `refreshChat` reloads from the server afterwards), search view, settings view (web search panel polls setup progress; outbound requests table), web
 tool cards (`toolCard`, `fillToolState`, `decide`; page cards offer Always allow / Never use),
-site lists (`drawSites`, `wireSiteForm`, `SITE_UI`), hash routing
-(`#/new`, `#/chat/ID[/mID]`, `#/search?q=`, `#/settings`).
+site lists (`drawSites`, `wireSiteForm`, `SITE_UI`), collapsible Settings (`details.sect`,
+`restoreSections`, `setCount`; `makeTable({limit})` shows "Show all"), the export screen (`openExport`),
+layout (`wireLayout`: sidebar drag handle, Wide view), `newChat` copying the open chat's settings (setting
+`new_chat_copies`), hash routing (`#/new`, `#/chat/ID[/mID]`, `#/search?q=`, `#/settings[/section]`,
+`#/export`).
 
 ## Testing
 

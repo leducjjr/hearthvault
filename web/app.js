@@ -43,6 +43,14 @@ function toast(text, bad = false) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 7000 : 3000);
 }
 
+// Small per-browser preferences (sidebar width, wide view, open Settings sections).
+function pref(key, fallback) {
+  try { const v = localStorage.getItem('lac.' + key); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; }
+}
+function setPref(key, value) {
+  try { localStorage.setItem('lac.' + key, JSON.stringify(value)); } catch (e) { /* storage blocked: fine */ }
+}
+
 function when(iso, withDate = true) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -196,13 +204,15 @@ function md(src) { return mdBlocks(src || ''); }
 
 /* ============================================================================ sortable, filterable tables */
 
-function makeTable({ columns, rows, placeholder = 'Type to filter', onRowClick, empty = 'Nothing to show.', sortKey, sortDir = 1 }) {
+function makeTable({ columns, rows, placeholder = 'Type to filter', onRowClick, empty = 'Nothing to show.', sortKey, sortDir = 1, limit = 0, onDraw }) {
   const wrap = el('div', { class: 'dt-wrap' });
   const filter = el('input', { type: 'search', placeholder, 'aria-label': placeholder });
   const count = el('span', { class: 'muted' });
   const table = el('table', { class: 'dt' });
   wrap.append(el('div', { class: 'dt-bar' }, filter, count), table);
-  let key = sortKey, dir = sortDir;
+  let key = sortKey, dir = sortDir, showAll = !limit;
+  const more = el('div', { class: 'showall' });
+  wrap.append(more);
   const text = r => columns.map(c => String(c.value ? c.value(r) : r[c.key] ?? '')).join(' ').toLowerCase();
 
   function draw() {
@@ -219,15 +229,19 @@ function makeTable({ columns, rows, placeholder = 'Type to filter', onRowClick, 
         return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' })) * dir;
       });
     }
+    const shown = showAll ? list : list.slice(0, limit);
+    more.replaceChildren(list.length > shown.length ? el('button', { type: 'button', class: 'small', onclick: () => { showAll = true; draw(); } },
+      `Show all ${list.length}`) : '');
     table.replaceChildren(
       el('thead', {}, el('tr', {}, columns.map(c => el('th', {
         title: c.sortable === false ? null : 'Click to sort',
         onclick: c.sortable === false ? null : () => { dir = key === c.key ? -dir : 1; key = c.key; draw(); },
       }, c.label, key === c.key ? el('span', { class: 'arrow' }, dir > 0 ? '▲' : '▼') : null)))),
-      el('tbody', {}, list.length ? list.map(r => el('tr', { class: onRowClick ? 'click' : null, onclick: onRowClick ? e => { if (!e.target.closest('button,a,input')) onRowClick(r); } : null },
+      el('tbody', {}, shown.length ? shown.map(r => el('tr', { class: onRowClick ? 'click' : null, onclick: onRowClick ? e => { if (!e.target.closest('button,a,input')) onRowClick(r); } : null },
         columns.map(c => { const td = el('td', { class: c.nowrap ? 'nowrap' : null }); const v = c.render ? c.render(r) : c.value ? c.value(r) : (r[c.key] ?? ''); if (v instanceof Node) td.append(v); else td.innerHTML = c.html ? v : esc(v); return td; })))
         : el('tr', {}, el('td', { colspan: columns.length, class: 'muted' }, empty))));
     count.textContent = words.length ? `${list.length} of ${rows.length}` : `${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`;
+    if (onDraw) onDraw(list);
   }
   filter.addEventListener('input', draw);
   draw();
@@ -254,6 +268,7 @@ const WHERE = { local: ['This PC', 'Runs on this computer'], network: ['Your net
 async function loadState() {
   const st = await api('GET', '/api/state');
   S.settings = st.settings; S.backends = st.backends; S.presets = st.presets; S.dataFile = st.data_file;
+  S.exportParts = st.export_parts || {};
   document.documentElement.dataset.theme = S.settings.theme || 'auto';
   $('#aboutLine').textContent = `Local AI Chat ${st.version}. MIT license.`;
   $('#restartBanner').hidden = !st.restart_needed;
@@ -302,7 +317,7 @@ function drawChatList() {
 /* ============================================================================ chat view */
 
 function showView(name) {
-  for (const v of ['chatView', 'searchView', 'settingsView']) $('#' + v).hidden = v !== name;
+  for (const v of ['chatView', 'searchView', 'settingsView', 'exportView']) $('#' + v).hidden = v !== name;
   document.querySelectorAll('.sidefoot a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#/${name.replace('View', '')}`));
 }
 
@@ -325,10 +340,16 @@ async function openChat(id, focusMsg) {
 
 function newChat() {
   if (S.streaming) S.streaming.abort();
+  const from = S.chat || S.draft;     // the chat (or unsaved new chat) that was open
   S.chat = null;
   S.draft = { backend_id: Number(S.settings.default_backend_id) || (S.backends[0] && S.backends[0].id) || null,
     model: S.settings.default_model || '', system_prompt: '', use_global: 1,
     web: S.settings.default_web === '1' ? 1 : 0, think: S.settings.default_think === 'off' ? 'off' : '' };
+  if (from && S.settings.new_chat_copies !== '0') {
+    // New chat keeps the open chat's backend, model, Web and Thinking settings (not its own prompt).
+    Object.assign(S.draft, { backend_id: from.backend_id || S.draft.backend_id, model: from.model || S.draft.model,
+      web: from.web ? 1 : 0, think: from.think === 'off' ? 'off' : '' });
+  }
   showView('chatView');
   drawChatHeader();
   drawMessages();
@@ -507,6 +528,8 @@ function messageEl(m) {
         m.gpu_percent >= 100 ? 'on GPU' : m.gpu_percent <= 0 ? 'on CPU only (slow)' : `${m.gpu_percent}% GPU, rest on CPU`));
   }
   foot.append(el('button', { type: 'button', 'data-copymsg': m.id, title: 'Copy the text' }, 'Copy'));
+  if (!mine && m.content && m.id) foot.append(el('button', { type: 'button', 'data-useprompt': m.id,
+    title: "Put this answer (or the first block of text in a box within it) into this chat's own system prompt, for you to review and save" }, "Use as this chat's prompt"));
   return el('div', { class: `msg ${m.role}`, id: m.id ? 'm' + m.id : null }, who, body, foot);
 }
 
@@ -725,10 +748,12 @@ async function openSearch(q) {
 
 let editingBackend = null;
 
-async function openSettings() {
+async function openSettings(section) {
   showView('settingsView');
   await loadState();
+  restoreSections();
   drawBackendTable();
+  setCount('backends', S.backends.length);
   $('#presetButtons').replaceChildren(...S.presets.map(p => el('button', { type: 'button', class: 'small', onclick: () => fillBackendForm(null, p) }, p.name)));
   fillBackendForm(null);
   // defaults
@@ -739,6 +764,7 @@ async function openSettings() {
   $('#gSystem').value = S.settings.global_system_prompt || '';
   $('#dTheme').value = S.settings.theme || 'auto';
   $('#dWeb').value = S.settings.default_web === '1' ? '1' : '0';
+  $('#dCopy').value = S.settings.new_chat_copies === '0' ? '0' : '1';
   $('#dThink').value = S.settings.default_think === 'off' ? 'off' : '';
   fillDefaultModels();
   await loadWeb();
@@ -748,6 +774,10 @@ async function openSettings() {
   drawSites('trusted');
   drawSites('blocked');
   drawRequests();
+  if (section) {
+    const d = document.getElementById('sec-' + section);
+    if (d) { d.open = true; saveSections(); d.scrollIntoView({ block: 'start' }); }
+  }
   $('#dataFile').textContent = S.dataFile;
 }
 
@@ -875,7 +905,8 @@ async function drawSites(kind) {
       try { await api('DELETE', `/api/sites/${kind}/${r.id}`); toast(ui.removed(r.domain)); drawSites(kind); }
       catch (err) { toast(err.message, true); }
     }) }, 'Delete')) });
-  $(ui.table).replaceChildren(makeTable({ rows, placeholder: ui.filter, empty: ui.empty, sortKey: 'domain', columns }));
+  $(ui.table).replaceChildren(makeTable({ rows, placeholder: ui.filter, empty: ui.empty, sortKey: 'domain', columns, limit: 15 }));
+  setCount(kind, rows.length);
 }
 
 function resetSiteForm(kind) {
@@ -901,8 +932,9 @@ async function drawRequests() {
   let rows = [];
   try { rows = await api('GET', '/api/requests'); } catch (e) { toast(e.message, true); }
   const KIND = { search: 'Search', page: 'Read page', setup: 'Setup download' };
+  setCount('requests', rows.length);
   $('#requestTable').replaceChildren(makeTable({
-    rows, placeholder: 'Filter requests', empty: 'Nothing has been sent yet.', sortKey: 'created', sortDir: -1,
+    rows, placeholder: 'Filter requests', empty: 'Nothing has been sent yet.', sortKey: 'created', sortDir: -1, limit: 20,
     columns: [
       { key: 'created', label: 'When', nowrap: true, render: r => when(r.created) },
       { key: 'kind', label: 'What', value: r => KIND[r.kind] || r.kind },
@@ -913,6 +945,104 @@ async function drawRequests() {
       { key: 'duration_ms', label: 'Time', nowrap: true, value: r => r.duration_ms ? (r.duration_ms / 1000).toFixed(1) + ' s' : '', sort: r => r.duration_ms },
     ],
   }));
+}
+
+/* ---- collapsible Settings sections ---- */
+
+function setCount(key, n) { const c = document.getElementById('count-' + key); if (c) c.textContent = `(${n})`; }
+
+function restoreSections() {
+  const open = pref('openSections', null);
+  document.querySelectorAll('details.sect').forEach(d => { d.open = open ? open.includes(d.dataset.sect) : true; });
+}
+
+function saveSections() {
+  setPref('openSections', [...document.querySelectorAll('details.sect')].filter(d => d.open).map(d => d.dataset.sect));
+}
+
+/* ---- export screen ---- */
+
+let exportRows = [], exportShown = [];
+const exportSel = new Set();
+
+async function openExport() {
+  showView('exportView');
+  await loadState();
+  await loadChats();
+  const include = (S.settings.export_include || 'all') === 'all' ? Object.keys(S.exportParts) : S.settings.export_include.split(',');
+  $('#exportParts').replaceChildren(...Object.entries(S.exportParts).map(([k, label]) =>
+    el('label', { class: 'check' }, el('input', { type: 'checkbox', value: k, checked: include.includes(k), onchange: saveExportParts }), label)));
+  exportRows = S.chats.map(c => ({ ...c }));
+  drawExportTable();
+}
+
+function exportInclude() {
+  const parts = [...document.querySelectorAll('#exportParts input:checked')].map(i => i.value);
+  return parts.length === Object.keys(S.exportParts).length ? 'all' : parts.join(',');
+}
+
+async function saveExportParts() {
+  updateExportLink();
+  try { S.settings = await api('PUT', '/api/settings', { export_include: exportInclude() }); } catch (e) { toast(e.message, true); }
+  updateExportLink();
+}
+
+function drawExportTable() {
+  $('#exportTable').replaceChildren(makeTable({
+    rows: exportRows, placeholder: 'Filter chats', empty: 'No chats yet.', sortKey: 'updated', sortDir: -1,
+    onDraw: list => { exportShown = list; },
+    columns: [
+      { key: 'pick', label: '', sortable: false, value: () => '', render: r => el('input', {
+        type: 'checkbox', 'aria-label': 'Export ' + r.title, checked: exportSel.has(r.id),
+        onchange: e => { if (e.target.checked) exportSel.add(r.id); else exportSel.delete(r.id); updateExportLink(); } }) },
+      { key: 'title', label: 'Chat' },
+      { key: 'model', label: 'Model' },
+      { key: 'message_count', label: 'Messages', sort: r => r.message_count },
+      { key: 'updated', label: 'Last used', nowrap: true, render: r => when(r.updated) },
+    ],
+  }));
+  updateExportLink();
+}
+
+function updateExportLink() {
+  const a = $('#exDownload');
+  const fmt = (document.querySelector('input[name="exportFmt"]:checked') || {}).value || 'md';
+  $('#exCount').textContent = `${exportSel.size} of ${exportRows.length} chats selected`;
+  a.classList.toggle('disabled', !exportSel.size);
+  if (exportSel.size) a.href = `/api/export?ids=${[...exportSel].join(',')}&format=${fmt}&include=${encodeURIComponent(exportInclude() || 'none')}`;
+  else a.removeAttribute('href');
+}
+
+/* ---- resizable layout ---- */
+
+function applyLayout() {
+  document.documentElement.style.setProperty('--side-w', pref('sideWidth', 280) + 'px');
+  const wide = !!pref('wide', false);
+  document.body.classList.toggle('wide', wide);
+  $('#wideBtn').setAttribute('aria-pressed', wide ? 'true' : 'false');
+}
+
+function wireLayout() {
+  const handle = $('#sideHandle');
+  handle.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('dragging'); document.body.classList.add('dragging');
+    const move = ev => {
+      const w = Math.max(180, Math.min(560, ev.clientX));
+      document.documentElement.style.setProperty('--side-w', w + 'px');
+    };
+    const up = ev => {
+      handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up);
+      handle.classList.remove('dragging'); document.body.classList.remove('dragging');
+      setPref('sideWidth', Math.max(180, Math.min(560, ev.clientX)));
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+  });
+  handle.addEventListener('dblclick', () => { setPref('sideWidth', 280); applyLayout(); });
+  $('#wideBtn').addEventListener('click', () => { setPref('wide', !pref('wide', false)); applyLayout(); });
+  applyLayout();
 }
 
 /* ============================================================================ wiring */
@@ -926,11 +1056,20 @@ function route() {
     openChat(id, m[2]);
   } else if ((m = h.match(/^#\/search(?:\?q=(.*))?$/))) openSearch(m[1] ? decodeURIComponent(m[1]) : '');
   else if (h === '#/settings') openSettings();
+  else if ((m = h.match(/^#\/settings\/(\w+)$/))) openSettings(m[1]);
+  else if (h === '#/export') openExport();
   else newChat();
 }
 
 function wire() {
   window.addEventListener('hashchange', route);
+  wireLayout();
+  document.querySelectorAll('details.sect').forEach(d => d.addEventListener('toggle', saveSections));
+  $('#collapseAll').addEventListener('click', () => { document.querySelectorAll('details.sect').forEach(d => { d.open = false; }); saveSections(); });
+  $('#expandAll').addEventListener('click', () => { document.querySelectorAll('details.sect').forEach(d => { d.open = true; }); saveSections(); });
+  $('#exSelAll').addEventListener('click', () => { exportShown.forEach(r => exportSel.add(r.id)); drawExportTable(); });
+  $('#exSelNone').addEventListener('click', () => { exportSel.clear(); drawExportTable(); });
+  document.querySelectorAll('input[name="exportFmt"]').forEach(i => i.addEventListener('change', updateExportLink));
   $('#newChat').addEventListener('click', () => { location.hash = '#/new'; newChat(); });
   $('#chatFilter').addEventListener('input', drawChatList);
   $('#chatFilter').addEventListener('keydown', e => {
@@ -1003,6 +1142,17 @@ function wire() {
     const b = e.target.closest('button');
     if (!b) return;
     let text = null;
+    if (b.dataset.useprompt) {
+      const m = S.chat && S.chat.messages.find(x => String(x.id) === b.dataset.useprompt);
+      if (!m) return;
+      const block = m.content.match(/```[^\n]*\n([\s\S]*?)```/);
+      $('#sysText').value = (block ? block[1] : m.content).trim();
+      $('#sysPanel').hidden = false;
+      $('#sysText').focus();
+      $('#sysText').scrollIntoView({ block: 'center' });
+      toast("Put into this chat's prompt. Review it, then click Save.");
+      return;
+    }
     if (b.hasAttribute('data-copy')) text = b.closest('.code').querySelector('code').textContent;
     else if (b.dataset.copymsg) {
       const m = S.chat && S.chat.messages.find(x => String(x.id) === b.dataset.copymsg);
@@ -1034,7 +1184,7 @@ function wire() {
     try {
       S.settings = await api('PUT', '/api/settings', { default_backend_id: b ? b.id : '', default_model: $('#dModel').value.trim(),
         theme: $('#dTheme').value,
-        default_web: $('#dWeb').value, default_think: $('#dThink').value });
+        default_web: $('#dWeb').value, default_think: $('#dThink').value, new_chat_copies: $('#dCopy').value });
       document.documentElement.dataset.theme = S.settings.theme;
       toast('Defaults saved. New chats will use them.');
     } catch (err) { toast(err.message, true); }

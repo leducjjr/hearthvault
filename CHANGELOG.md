@@ -4,6 +4,31 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.3.0: report chats, layout and export.
+
+- **Fixed: a chat's own system prompt was ignored** by some models (Qwen among them), which only read the
+  first of several system messages. Everything (prompt for all chats, the chat's prompt, the web
+  instructions) now goes in one system message, and the chat's prompt is presented as standing
+  instructions that take priority, so "report chats" work: put the reporting instructions in a chat's
+  prompt and just ask "What's the forecast?".
+- **Use as this chat's prompt** button under answers: puts the answer (or the first boxed block in it)
+  into the chat's prompt for you to review and save.
+- **Export screen** (sidebar, Export): pick chats, choose Markdown or JSON and what to include (the
+  model's thinking, web activity, system prompts, speed, dates, stopped or failed replies), all included
+  by default. Each chat's Export buttons use the same choices. Markdown now includes thinking (folded).
+- **Resizable layout:** drag the edge of the chat list to resize it (double-click to reset), and **Wide
+  view** in a chat uses the full window width, for wide tables. Both are remembered.
+- **New chat copies the open chat's** backend, model, Web and Thinking settings (change this in
+  Settings, Defaults for new chats).
+- **Settings sections fold up**, with row counts, Collapse all / Expand all, links to each section, and
+  long tables showing the first rows with "Show all".
+- The same search asked twice in one answer is done once; after one request goes unanswered, the app
+  doesn't ask again in that answer (no more three prompts waiting while you're away).
+- Pages are requested the way an ordinary browser asks for them (and compressed pages are unpacked), so
+  fewer sites refuse; sites put on the do-not-use list automatically come off it after 30 days.
+- A "this PC or your network" refusal now says which address the site's name turned into (a VPN or ad
+  blocker can make a public site look private).
+
 Version 0.2.4: web search.
 
 - **Do-not-use sites:** sites that block automated readers (no readable text, or a 401/403/429/451

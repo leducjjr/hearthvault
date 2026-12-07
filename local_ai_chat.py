@@ -20,6 +20,7 @@ make to the backends you configure.
 import argparse
 import atexit
 import hashlib
+import zlib
 import io
 import ipaddress
 import json
@@ -44,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "local-ai-chat"
-VERSION = "0.2.4"
+VERSION = "0.3.0"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -156,6 +157,8 @@ DEFAULT_SETTINGS = {
     "default_think": "",                # '' = the model's default, 'off' = skip thinking
     "web_provider": "searxng",          # searxng (managed here) | searxng_url
     "web_searxng_url": "",
+    "export_include": "all",            # comma list of EXPORT_PARTS, or all
+    "new_chat_copies": "1",             # 1: New chat copies the open chat's backend, model, Web and Thinking
 }
 
 
@@ -340,7 +343,22 @@ class Store:
     # and left out of search results. A site is on at most one list; the latest choice wins.
     SITE_LISTS = {"trusted": "trusted_sites", "blocked": "blocked_sites"}
 
+    AUTO_BLOCK_DAYS = 30
+
+    def expire_auto_blocks(self):
+        """Sites put on the do-not-use list automatically get another chance after 30 days."""
+        cutoff = datetime.now().astimezone().timestamp() - self.AUTO_BLOCK_DAYS * 86400
+        with self.connect() as c:
+            for r in c.execute("SELECT id, created FROM blocked_sites WHERE auto=1").fetchall():
+                try:
+                    if datetime.fromisoformat(r["created"]).timestamp() < cutoff:
+                        c.execute("DELETE FROM blocked_sites WHERE id=?", (r["id"],))
+                except (TypeError, ValueError):
+                    pass
+
     def site_list(self, kind):
+        if kind == "blocked":
+            self.expire_auto_blocks()
         with self.connect() as c:
             rows = [dict(r) for r in c.execute(f"SELECT * FROM {self.SITE_LISTS[kind]} ORDER BY domain")]
             if kind == "trusted":
@@ -381,6 +399,8 @@ class Store:
 
     def site_for(self, kind, url):
         """The domain on this list that covers the address, or None."""
+        if kind == "blocked":
+            self.expire_auto_blocks()
         host = (urllib.parse.urlsplit(url).hostname or "").lower().rstrip(".")
         if not host:
             return None
@@ -761,7 +781,9 @@ def check_public(url):
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])
         if not ip.is_global:
-            raise WebError("For your safety, pages on this PC or on your own network can't be read.")
+            raise WebError(f"For your safety, pages on this PC or on your own network can't be read. "
+                           f"{parts.hostname} was looked up as {ip}, which is a private address; a VPN, ad blocker "
+                           "or the router's name service can cause this for public sites.")
 
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
@@ -779,17 +801,27 @@ class SafeRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+# Sent with page reads: the headers of an ordinary browser, because many sites refuse unusual readers.
+READER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate",
+    "Upgrade-Insecure-Requests": "1",
+}
+
+
 def read_page(url, stay_on=None):
     check_public(url)
-    req = urllib.request.Request(url, headers={
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) LocalAIChat/" + VERSION,
-        "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "en"})
+    req = urllib.request.Request(url, headers=READER_HEADERS)
     handlers = [SafeRedirect(stay_on)] + ([urllib.request.ProxyHandler({})] if ALLOW_PRIVATE_PAGES else [])
     try:
         with urllib.request.build_opener(*handlers).open(req, timeout=20) as r:
             ctype = (r.headers.get("Content-Type") or "").lower()
             final_url = r.geturl()
             raw = r.read(MAX_PAGE_BYTES + 1)
+            encoding = (r.headers.get("Content-Encoding") or "").lower()
     except WebError:
         raise
     except urllib.error.HTTPError as e:
@@ -798,6 +830,11 @@ def read_page(url, stay_on=None):
         raise WebError(f"The site answered {e.code} {e.reason}.") from None
     except (urllib.error.URLError, OSError) as e:
         raise WebError(f"Can't open the page ({getattr(e, 'reason', e)}).") from None
+    if encoding in ("gzip", "deflate"):
+        try:
+            raw = zlib.decompressobj(zlib.MAX_WBITS | 32).decompress(raw, MAX_PAGE_BYTES)
+        except zlib.error:
+            raise WebError("The page arrived damaged (couldn't unpack it).") from None
     if ctype and not any(t in ctype for t in ("text/html", "text/plain", "xhtml", "text/markdown")):
         raise WebError(f"That address is not a web page ({ctype.split(';')[0]}); only web pages can be read for now.")
     m = re.search(r"charset=([\w-]+)", ctype)
@@ -1199,10 +1236,10 @@ class Approvals:
         p["event"].set()
         return p
 
-    def wait(self, aid, keep_alive, timeout=APPROVAL_TIMEOUT):
+    def wait(self, aid, keep_alive, timeout=None):
         """True (allow), False (deny) or None (no answer in time). keep_alive() raises if the page went away."""
         p = self.pending[aid]
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + (timeout or APPROVAL_TIMEOUT)
         try:
             while not p["event"].wait(1.5):
                 keep_alive()
@@ -1228,32 +1265,66 @@ def backend_label(store, backend_id):
     return (b["name"], b["base_url"]) if b else ("(removed backend)", "")
 
 
-def chat_markdown(store, chat):
+EXPORT_PARTS = {          # what an export can include; all of them unless the user unticks some
+    "thinking": "The model's thinking",
+    "web": "Web activity (searches, pages read, results)",
+    "prompts": "System prompts",
+    "stats": "Speed and token counts",
+    "times": "Dates and times",
+    "failed": "Stopped and failed replies",
+}
+
+
+def parse_include(text):
+    """'thinking,web' -> {'thinking', 'web'}; None or 'all' -> everything."""
+    if text is None or text.strip() == "all":
+        return set(EXPORT_PARTS)
+    return {p for p in text.split(",") if p in EXPORT_PARTS}
+
+
+def kept_messages(chat, include):
+    if "failed" in include:
+        return chat["messages"]
+    return [m for m in chat["messages"] if m["status"] not in ("error", "stopped")]
+
+
+def chat_markdown(store, chat, include=None, heading="#"):
+    include = set(EXPORT_PARTS) if include is None else include
     name, url = backend_label(store, chat["backend_id"])
-    out = [f"# {chat['title']}", "",
-           f"- Exported: {now()} from Local AI Chat {VERSION}",
-           f"- Backend: {name}" + (f" ({url})" if url else ""),
-           f"- Model: {chat['model'] or '(not set)'}",
-           f"- Started: {chat['created']}"]
+    sub = heading + "##"
+    out = [f"{heading} {chat['title']}", ""]
+    if "times" in include:
+        out.append(f"- Exported: {now()} from Local AI Chat {VERSION}")
+    out += [f"- Backend: {name}" + (f" ({url})" if url else ""), f"- Model: {chat['model'] or '(not set)'}"]
+    if "times" in include:
+        out.append(f"- Started: {chat['created']}")
     if chat.get("web"):
         out.append("- Web search: on (each request approved by the user)")
-    for label, text in system_prompts(store, chat):
-        out += ["", f"**System prompt ({label}):**", "", "> " + text.strip().replace("\n", "\n> ")]
-    for m in chat["messages"]:
+    left_out = [EXPORT_PARTS[p].lower() for p in EXPORT_PARTS if p not in include]
+    if left_out:
+        out.append("- Left out of this export: " + ", ".join(left_out))
+    if "prompts" in include:
+        for label, text in system_prompts(store, chat):
+            out += ["", f"**System prompt ({label}):**", "", "> " + text.strip().replace("\n", "\n> ")]
+    for m in kept_messages(chat, include):
         out += ["", "---", ""]
+        when = f" · {m['created']}" if "times" in include else ""
         if m["role"] == "user":
-            out.append(f"### You · {m['created']}")
+            out.append(f"{sub} You{when}")
         else:
-            bits = [f"### Assistant ({m['model'] or chat['model']}) · {m['created']}"]
-            if m["completion_tokens"]:
-                bits.append(f"{m['completion_tokens']}{'~' if m['tokens_estimated'] else ''} tokens")
-            if m["tokens_per_sec"]:
-                bits.append(f"{m['tokens_per_sec']:.1f} tokens/s")
+            bits = [f"{sub} Assistant ({m['model'] or chat['model']}){when}"]
+            if "stats" in include:
+                if m["completion_tokens"]:
+                    bits.append(f"{m['completion_tokens']}{'~' if m['tokens_estimated'] else ''} tokens")
+                if m["tokens_per_sec"]:
+                    bits.append(f"{m['tokens_per_sec']:.1f} tokens/s")
             out.append(" · ".join(bits))
             if m["status"] == "stopped":
                 out.append("*(stopped before the end)*")
+            if "thinking" in include and (m.get("thinking") or "").strip():
+                out += ["", "<details><summary>Thinking</summary>", "", m["thinking"].strip(), "", "</details>"]
             tools = message_tools(m)
-            if tools:
+            if tools and "web" in include:
                 out += ["", "Web activity:", ""] + ["- " + describe_tool(t) for t in tools]
         out += ["", m["content"] if m["content"] else ""]
         if m["status"] == "error":
@@ -1270,6 +1341,24 @@ def system_prompts(store, chat):
     if chat["system_prompt"].strip():
         out.append(("this chat", chat["system_prompt"]))
     return out
+
+
+CHAT_PROMPT_INTRO = ("Standing instructions for this chat. Follow them for every question asked in this chat; "
+                     "where they differ from the general guidance above, these instructions win:")
+
+
+def system_message(store, chat, use_web):
+    """Everything the model should know before the conversation, as ONE system message: many model
+    templates (Ollama's Qwen template among them) only use the first system message."""
+    parts = []
+    for label, text in system_prompts(store, chat):
+        parts.append(text.strip() if label == "all chats" else CHAT_PROMPT_INTRO + "\n\n" + text.strip())
+    if use_web:
+        note = WEB_NOTE.format(date=datetime.now().strftime("%A, %B %d, %Y"))
+        if chat["system_prompt"].strip():
+            note += " If the standing instructions for this chat say what to search for or how to report, follow them."
+        parts.append(note)
+    return "\n\n".join(parts)
 
 
 def message_tools(m):
@@ -1291,13 +1380,35 @@ def describe_tool(t):
     return f"{label}: {what}" + (f" ({t['error']})" if t.get("error") else "")
 
 
-def chat_json(store, chat):
+def chat_json(store, chat, include=None):
+    include = set(EXPORT_PARTS) if include is None else include
     name, url = backend_label(store, chat["backend_id"])
     c = dict(chat)
     c["backend"] = {"name": name, "base_url": url}
-    c["system_prompts_used"] = [{"for": label, "text": text} for label, text in system_prompts(store, chat)]
-    for m in c.get("messages", []):
+    c["included"] = sorted(include)
+    if "prompts" in include:
+        c["system_prompts_used"] = [{"for": label, "text": text} for label, text in system_prompts(store, chat)]
+    else:
+        c.pop("system_prompt", None)
+    if "times" not in include:
+        for k in ("created", "updated"):
+            c.pop(k, None)
+    msgs = []
+    for m in kept_messages(chat, include):
+        m = dict(m)
         m["tools"] = message_tools(m)
+        if "web" not in include:
+            m.pop("tools")
+        if "thinking" not in include:
+            m.pop("thinking", None)
+        if "stats" not in include:
+            for k in ("prompt_tokens", "completion_tokens", "tokens_estimated", "first_token_ms", "duration_ms",
+                      "tokens_per_sec", "gpu_percent"):
+                m.pop(k, None)
+        if "times" not in include:
+            m.pop("created", None)
+        msgs.append(m)
+    c["messages"] = msgs
     return c
 
 
@@ -1467,6 +1578,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"app": APP_ID, "version": VERSION, "restart_needed": restart_needed(),
                         "settings": self.store.settings(),
                         "backends": self.store.backends(), "presets": PRESETS, "providers": PROVIDERS,
+                        "export_parts": EXPORT_PARTS,
                         "data_file": str(self.store.path)})
 
     def api_put_settings(self):
@@ -1520,19 +1632,37 @@ class Handler(BaseHTTPRequestHandler):
         q = (self.query.get("q") or [""])[0]
         self.send_json({"query": q, "results": self.store.search(q)})
 
+    def export_include(self):
+        q = self.query.get("include")
+        return parse_include(q[0] if q else self.store.settings().get("export_include", "all"))
+
     def api_export_chat(self, cid):
         chat = self.store.chat(cid)
         if not chat:
             return self.error(404, "No such chat.")
         fmt = (self.query.get("format") or ["md"])[0]
+        include = self.export_include()
         base = f"Chat - {safe_filename(chat['title'])} - {chat['created'][:10]}"
         if fmt == "json":
-            return self.send_json(export_envelope([chat_json(self.store, chat)]), filename=base + ".json")
-        self.send_text(chat_markdown(self.store, chat), "text/markdown; charset=utf-8", filename=base + ".md")
+            return self.send_json(export_envelope([chat_json(self.store, chat, include)]), filename=base + ".json")
+        self.send_text(chat_markdown(self.store, chat, include), "text/markdown; charset=utf-8", filename=base + ".md")
 
     def api_export_all(self):
-        chats = [chat_json(self.store, self.store.chat(c["id"])) for c in self.store.chats()]
-        self.send_json(export_envelope(chats), filename=f"Local AI Chat - all chats - {now()[:10]}.json")
+        """All chats, or the ones in ?ids=1,2,3, as one Markdown or JSON file."""
+        ids = (self.query.get("ids") or [""])[0]
+        wanted = [int(x) for x in ids.split(",") if x.strip().isdigit()] if ids else [c["id"] for c in self.store.chats()]
+        chats = [c for c in (self.store.chat(i) for i in wanted) if c]
+        if ids and not chats:
+            return self.error(400, "Pick at least one chat to export.")
+        include = self.export_include()
+        fmt = (self.query.get("format") or ["json"])[0]
+        what = "all chats" if not ids else (f"{len(chats)} chats" if len(chats) != 1 else safe_filename(chats[0]["title"]))
+        name = f"Local AI Chat - {what} - {now()[:10]}"
+        if fmt == "md":
+            body = f"# Local AI Chat export\n\n- {len(chats)} chats, exported {now()} (Local AI Chat {VERSION})\n"
+            body += "".join("\n\n" + "=" * 60 + "\n\n" + chat_markdown(self.store, c, include, heading="#") for c in chats)
+            return self.send_text(body, "text/markdown; charset=utf-8", filename=name + ".md")
+        self.send_json(export_envelope([chat_json(self.store, c, include) for c in chats]), filename=name + ".json")
 
     # ---- web search
     def api_get_websearch(self):
@@ -1694,10 +1824,10 @@ class Handler(BaseHTTPRequestHandler):
 
         chat = self.store.chat(cid)
         history = []
-        history += [{"role": "system", "content": text} for _, text in system_prompts(self.store, chat)]
         use_web = bool(chat["web"])
-        if use_web:
-            history.append({"role": "system", "content": WEB_NOTE.format(date=datetime.now().strftime("%A, %B %d, %Y"))})
+        system_text = system_message(self.store, chat, use_web)
+        if system_text:
+            history.append({"role": "system", "content": system_text})
         history += [{"role": m["role"], "content": m["content"]} for m in chat["messages"]
                     if m["status"] != "error" and m["role"] in ("user", "assistant")]
 
@@ -1738,7 +1868,8 @@ class Handler(BaseHTTPRequestHandler):
         gen_seconds = 0.0
         wait_seconds = 0.0
         offer_tools = use_web
-        pages_done = {}       # address -> (record fields, text): a page is read once per reply
+        pages_done = {}       # page address or "search:<words>" -> (status, record fields, text): done once per reply
+        user_away = False     # after one request goes unanswered, don't ask again in this reply
         think = chat["think"]
         rounds = 0
         while state["connected"]:
@@ -1813,19 +1944,28 @@ class Handler(BaseHTTPRequestHandler):
                                     "content": "Error: unknown tool or missing arguments."})
                     continue
                 url = record.get("url")
-                if url and url in pages_done:          # asked for the same page again: reuse it, send nothing
-                    done_status, fields, answer = pages_done[url]
+                done_key = url or ("search:" + " ".join(record["query"].lower().split()))
+                if done_key in pages_done:             # asked for the same page or search again: reuse it, send nothing
+                    done_status, fields, answer = pages_done[done_key]
                     record.update(fields)
                     record["status"] = done_status
                     record["repeat"] = True
+                    what = "page" if url else "search"
                     if done_status == "done":
-                        record["summary"] = "already read above, not read again"
-                        answer = "You already read this page above; here it is again:\n\n" + answer
+                        record["summary"] = f"already {'read' if url else 'done'} above, not repeated"
+                        answer = f"You already did this {what} above; here is the result again:\n\n" + answer
                     else:
-                        answer = "You already tried this page above and it didn't work. Use another source."
+                        answer = f"You already tried this {what} above and it didn't work. Don't ask for it again."
                     send_event({"type": "tool_note", "tool": record})
                     tools_done.append(record)
                     history.append({"role": "tool", "tool_call_id": call["id"], "content": answer})
+                    continue
+                if user_away and not (url and self.store.trusted_for(url)):
+                    record["status"], record["away"] = "timeout", True
+                    send_event({"type": "tool_note", "tool": record})
+                    tools_done.append(record)
+                    history.append({"role": "tool", "tool_call_id": call["id"], "content":
+                                    "Not done: the user is away. Answer with what you already have; no more tools."})
                     continue
                 if url:
                     try:
@@ -1869,6 +2009,8 @@ class Handler(BaseHTTPRequestHandler):
                     break
                 if allow is None:
                     record["status"], answer = "timeout", "The user did not answer, so this was not done."
+                    user_away = True
+                    offer_tools = False      # answer with what it has; don't ask again in this reply
                 elif not allow:
                     record["status"], answer = "denied", "The user declined this request. Do not ask for it again."
                     target = record.get("query") or record.get("url")
@@ -1880,8 +2022,7 @@ class Handler(BaseHTTPRequestHandler):
                         fields, answer = self.run_tool(call, args, cid, trusted=trusted)
                         record.update(fields)
                         record["status"] = "done"
-                        if url:
-                            pages_done[url] = ("done", fields, answer)
+                        pages_done[done_key] = ("done", fields, answer)
                     except WebError as e:
                         record["status"], record["error"] = "error", str(e)
                         answer = f"That didn't work: {e}"
@@ -1893,8 +2034,7 @@ class Handler(BaseHTTPRequestHandler):
                                            "don't ask for its pages again.")
                             except ValueError:
                                 pass
-                        if url:
-                            pages_done[url] = ("error", {"error": str(e)}, answer)
+                        pages_done[done_key] = ("error", {"error": str(e)}, answer)
                 send_event({"type": "tool_status", "approval_id": aid, "status": record["status"], "tool": record})
                 tools_done.append(record)
                 history.append({"role": "tool", "tool_call_id": call["id"], "content": answer})
@@ -1902,7 +2042,8 @@ class Handler(BaseHTTPRequestHandler):
                 break
             if rounds >= MAX_TOOL_ROUNDS:
                 offer_tools = False      # one last round without tools, so the model must answer
-                history.append({"role": "system", "content": "Answer now with what you have; no more tools."})
+                history.append({"role": "user", "content": "(From Local AI Chat: please answer now with what you "
+                                                           "have; no more searches or pages.)"})
         t1 = time.monotonic()
 
         content_out, thinking_out = "\n\n".join(texts), "".join(thinking)

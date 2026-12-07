@@ -17,7 +17,12 @@ OpenAI-compatible chat API. Your chats are saved in a file on your PC and go now
   each search and each page waits for your **Allow**. Private search (SearXNG) sets itself up with
   one click: no Docker, no command line. Every outbound request is listed in Settings.
 - **Thinking** from reasoning models is shown separately and folded away, or switched off for speed.
-- **Export** any chat as Markdown or JSON, for your records or to bring to a larger AI for review.
+- **Export** one chat or a selection as Markdown or JSON, choosing what to include (thinking, web
+  activity, prompts, stats), for your records or to bring to a larger AI for review.
+- **Report chats:** put standing instructions in a chat's own prompt (what to gather, how to lay it out,
+  which area) and then just ask "What's the forecast?". **Use as this chat's prompt** under an answer
+  saves a prompt the AI wrote for you.
+- **Resizable layout:** drag the chat list's edge, and **Wide view** for wide tables.
 - **Stop** and **Regenerate**, a **system prompt for all chats** plus one per chat, light and dark themes.
 - Standard-library Python only. Nothing to `pip install`. MIT license.
 
@@ -125,9 +130,10 @@ In the Ollama app's **Settings**:
 
 ### Exporting a chat
 
-**Export .md** saves a readable Markdown file with the backend, model, system prompt, every message
-and the speed of each answer. **Export .json** keeps everything, including the model's thinking.
-**Settings → Download all chats** saves one JSON file with all of them, as a backup.
+**Export** (sidebar) lets you pick chats, choose Markdown or JSON, and choose what to include: the model's
+thinking, web activity, system prompts, speed and token counts, dates, and stopped or failed replies
+(all included unless you untick them). The **Export .md / .json** buttons on a chat use the same
+choices. **Settings → Your data → Download all chats** saves one JSON file with everything, as a backup.
 
 ## Where your data is
 

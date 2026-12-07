@@ -138,6 +138,64 @@ def main():
                   "setup progress is shown, and a failure is reported as a Problem")
             check("null" not in page.text_content("#wState") and "undefined" not in page.text_content("#wState"),
                   "the private search status has no stray 'null'")
+            # New chat copies the open chat's Web setting
+            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
+            page.wait_for_selector(".msg.assistant")
+            check(page.text_content("#webBtn") == "Web: on", "the web chat is open with Web on")
+            page.click("#newChat")
+            page.wait_for_function("document.querySelector('#chatTitle').textContent === 'New chat'")
+            check(page.text_content("#webBtn") == "Web: on", "New chat keeps the open chat's Web setting")
+            # "Use as this chat's prompt"
+            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
+            page.wait_for_selector("text=Use as this chat's prompt")
+            page.click("text=Use as this chat's prompt >> nth=-1")
+            check(page.is_visible("#sysPanel") and "Adoption event" in page.input_value("#sysText"),
+                  "'Use as this chat's prompt' puts the answer into the chat's prompt for review")
+            page.click("#sysClose")
+            # Wide view and the sidebar handle
+            page.click("#wideBtn")
+            check(page.evaluate("document.body.classList.contains('wide')"), "Wide view widens the answers")
+            box = page.locator("#sideHandle").bounding_box()
+            page.mouse.move(box["x"] + 2, box["y"] + 200)
+            page.mouse.down()
+            page.mouse.move(400, box["y"] + 200, steps=5)
+            page.mouse.up()
+            width = page.evaluate("document.querySelector('#side').getBoundingClientRect().width")
+            check(390 <= width <= 410, f"the chat list can be resized by dragging (now {width:.0f}px)")
+            page.reload()
+            page.wait_for_selector("#chatTitle")
+            width2 = page.evaluate("document.querySelector('#side').getBoundingClientRect().width")
+            check(abs(width2 - width) < 2 and page.evaluate("document.body.classList.contains('wide')"),
+                  "the sizes are remembered after reloading")
+            # Settings sections
+            page.goto(f"http://127.0.0.1:{port}/#/settings")
+            page.wait_for_selector("#requestTable table")
+            check(page.text_content("#count-requests").strip("()").isdigit(), "section headings show how many rows they have")
+            page.click("#collapseAll")
+            check(not page.is_visible("#requestTable"), "Collapse all folds the Settings sections")
+            page.click("#sec-trusted summary")
+            page.wait_for_timeout(250)     # the toggle event (which saves the choice) comes just after the click
+            check(page.is_visible("#trustedTable") and not page.is_visible("#requestTable"), "one section can be opened on its own")
+            page.reload()
+            page.wait_for_function("document.querySelector('#count-requests').textContent !== ''")
+            state = page.evaluate("[...document.querySelectorAll('details.sect')].map(d => d.dataset.sect + ':' + d.open).join(' ') + ' | ' + localStorage.getItem('lac.openSections')")
+            check(page.evaluate("document.querySelector('#sec-trusted').open && !document.querySelector('#sec-requests').open"),
+                  "open and closed sections are remembered" + ("" if "trusted:true" in state and "requests:false" in state else f" ({state})"))
+            page.click("#expandAll")
+            # Export screen
+            page.goto(f"http://127.0.0.1:{port}/#/export")
+            page.wait_for_selector("#exportTable table")
+            check(page.locator("#exportParts input:checked").count() == 6, "the export includes everything by default")
+            check("disabled" in page.get_attribute("#exDownload", "class"), "Download waits until a chat is picked")
+            page.click("#exSelAll")
+            page.uncheck("#exportParts input[value=thinking]")
+            page.wait_for_timeout(300)
+            href = page.get_attribute("#exDownload", "href") or ""
+            check("ids=" in href and "thinking" not in href and "web" in href, "selected chats and options go into the download")
+            page.wait_for_timeout(300)
+            with store.connect() as db:
+                saved = db.execute("SELECT value FROM settings WHERE key='export_include'").fetchone()[0]
+            check("thinking" not in saved and "web" in saved, "the export choices are remembered (and used by each chat's Export buttons)")
             app.ALLOW_PRIVATE_PAGES = False
             b.close()
     finally:

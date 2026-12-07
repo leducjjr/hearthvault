@@ -15,11 +15,13 @@
   <input id="chatFilter" type="search" placeholder="Filter chats (Enter: search messages)" aria-label="Filter chats">
   <nav id="chatList" aria-label="Chats"></nav>
   <div class="sidefoot">
-    <a href="#/search" class="navlink">Search messages</a>
+    <a href="#/search" class="navlink">Search</a>
+    <a href="#/export" class="navlink">Export</a>
     <a href="#/settings" class="navlink">Settings</a>
   </div>
 </aside>
 
+<div id="sideHandle" role="separator" aria-orientation="vertical" aria-label="Drag to resize the chat list" title="Drag to resize. Double-click to reset."></div>
 <main>
   <div id="restartBanner" class="banner" role="alert" hidden>
     Local AI Chat was updated. To use the new version, close the <b>Local AI Chat</b> window (it is
@@ -32,6 +34,7 @@
         <h1 id="chatTitle" title="Click to rename" tabindex="0">New chat</h1>
         <span id="whereBadge" class="badge"></span>
         <div class="actions">
+          <button id="wideBtn" type="button" aria-pressed="false" title="Use the full width of the window for answers (good for wide tables)">Wide view</button>
           <button id="sysBtn" type="button" title="Instructions the model follows for this whole chat">System prompt</button>
           <a id="exportMd" class="button disabled" download>Export .md</a>
           <a id="exportJson" class="button disabled" download>Export .json</a>
@@ -79,11 +82,34 @@
     <div id="searchResults"></div>
   </section>
 
+  <!-- Export -->
+  <section id="exportView" hidden>
+    <h1>Export chats</h1>
+    <p class="muted">Pick the chats, choose what to include, and download one file. The Export buttons on each
+      chat use the same choices.</p>
+    <div class="panel">
+      <h3>Include</h3>
+      <div id="exportParts" class="checks"></div>
+      <div class="row">
+        <label class="check"><input type="radio" name="exportFmt" value="md" checked> Markdown (.md), easy to read</label>
+        <label class="check"><input type="radio" name="exportFmt" value="json"> JSON (.json), everything as data</label>
+      </div>
+    </div>
+    <div class="row"><button id="exSelAll" type="button" class="small">Select all shown</button>
+      <button id="exSelNone" type="button" class="small">Select none</button>
+      <span id="exCount" class="muted"></span>
+      <a id="exDownload" class="button primary disabled" download>Download</a></div>
+    <div id="exportTable"></div>
+  </section>
+
   <!-- Settings -->
   <section id="settingsView" hidden>
     <h1>Settings</h1>
 
-    <h2>Backends</h2>
+    <nav class="toc" aria-label="Settings sections"><a href="#/settings/backends" data-sect="backends">Backends</a> <a href="#/settings/web" data-sect="web">Web search</a> <a href="#/settings/trusted" data-sect="trusted">Trusted sites</a> <a href="#/settings/blocked" data-sect="blocked">Do-not-use sites</a> <a href="#/settings/requests" data-sect="requests">Outbound requests</a> <a href="#/settings/globalprompt" data-sect="globalprompt">System prompt for all chats</a> <a href="#/settings/defaults" data-sect="defaults">Defaults for new chats</a> <a href="#/settings/data" data-sect="data">Your data</a> <a href="#/settings/privacy" data-sect="privacy">Privacy</a>
+      <button id="collapseAll" type="button" class="small">Collapse all</button><button id="expandAll" type="button" class="small">Expand all</button></nav>
+    <details class="sect" id="sec-backends" data-sect="backends" open>
+      <summary><h2>Backends <span class="count" id="count-backends"></span></h2></summary>
     <p class="muted">Any server with the OpenAI-compatible chat API works. Choose <b>Ollama</b> as the type
       for Ollama to also see model sizes and how much of the model runs on the GPU.</p>
     <div id="backendTable"></div>
@@ -99,8 +125,9 @@
       <label class="check" id="bClearWrap" hidden><input id="bClear" type="checkbox"> Remove the saved API key</label>
       <div class="row"><button type="submit" class="primary">Save backend</button><button id="bCancel" type="button">Cancel</button></div>
     </form>
-
-    <h2>Web search</h2>
+    </details>
+    <details class="sect" id="sec-web" data-sect="web" open>
+      <summary><h2>Web search <span class="count" id="count-web"></span></h2></summary>
     <p class="muted">Turn on <b>Web</b> at the top of a chat to let the model search the web and read pages. It asks
       before every search and every page, and nothing is sent until you click <b>Allow</b>.</p>
     <div class="panel" id="webPanel">
@@ -128,8 +155,9 @@
         <button type="submit">Search</button></form>
       <div id="wTestOut"></div>
     </div>
-
-    <h2>Trusted sites</h2>
+    </details>
+    <details class="sect" id="sec-trusted" data-sect="trusted" open>
+      <summary><h2>Trusted sites <span class="count" id="count-trusted"></span></h2></summary>
     <p class="muted">Pages from these sites (and their subdomains) are read <b>without asking</b>. Searches still
       ask every time. Only add sites you would happily visit yourself: the full page address, including anything
       after a <code>?</code>, is sent without a prompt. You can also click <b>Always allow</b> on a page request in a chat.</p>
@@ -139,8 +167,9 @@
       <button id="tAdd" type="submit" class="primary">Add site</button>
       <button id="tCancel" type="button" hidden>Cancel</button>
     </form>
-
-    <h2>Do-not-use sites</h2>
+    </details>
+    <details class="sect" id="sec-blocked" data-sect="blocked" open>
+      <summary><h2>Do-not-use sites <span class="count" id="count-blocked"></span></h2></summary>
     <p class="muted">Pages from these sites are never read, and their search results are left out, so the model
       doesn't keep trying them. Sites that block automated readers (like some movie and shopping sites) are added
       <b>automatically</b>. You can also click <b>Never use</b> on a page request in a chat. Delete a site here to
@@ -151,13 +180,15 @@
       <button id="bAdd" type="submit" class="primary">Add site</button>
       <button id="bCancelSite" type="button" hidden>Cancel</button>
     </form>
-
-    <h2>Outbound requests</h2>
+    </details>
+    <details class="sect" id="sec-requests" data-sect="requests" open>
+      <summary><h2>Outbound requests <span class="count" id="count-requests"></span></h2></summary>
     <p class="muted">Everything Local AI Chat sent out to the web: searches, pages it read, and the downloads for
       private search. (Chats with a backend on the internet aren't listed here; their badge says Internet.)</p>
     <div id="requestTable"></div>
-
-    <h2>System prompt for all chats</h2>
+    </details>
+    <details class="sect" id="sec-globalprompt" data-sect="globalprompt" open>
+      <summary><h2>System prompt for all chats <span class="count" id="count-globalprompt"></span></h2></summary>
     <p class="muted">Sent first in every chat, before the chat's own system prompt. A chat can leave it out:
       open <b>System prompt</b> in that chat and untick <b>Use the system prompt for all chats</b>.</p>
     <form id="globalForm" class="panel">
@@ -165,8 +196,9 @@
       <textarea id="gSystem" rows="4" placeholder="For example: You are a careful, home-based assistant. Say when you're not sure of something."></textarea>
       <div class="row"><button type="submit" class="primary">Save</button></div>
     </form>
-
-    <h2>Defaults for new chats</h2>
+    </details>
+    <details class="sect" id="sec-defaults" data-sect="defaults" open>
+      <summary><h2>Defaults for new chats <span class="count" id="count-defaults"></span></h2></summary>
     <form id="defaultsForm" class="panel">
       <div class="grid2">
         <label>Backend <input id="dBackend" list="dBackendList" autocomplete="off"><datalist id="dBackendList"></datalist></label>
@@ -176,17 +208,20 @@
         <label>Web search <select id="dWeb"><option value="0">Off</option><option value="1">On (asks before each request)</option></select></label>
         <label>Thinking <select id="dThink"><option value="">The model's choice</option><option value="off">Off (faster)</option></select></label>
       </div>
+      <label>When you click New chat <select id="dCopy"><option value="1">Copy the open chat's backend, model, Web and Thinking settings</option><option value="0">Use these defaults</option></select></label>
       <label>Theme <select id="dTheme"><option value="auto">Same as Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <div class="row"><button type="submit" class="primary">Save defaults</button></div>
     </form>
-
-    <h2>Your data</h2>
+    </details>
+    <details class="sect" id="sec-data" data-sect="data" open>
+      <summary><h2>Your data <span class="count" id="count-data"></span></h2></summary>
     <div class="panel">
       <p>Chats are saved on this PC in <code id="dataFile"></code></p>
-      <p><a class="button" href="/api/export" download>Download all chats (.json)</a></p>
+      <p><a class="button" href="#/export">Export chats…</a> <a class="button" href="/api/export" download>Download all chats (.json)</a></p>
     </div>
-
-    <h2>Privacy</h2>
+    </details>
+    <details class="sect" id="sec-privacy" data-sect="privacy" open>
+      <summary><h2>Privacy <span class="count" id="count-privacy"></span></h2></summary>
     <div class="panel">
       <p>This page only talks to the Local AI Chat program on this PC. Your browser is told not to let it
         contact any other site, so it has no fonts, scripts or analytics from the internet.</p>
@@ -194,6 +229,7 @@
         that is: <span class="badge local">This PC</span> <span class="badge network">Your network</span>
         <span class="badge internet">Internet</span>.</p>
     </div>
+    </details>
     <p class="muted" id="aboutLine"></p>
   </section>
 </main>

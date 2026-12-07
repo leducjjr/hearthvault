@@ -31,7 +31,7 @@ html, body { height: 100%; margin: 0; }
 body {
   font: 15px/1.5 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   background: var(--bg); color: var(--fg);
-  display: grid; grid-template-columns: 280px 1fr; overflow: hidden;
+  display: grid; grid-template-columns: var(--side-w, 280px) 5px 1fr; overflow: hidden;
 }
 code, pre, kbd { font-family: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace; font-size: 13.5px; }
 a { color: var(--accent); }
@@ -77,6 +77,28 @@ label.check input { width: auto; margin: 0; }
 .sidefoot { border-top: 1px solid var(--line); padding-top: 8px; display: flex; gap: 14px; }
 .navlink { color: var(--fg); text-decoration: none; }
 .navlink:hover, .navlink.active { color: var(--accent); }
+
+#sideHandle { cursor: col-resize; background: var(--line); opacity: .5; }
+#sideHandle:hover, #sideHandle.dragging { background: var(--accent); opacity: 1; }
+body.dragging { user-select: none; cursor: col-resize; }
+body.wide .msg { max-width: none; }
+body.wide #composer, body.wide #status { max-width: none; }
+#wideBtn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+/* Settings sections */
+.toc { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 6px 0 4px; font-size: 14px; }
+.toc a { text-decoration: none; }
+.toc button { margin-left: 4px; }
+details.sect { border-top: 1px solid var(--line); margin-top: 14px; }
+details.sect > summary { cursor: pointer; list-style: none; display: flex; align-items: center; }
+details.sect > summary::-webkit-details-marker { display: none; }
+details.sect > summary::before { content: "▸"; color: var(--accent); margin-right: 8px; transition: transform .15s; display: inline-block; }
+details.sect[open] > summary::before { transform: rotate(90deg); }
+details.sect > summary h2 { margin: 12px 0 8px; display: inline; }
+.count { color: var(--muted); font-weight: 400; font-size: 14px; }
+.showall { margin: 6px 0; }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 16px; }
+#exDownload { margin-left: auto; }
 
 /* Main */
 main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -190,7 +212,7 @@ mark { background: #fde68a; color: #1d2125; border-radius: 2px; }
 #toast.bad { background: var(--danger); color: #fff; }
 
 @media (max-width: 760px) {
-  body { grid-template-columns: 1fr; }
-  #side { display: none; }
+  body { grid-template-columns: 1fr !important; }
+  #side, #sideHandle { display: none; }
   .grid2 { grid-template-columns: 1fr; }
 }
