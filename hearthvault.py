@@ -49,7 +49,7 @@ from pathlib import Path
 APP_ID = "hearthvault"
 APP_NAME = "Hearthvault"
 OLD_APP_IDS = ("local-ai-chat",)      # the name before 0.6.0: its exports and settings files still import
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -2455,7 +2455,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- API
     def api_ping(self):
-        self.send_json({"app": APP_ID, "version": VERSION})
+        """Also tells open pages which build is running, so they can say when to reload."""
+        self.send_json({"app": APP_ID, "version": VERSION, "build": (STARTED_FINGERPRINT or "")[:12],
+                        "restart_needed": restart_needed()})
 
     def api_shutdown(self):
         """Used by the installer to stop this copy before updating it."""
@@ -2464,6 +2466,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_state(self):
         self.send_json({"app": APP_ID, "version": VERSION, "restart_needed": restart_needed(),
+                        "build": (STARTED_FINGERPRINT or "")[:12],
                         "remote": {"device": self.device["name"], "hub": machine_name(self.store)} if self.device else None,
                         "settings": self.store.settings(),
                         "backends": self.store.backends(), "presets": PRESETS, "providers": PROVIDERS,

@@ -284,6 +284,7 @@ def main():
             check(re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", code) is not None, "the pairing code is shown: " + code)
             other.click("button[type=submit]")
             other.wait_for_selector("#remoteLine:not([hidden])", timeout=10000)
+            check(f"(Hearthvault {app.VERSION})" in other.inner_text("#remoteLine"), "a paired device shows the hub's version")
             check("Test laptop" in other.inner_text("#remoteLine") and other.is_hidden("#settingsLink"),
                   "after pairing it opens Hearthvault, says it uses the hub, and hides the hub's Settings")
             page.wait_for_function("document.querySelector('#hubDevices').innerText.includes('Test laptop')", timeout=10000)
@@ -292,6 +293,21 @@ def main():
             page.uncheck("#hubOn")
             page.click("#hubSave")
             page.wait_for_function("document.querySelector('#hubStatus').textContent.startsWith('Off')")
+
+            # an open page notices when the program behind it was updated and restarted
+            page.goto(f"http://127.0.0.1:{port}/#/new")
+            page.wait_for_selector("#modelInp")
+            check(page.is_hidden("#reloadBanner"), "no reload banner while nothing changed")
+            kept = app.STARTED_FINGERPRINT
+            app.STARTED_FINGERPRINT = "f" * 64          # as if a new version had started
+            page.evaluate("checkForUpdate()")
+            page.wait_for_selector("#reloadBanner:not([hidden])")
+            check(f"updated to version {app.VERSION}" in page.inner_text("#reloadBanner"), "it says to reload, with the version")
+            page.click("#reloadBtn")
+            page.wait_for_selector("#modelInp")
+            page.wait_for_timeout(500)
+            check(page.is_hidden("#reloadBanner"), "...and Reload brings the new page")
+            app.STARTED_FINGERPRINT = kept
 
             # Memories screen
             page.goto(f"http://127.0.0.1:{port}/#/memories")

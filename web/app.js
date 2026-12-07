@@ -303,12 +303,12 @@ async function loadState() {
     // A paired device: the hub PC's settings are changed there.
     $('#settingsLink').hidden = true;
     $('#remoteLine').hidden = false;
-    $('#remoteLine').textContent = `${S.remote.device}, using the home hub on ${S.remote.hub}`;
+    $('#remoteLine').textContent = `${S.remote.device}, using the home hub on ${S.remote.hub} (Hearthvault ${st.version})`;
     WHERE.local = ['Hub PC', `Runs on the hub PC (${S.remote.hub})`];
   }
   document.documentElement.dataset.theme = S.settings.theme || 'auto';
   $('#aboutLine').textContent = `Hearthvault ${st.version}. MIT license.`;
-  $('#restartBanner').hidden = !st.restart_needed;
+  showUpdateState(st);
 }
 
 async function loadChats() {
@@ -1166,6 +1166,26 @@ async function drawDownloads() {
   if (jobs.some(j => j.state === 'downloading') && !$('#settingsView').hidden) dlPoll = setTimeout(drawDownloads, 1000);
 }
 
+/* ============================================================================ updates */
+
+// The page remembers which build it was loaded from. When the program behind it changes (the hub, or this
+// PC, was updated and restarted), the page says to reload, because an old page can't talk to a new program.
+function showUpdateState(p) {
+  if (!S.build) S.build = p.build;
+  const moved = S.build && p.build && p.build !== S.build;
+  $('#reloadBanner').hidden = !moved;
+  if (moved) $('#reloadText').textContent = `Hearthvault${S.remote ? ' on the hub' : ''} was updated to version ${p.version}. ` +
+    'Reload this page to use it (your chats are saved).';
+  $('#restartBanner').hidden = moved || !p.restart_needed;
+  if (S.remote && p.restart_needed)
+    $('#restartBanner').textContent = `Hearthvault on ${S.remote.hub} has been updated. It will use the new version once ` +
+      'it is restarted on the hub PC. You can keep working.';
+}
+
+async function checkForUpdate() {
+  try { showUpdateState(await api('GET', '/api/ping')); } catch (e) { /* not reachable right now: try later */ }
+}
+
 /* ============================================================================ home hub */
 
 let hubPoll = null;
@@ -1485,6 +1505,9 @@ function wire() {
   document.querySelectorAll('input[list]').forEach(showAllChoices);
   wireMemories();
   wireHub();
+  $('#reloadBtn').addEventListener('click', () => location.reload());
+  setInterval(checkForUpdate, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
   window.addEventListener('hashchange', route);
   wireLayout();
   document.querySelectorAll('details.sect').forEach(d => d.addEventListener('toggle', saveSections));

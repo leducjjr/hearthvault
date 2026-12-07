@@ -1100,6 +1100,8 @@ def run(tmp):
     st, r = c.req("POST", "/api/memories/delete", {"ids": [m3["id"], m4["id"]]})
     check(st == 200 and r["deleted"] == 2 and len(c.req("GET", "/api/memories")[1]["memories"]) == 4, "memories can be deleted")
 
+    st, ping = c.req("GET", "/api/ping")
+    check(st == 200 and len(ping["build"]) == 12 and ping["restart_needed"] is False, "ping says which build is running")
     print("\nHome hub")
     check(app.home_address("192.168.1.5") and app.home_address("100.101.2.3") and app.home_address("::ffff:10.0.0.2")
           and not app.home_address("8.8.8.8") and not app.home_address("2001:4860::1"), "home-network addresses are told apart")

@@ -4,6 +4,14 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.8.1:
+
+- An open page notices when Hearthvault behind it was updated and restarted (checked every minute and when
+  you come back to the tab) and shows **Reload**, so an old page never talks to a new program. On a paired
+  device it says the hub was updated.
+- Paired devices show the hub's version under the sidebar, and the "update waiting" notice on them says it
+  takes effect when the hub PC restarts Hearthvault.
+
 Version 0.8.0: **the home hub**.
 
 - **Settings → Home hub** (off by default): let your other computers use this PC's Hearthvault (its chats,

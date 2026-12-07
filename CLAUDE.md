@@ -154,7 +154,9 @@ complete.
    are read once at start (`WEB_FILES`) so a running copy never serves newer pages than its own
    code; `/api/state` reports `restart_needed` (`files_fingerprint` of the program and page files differs from
    the one taken at start) and the page shows a
-   banner. `install.ps1` calls `POST /api/shutdown` (`Stop-RunningCopy`) before updating and starts
+   banner. `/api/ping` and `/api/state` also give `build` (start of `STARTED_FINGERPRINT`); the page keeps the
+   build it loaded from (`S.build`, `showUpdateState`, `checkForUpdate` every minute and on tab focus) and
+   shows `#reloadBanner` when it changes. `install.ps1` calls `POST /api/shutdown` (`Stop-RunningCopy`) before updating and starts
    the program again afterwards.
 
 `web/app.js`: helpers (`el`, `api`, `toast`, `confirmClick`, `pref`/`setPref` for per-browser layout
