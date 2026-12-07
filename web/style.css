@@ -74,7 +74,7 @@ label.check input { width: auto; margin: 0; }
 .chatitem:hover { background: var(--bg3); }
 .chatitem.active { background: var(--accent-soft); font-weight: 600; }
 .chatitem .pin { color: var(--accent); margin-right: 4px; }
-.sidefoot { border-top: 1px solid var(--line); padding-top: 8px; display: flex; gap: 14px; }
+.sidefoot { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .navlink { color: var(--fg); text-decoration: none; }
 .navlink:hover, .navlink.active { color: var(--accent); }
 

@@ -4,6 +4,9 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+- The links under the chat list (Search, Memories, Export, Settings) wrap onto a second line when the
+  chat list is narrow, instead of running into the chat.
+
 Version 0.9.0: **pictures and documents**.
 
 - **Attach** pictures and documents to a message: the Attach button, drag and drop onto the chat, or paste

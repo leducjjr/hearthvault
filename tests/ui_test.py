@@ -385,6 +385,14 @@ def main():
             check(page.input_value("#modelInp") == other, "Escape puts the choice back too")
             Demo.only_one = True
 
+            # A narrow chat list: its bottom links wrap instead of running into the chat
+            page.evaluate("document.documentElement.style.setProperty('--side-w', '180px')")
+            overflow = page.evaluate("""() => { const side = document.querySelector('aside').getBoundingClientRect();
+                return [...document.querySelectorAll('.sidefoot a')].filter(a => !a.hidden && a.offsetParent)
+                  .some(a => a.getBoundingClientRect().right > side.right + 1); }""")
+            check(not overflow, "the chat list's bottom links stay inside a narrow chat list")
+            page.evaluate("document.documentElement.style.removeProperty('--side-w')")
+
             # Attachments: a picture and a document go with a message
             page.goto(f"http://127.0.0.1:{port}/#/new")
             page.wait_for_function("document.querySelector('#modelInp').value !== ''")
