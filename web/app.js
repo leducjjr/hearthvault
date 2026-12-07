@@ -305,6 +305,8 @@ async function loadState() {
     $('#remoteLine').hidden = false;
     $('#remoteLine').textContent = `${S.remote.device}, using the home hub on ${S.remote.hub} (Hearthvault ${st.version})`;
     WHERE.local = ['Hub PC', `Runs on the hub PC (${S.remote.hub})`];
+    // "Ollama (this PC)" means the hub here: show it that way (only the name shown; the hub keeps its own).
+    S.backends.forEach(b => { b.name = b.name.replace(/\bthis PC\b/i, 'hub PC'); });
   }
   document.documentElement.dataset.theme = S.settings.theme || 'auto';
   $('#aboutLine').textContent = `Hearthvault ${st.version}. MIT license.`;

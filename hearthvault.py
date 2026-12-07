@@ -49,7 +49,7 @@ from pathlib import Path
 APP_ID = "hearthvault"
 APP_NAME = "Hearthvault"
 OLD_APP_IDS = ("local-ai-chat",)      # the name before 0.6.0: its exports and settings files still import
-VERSION = "0.8.1"
+VERSION = "0.8.2"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -1166,7 +1166,13 @@ def read_page(url, stay_on=None):
             raise SiteBlocksReaders(f"The site refused to show the page to an automated reader ({e.code} {e.reason}).") from None
         raise WebError(f"The site answered {e.code} {e.reason}.") from None
     except (urllib.error.URLError, OSError) as e:
-        raise WebError(f"Can't open the page ({getattr(e, 'reason', e)}).") from None
+        reason = str(getattr(e, "reason", e))
+        if re.search(r"UNEXPECTED_EOF|EOF occurred in violation of protocol|SSLV3_ALERT_HANDSHAKE_FAILURE|"
+                     r"TLSV1_ALERT|WRONG_VERSION_NUMBER", reason):
+            # The site's security filter cut the connection instead of answering: it won't read for us.
+            raise SiteBlocksReaders("The site closed the secure connection instead of showing the page "
+                                    f"(its security filter seems to turn away automated readers; {reason}).") from None
+        raise WebError(f"Can't open the page ({reason}).") from None
     if encoding in ("gzip", "deflate"):
         try:
             raw = zlib.decompressobj(zlib.MAX_WBITS | 32).decompress(raw, MAX_PAGE_BYTES)
@@ -2089,7 +2095,9 @@ def home_address(ip):
 
 
 def lan_addresses():
-    """This PC's addresses on the home network. Nothing is sent: a UDP 'connect' only picks a route."""
+    """This PC's addresses on the home network, without VPN ones where it can tell. Nothing is sent: a UDP
+    'connect' only picks a route. Home routers almost always use 192.168.x.x (or 172.16-31.x.x); VPNs
+    usually use 10.x.x.x or 100.64-127.x.x, so those are left out when a 192.168/172 address exists."""
     ips = set()
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -2102,7 +2110,16 @@ def lan_addresses():
             ips.add(info[4][0])
     except OSError:
         pass
-    return sorted(ip for ip in ips if home_address(ip) and not ip.startswith("127."))
+    return pick_home_addresses(ips)
+
+
+def pick_home_addresses(ips):
+    found = sorted(ip for ip in ips if home_address(ip) and not ip.startswith(("127.", "169.254.")))
+    for prefix in (("192.168.",), tuple(f"172.{n}." for n in range(16, 32))):
+        best = [ip for ip in found if ip.startswith(prefix)]
+        if best:
+            return best
+    return found
 
 
 def token_hash(token):

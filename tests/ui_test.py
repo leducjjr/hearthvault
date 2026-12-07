@@ -285,6 +285,9 @@ def main():
             other.click("button[type=submit]")
             other.wait_for_selector("#remoteLine:not([hidden])", timeout=10000)
             check(f"(Hearthvault {app.VERSION})" in other.inner_text("#remoteLine"), "a paired device shows the hub's version")
+            other.wait_for_function("document.querySelector('#backendInp').value !== ''")
+            check("hub PC" in other.input_value("#backendInp") and "this PC" not in other.input_value("#backendInp"),
+                  "a paired device calls the hub's backend 'hub PC': " + other.input_value("#backendInp"))
             check("Test laptop" in other.inner_text("#remoteLine") and other.is_hidden("#settingsLink"),
                   "after pairing it opens Hearthvault, says it uses the hub, and hides the hub's Settings")
             page.wait_for_function("document.querySelector('#hubDevices').innerText.includes('Test laptop')", timeout=10000)

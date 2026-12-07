@@ -1102,10 +1102,34 @@ def run(tmp):
 
     st, ping = c.req("GET", "/api/ping")
     check(st == 200 and len(ping["build"]) == 12 and ping["restart_needed"] is False, "ping says which build is running")
+    cutter = socket.socket()
+    cutter.bind(("127.0.0.1", 0))
+    cutter.listen(5)
+
+    def cut_off():                 # like a site whose security filter drops automated readers mid-handshake
+        while True:
+            conn, _ = cutter.accept()
+            conn.recv(4096)
+            conn.shutdown(socket.SHUT_WR)
+            time.sleep(0.3)
+            conn.close()
+    threading.Thread(target=cut_off, daemon=True).start()
+    app.ALLOW_PRIVATE_PAGES = True        # the test site runs on this PC
+    try:
+        app.read_page(f"https://127.0.0.1:{cutter.getsockname()[1]}/")
+        cut = None
+    except app.WebError as e:
+        cut = e
+    app.ALLOW_PRIVATE_PAGES = False
+    check(isinstance(cut, app.SiteBlocksReaders) and "closed the secure connection" in str(cut),
+          "a site that cuts the secure connection is treated like one that refuses readers (do-not-use list)")
+
     print("\nHome hub")
     check(app.home_address("192.168.1.5") and app.home_address("100.101.2.3") and app.home_address("::ffff:10.0.0.2")
           and not app.home_address("8.8.8.8") and not app.home_address("2001:4860::1"), "home-network addresses are told apart")
     hub_port = free_port()
+    check(app.pick_home_addresses({"10.5.0.2", "192.168.4.38", "127.0.0.1"}) == ["192.168.4.38"]
+          and app.pick_home_addresses({"10.0.0.7"}) == ["10.0.0.7"], "VPN addresses are left out when a home address exists")
 
     def hreq(method, path, body=None, headers=None, form=False):
         h = {"Host": f"127.0.0.1:{hub_port}", **(headers or {})}

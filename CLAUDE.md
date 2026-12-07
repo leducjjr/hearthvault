@@ -23,7 +23,8 @@ complete.
   pairing codes are one-time, 10 minutes, `PAIR_TRIES` wrong tries cancel them; the device cookie
   (`hv_device`, HttpOnly, SameSite=Strict) holds a secret whose sha256 is in `devices`; `REMOTE_DENIED`
   route names are refused for devices (hub admin, backends, settings, web search setup, shutdown).
-  `Handler.machine()` is the device's name for memories. No TLS yet (stdlib can't make certificates). The page's CSP (`CSP` in `hearthvault.py`) allows only `'self'`: no CDNs,
+  `Handler.machine()` is the device's name for memories. `lan_addresses`/`pick_home_addresses` list
+  192.168 (else 172.16-31) addresses only, so VPN addresses don't confuse the address list. No TLS yet (stdlib can't make certificates). The page's CSP (`CSP` in `hearthvault.py`) allows only `'self'`: no CDNs,
   fonts, analytics or remote images (Markdown pictures render as links). Don't loosen it.
 - **Other sites must not be able to drive the app:** `allowed_host` (DNS rebinding) and
   `allowed_origin` (Origin must be ours; POST/PUT/PATCH must be `application/json`); no CORS.
@@ -36,7 +37,8 @@ complete.
   Settings). Trusted reads may only redirect within the trusted site (`SafeRedirect(stay_on)`), are
   logged as read without asking, and never cover searches. `normalise_domain` refuses IPs, local names
   and too-broad names like co.uk. **Do-not-use sites** (`blocked_sites`, `auto` = added because
-  `read_page` raised `SiteBlocksReaders`: no readable text or 401/403/429/451) are never fetched or
+  `read_page` raised `SiteBlocksReaders`: no readable text, 401/403/429/451, or the TLS connection cut
+  mid-handshake (UNEXPECTED_EOF and similar)) are never fetched or
   asked about (logged as `skipped`) and their search results are filtered out in `run_tool`. A domain
   is on one list at most (`Store.add_site` removes it from the other). API: `/api/sites/<trusted|blocked>`. Log every outbound request
   (`Store.log_request`), including declined ones ("not sent") and setup downloads.

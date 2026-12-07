@@ -4,6 +4,14 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.8.2:
+
+- Home hub: the address list shows your home-network address and leaves out VPN addresses (such as
+  10.5.0.2) when there is a home one.
+- On paired devices, the hub's "Ollama (this PC)" backend is shown as "Ollama (hub PC)".
+- A site that cuts the secure connection instead of showing the page (a security filter turning away
+  automated readers) now says so plainly and goes on the do-not-use list, like sites that refuse readers.
+
 Version 0.8.1:
 
 - An open page notices when Hearthvault behind it was updated and restarted (checked every minute and when
