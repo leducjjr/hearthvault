@@ -104,7 +104,10 @@ complete.
 3. **Export**: `EXPORT_PARTS` (thinking, web, prompts, stats, times, failed; all by default; setting
    `export_include`), optional period (`from`/`to` ISO times, `parse_time`, `in_period`, `period_text`;
    chats with no messages in it are skipped), `models_used` (also in the chats list), `chat_markdown(include)` (thinking in a folded `<details>`), `chat_json(include)`,
-   `export_envelope`; `/api/export?ids=&format=md|json&include=` for selections.
+   `export_envelope`; `/api/export?ids=&format=md|json&include=` for selections. Settings transfer:
+   `settings_export` / `settings_import` (kind `local-ai-chat-settings`; no keys, no chats, not
+   `LOCAL_SETTINGS`; backends matched by name, default backend by name, sites added via `add_site`),
+   `/api/settings/export`, `POST /api/settings/import`.
 4. **Handler**: routes in `ROUTES`. `api_send` saves the user message, streams NDJSON lines
    (`start`, `thinking`, `text`, `tool_request`, `tool_status`, `note`, `ping`, `done`) and saves the
    reply with stats and `tools` (JSON list of what was asked, allowed and found). With web on it loops

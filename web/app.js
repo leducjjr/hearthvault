@@ -1322,6 +1322,23 @@ function wire() {
   $('#dTheme').addEventListener('change', e => { document.documentElement.dataset.theme = e.target.value; });
   $('#wProvider').addEventListener('change', drawWebSettings);
   $('#mBackend').addEventListener('change', drawModels);
+  $('#importBtn').addEventListener('click', () => $('#importFile').click());
+  $('#importFile').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    let data;
+    try { data = JSON.parse(await file.text()); } catch (err) { toast(`${file.name} isn't a settings file.`, true); return; }
+    try {
+      const r = await api('POST', '/api/settings/import', data);
+      const bits = [`${r.settings} settings`, `${r.backends_added} backends added`, `${r.backends_updated} updated`,
+                    `${r.sites_added} sites added`];
+      toast(`Imported from ${data.from_pc || file.name}: ${bits.join(', ')}.` +
+            (r.need_keys.length ? ` Type the API key again for: ${r.need_keys.join(', ')}.` : ''));
+      await loadState();
+      openSettings();
+    } catch (err) { toast(err.message, true); }
+  });
   $('#pullForm').addEventListener('submit', async e => {
     e.preventDefault();
     const b = modelBackend();

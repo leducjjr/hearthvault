@@ -152,6 +152,13 @@ choices. **From** and **To** keep only the messages from a period (chats with no
 out), and each export lists the models that answered in each chat. **Settings → Your data → Download all
 chats** saves one JSON file with everything, as a backup.
 
+### Setting up another PC
+
+**Settings → Your data → Export settings** saves your backends, trusted and do-not-use sites, prompts and
+defaults in one file. Install Local AI Chat on the other PC, then use **Import settings** there with that
+file. Chats and API keys are not copied (type keys again on each PC), and private search has to be set up
+once on each PC.
+
 ## Where your data is
 
 Chats are kept in `data\chats.db` (SQLite) inside the program folder. On Windows that folder is not

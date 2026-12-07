@@ -948,6 +948,40 @@ def run(tmp):
     check(app.Store(old).settings()["global_system_prompt"] == "Be kind.", "the move happens only once")
     app.ALLOW_PRIVATE_PAGES = False
 
+    print("\nSettings export and import")
+    c.req("PUT", "/api/settings", {"global_system_prompt": "Answer in plain English.", "default_web": "1"})
+    c.req("POST", "/api/sites/trusted", {"domain": "trusted-one.org"})
+    c.req("POST", "/api/sites/blocked", {"domain": "blocked-one.com"})
+    c.req("POST", "/api/backends", {"name": "Ollama (this PC)", "base_url": "http://127.0.0.1:11500/v1", "kind": "ollama"})
+    c.req("POST", "/api/backends", {"name": "Keyed", "base_url": "https://api.example.com/v1", "kind": "openai", "api_key": SECRET})
+    r, text = c.req("GET", "/api/settings/export", raw=True)
+    exported = json.loads(text)
+    check(r.status == 200 and "settings" in (r.getheader("Content-Disposition") or ""), "settings download as a file")
+    check(SECRET not in text and "default_backend_id" not in exported["settings"]
+          and any(b["needs_key"] for b in exported["backends"]), "the file has no API keys or PC-specific ids, but says which backends need a key")
+    check("trusted-one.org" in exported["trusted_sites"] and any(b["domain"] == "blocked-one.com" for b in exported["blocked_sites"])
+          and exported["settings"]["global_system_prompt"] == "Answer in plain English.", "it has the sites and prompts")
+    other = tmp / "other-pc.db"
+    store2 = app.Store(other)
+    done = app.settings_import(store2, exported)
+    st2 = store2.settings()
+    names = {b["name"] for b in store2.backends()}
+    check(st2["global_system_prompt"] == "Answer in plain English." and st2["default_web"] == "1", "importing on another PC copies the settings")
+    check({b["name"] for b in exported["backends"]} <= names and done["backends_updated"] >= 1 and done["backends_added"] >= 1,
+          "...adds missing backends and updates same-named ones")
+    default = next(b for b in store2.backends() if str(b["id"]) == st2["default_backend_id"])
+    check(default["name"] == exported["default_backend"], "...and keeps the same default backend")
+    check(store2.site_for("trusted", "https://www.trusted-one.org/x") and store2.site_for("blocked", "https://blocked-one.com/"),
+          "...and the sites")
+    check(done["need_keys"] and not any(b["has_key"] for b in store2.backends()), "...and asks for API keys to be typed again")
+    again = app.settings_import(store2, exported)
+    check(again["backends_added"] == 0 and again["sites_added"] == 0 and len(store2.backends()) == len(names),
+          "importing twice adds nothing twice")
+    st, r = c.req("POST", "/api/settings/import", {"chats": []})
+    check(st == 400 and "settings export" in r["error"], "a file that isn't a settings export is refused")
+    st, r = c.req("POST", "/api/settings/import", exported)
+    check(st == 200 and r["backends_added"] == 0, "the page can import a settings file")
+
     print("\nUpdates")
     st, state = c.req("GET", "/api/state")
     check(state["restart_needed"] is False, "no restart needed when the running copy matches the files")

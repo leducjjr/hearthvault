@@ -45,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "local-ai-chat"
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -1664,6 +1664,68 @@ def export_envelope(chats):
     return {"app": APP_ID, "version": VERSION, "exported": now(), "chats": chats}
 
 
+# --------------------------------------------------------------------------- settings transfer
+
+SETTINGS_KIND = "local-ai-chat-settings"
+# Settings that belong to one PC or are obsolete; never copied between PCs.
+LOCAL_SETTINGS = {"default_backend_id", "default_system_prompt"}
+
+
+def settings_export(store):
+    """Everything set up in Settings, to copy to another PC. No chats, no outbound log, no API keys."""
+    st = store.settings()
+    backends = store.backends(with_keys=True)
+    default = next((b["name"] for b in backends if str(b["id"]) == st.get("default_backend_id")), "")
+    return {
+        "app": APP_ID, "kind": SETTINGS_KIND, "version": VERSION, "exported": now(), "from_pc": socket.gethostname(),
+        "settings": {k: v for k, v in st.items() if k in DEFAULT_SETTINGS and k not in LOCAL_SETTINGS},
+        "default_backend": default,
+        "backends": [{"name": b["name"], "base_url": b["base_url"], "kind": b["kind"], "needs_key": bool(b["api_key"])}
+                     for b in backends],
+        "trusted_sites": [r["domain"] for r in store.site_list("trusted")],
+        "blocked_sites": [{"domain": r["domain"], "reason": r["reason"], "auto": bool(r["auto"])}
+                          for r in store.site_list("blocked")],
+    }
+
+
+def settings_import(store, data):
+    """Merges an exported settings file into this PC's settings. Returns a summary for the page."""
+    if data.get("kind") != SETTINGS_KIND:
+        raise ValueError("That file isn't a Local AI Chat settings export (use Export settings on the other PC).")
+    done = {"settings": 0, "backends_added": 0, "backends_updated": 0, "sites_added": 0, "need_keys": []}
+    values = {k: v for k, v in (data.get("settings") or {}).items()
+              if k in DEFAULT_SETTINGS and k not in LOCAL_SETTINGS and isinstance(v, (str, int))}
+    store.save_settings(values)
+    done["settings"] = len(values)
+    mine = {b["name"].lower(): b for b in store.backends(with_keys=True)}
+    for b in data.get("backends") or []:
+        if not isinstance(b, dict) or not b.get("name"):
+            continue
+        have = mine.get(b["name"].strip().lower())
+        if have:
+            store.save_backend({"name": have["name"], "base_url": b.get("base_url"), "kind": b.get("kind")}, have["id"])
+            done["backends_updated"] += 1
+        else:
+            store.save_backend({"name": b["name"], "base_url": b.get("base_url"), "kind": b.get("kind")})
+            done["backends_added"] += 1
+        if b.get("needs_key") and not (have and have["api_key"]):
+            done["need_keys"].append(b["name"])
+    default = (data.get("default_backend") or "").lower()
+    for b in store.backends():
+        if b["name"].lower() == default:
+            store.save_settings({"default_backend_id": b["id"]})
+    lists = [("trusted", d, "") for d in data.get("trusted_sites") or [] if isinstance(d, str)]
+    lists += [("blocked", d.get("domain", ""), d.get("reason", "")) for d in data.get("blocked_sites") or []
+              if isinstance(d, dict)]
+    for kind, domain, reason in lists:
+        try:
+            store.add_site(kind, domain, reason=reason)
+            done["sites_added"] += 1
+        except ValueError:
+            pass            # already on that list, or not a usable domain
+    return done
+
+
 # ------------------------------------------------------------------------------------- server
 
 class Handler(BaseHTTPRequestHandler):
@@ -1761,6 +1823,8 @@ class Handler(BaseHTTPRequestHandler):
         ("POST", r"/api/chats/(\d+)/send", "send"),
         ("GET", r"/api/chats/(\d+)/export", "export_chat"),
         ("GET", r"/api/export", "export_all"),
+        ("GET", r"/api/settings/export", "settings_export"),
+        ("POST", r"/api/settings/import", "settings_import"),
         ("GET", r"/api/search", "search"),
         ("GET", r"/api/websearch", "get_websearch"),
         ("POST", r"/api/websearch/setup", "websearch_setup"),
@@ -1944,6 +2008,13 @@ class Handler(BaseHTTPRequestHandler):
         if fmt == "json":
             return self.send_json(export_envelope([chat_json(self.store, chat, include)]), filename=base + ".json")
         self.send_text(chat_markdown(self.store, chat, include), "text/markdown; charset=utf-8", filename=base + ".md")
+
+    def api_settings_export(self):
+        name = safe_filename(f"Local AI Chat settings - {socket.gethostname()} - {now()[:10]}")
+        self.send_json(settings_export(self.store), filename=name + ".json")
+
+    def api_settings_import(self):
+        self.send_json(settings_import(self.store, self.body()))
 
     def api_export_all(self):
         """All chats, or the ones in ?ids=1,2,3, as one Markdown or JSON file."""

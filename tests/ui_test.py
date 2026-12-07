@@ -224,6 +224,19 @@ def main():
             check("fits in graphics memory" in label, "suggestions say whether they fit this PC: " + label)
             check("already downloaded" in (page.get_attribute("#mSuggest option[value='qwen3.5:9b']", "label") or ""),
                   "...and which are already downloaded")
+            # Settings export and import
+            page.goto(f"http://127.0.0.1:{port}/#/settings/data")
+            exp = page.evaluate("fetch('/api/settings/export').then(r => r.text())")
+            exp = exp.replace('"global_system_prompt": ""', '"global_system_prompt": "Imported prompt"')
+            page.set_input_files("#importFile", files=[{"name": "settings.json", "mimeType": "application/json",
+                                                        "buffer": exp.encode()}])
+            page.wait_for_function("document.querySelector('#toast').textContent.includes('Imported')")
+            check("Imported" in page.inner_text("#toast"), "Import settings reads the chosen file and says what it did")
+            page.goto(f"http://127.0.0.1:{port}/#/settings/globalprompt")
+            page.wait_for_timeout(300)
+            with store.connect() as db:
+                gp = db.execute("SELECT value FROM settings WHERE key='global_system_prompt'").fetchone()[0]
+            check(gp == "Imported prompt", "...and the settings are saved")
             app.ALLOW_PRIVATE_PAGES = False
             b.close()
     finally:

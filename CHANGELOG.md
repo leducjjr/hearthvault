@@ -4,6 +4,13 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.4.2:
+
+- **Copy settings to another PC**: Settings → Your data → **Export settings** saves backends, trusted and
+  do-not-use sites, prompts and defaults in one file; **Import settings** on the other PC adds them
+  (same-named backends are updated, nothing is added twice). Chats, the outbound log and API keys are
+  not included; the import says which backends need their key typed again.
+
 Version 0.4.1:
 
 - **Suggested models fit your PC**: Settings → Models reads your graphics card's memory and your RAM

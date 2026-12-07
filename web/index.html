@@ -246,6 +246,15 @@
       <p>Chats are saved on this PC in <code id="dataFile"></code></p>
       <p><a class="button" href="#/export">Export chats…</a> <a class="button" href="/api/export" download>Download all chats (.json)</a></p>
     </div>
+    <div class="panel">
+      <h3>Copy your settings to another PC</h3>
+      <p class="muted">Export settings saves your backends, trusted and do-not-use sites, prompts and defaults in one
+        file. On the other PC, Import settings adds them to what is there (same-named backends are updated). Chats,
+        the outbound log and API keys are not included: type keys again on each PC.</p>
+      <p><a class="button" href="/api/settings/export" download>Export settings</a>
+        <button type="button" id="importBtn">Import settings…</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden></p>
+    </div>
     </details>
     <details class="sect" id="sec-privacy" data-sect="privacy" open>
       <summary><h2>Privacy <span class="count" id="count-privacy"></span></h2></summary>
