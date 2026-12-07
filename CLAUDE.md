@@ -68,7 +68,8 @@ complete.
 - Tables have **sortable columns** (click the header) and a **type-to-filter** box: use
   `makeTable` in `web/app.js`.
 - Picklists are **type-to-filter** (`<input list=…>` + `<datalist>`), as the backend and model
-  pickers are.
+  pickers are. `showAllChoices` (wired to every `input[list]` in `wire()`) empties the box on focus so
+  the browser lists every choice, and restores it on blur; add new pickers to the static HTML.
 - No pop-up dialogs (`alert`/`confirm`/`prompt`): destructive buttons use `confirmClick`
   (click twice), messages use `toast`.
 

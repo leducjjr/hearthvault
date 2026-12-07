@@ -1184,7 +1184,28 @@ function route() {
   else newChat();
 }
 
+/* A browser only lists the <datalist> choices that match what is already in the box, so a picker
+   showing its current choice would list only that one. While the box has focus it is emptied (the
+   current choice stays visible as the placeholder) so every choice is listed; leaving it without
+   picking puts the choice back. */
+function showAllChoices(input) {
+  let kept = null, hint = input.placeholder;
+  input.addEventListener('focus', () => {
+    if (!input.value) return;
+    kept = input.value; hint = input.placeholder;
+    input.placeholder = kept; input.value = '';
+  });
+  input.addEventListener('blur', () => {
+    if (kept !== null && !input.value) input.value = kept;
+    input.placeholder = hint; kept = null;
+  });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && kept !== null) { input.value = kept; kept = null; input.blur(); }
+  });
+}
+
 function wire() {
+  document.querySelectorAll('input[list]').forEach(showAllChoices);
   window.addEventListener('hashchange', route);
   wireLayout();
   document.querySelectorAll('details.sect').forEach(d => d.addEventListener('toggle', saveSections));

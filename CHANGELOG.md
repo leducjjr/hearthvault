@@ -4,6 +4,12 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.4.3:
+
+- **Pickers list every choice**: clicking the Backend or Model box (and the other pickers) now lists
+  all the choices, not just the one already in the box (the browser filtered by it). The current choice
+  shows faintly while you look, and comes back if you leave without picking; Escape also puts it back.
+
 Version 0.4.2:
 
 - **Copy settings to another PC**: Settings → Your data → **Export settings** saves backends, trusted and

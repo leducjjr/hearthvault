@@ -224,6 +224,34 @@ def main():
             check("fits in graphics memory" in label, "suggestions say whether they fit this PC: " + label)
             check("already downloaded" in (page.get_attribute("#mSuggest option[value='qwen3.5:9b']", "label") or ""),
                   "...and which are already downloaded")
+            # pickers list every choice, not just the one already in the box
+            Demo.only_one = False
+            page.goto(f"http://127.0.0.1:{port}/#/new")
+            page.reload()
+            page.wait_for_function("document.querySelectorAll('#modelList option').length > 1")
+            first = page.eval_on_selector("#modelList option", "o => o.value")
+            page.fill("#modelInp", first)
+            page.dispatch_event("#modelInp", "change")
+            page.focus("#input")
+            current = page.input_value("#modelInp")
+            page.focus("#modelInp")
+            check(page.input_value("#modelInp") == "" and page.get_attribute("#modelInp", "placeholder") == current,
+                  "clicking a picker empties it so every choice is listed (the current one shows faintly)")
+            page.focus("#input")
+            check(page.input_value("#modelInp") == current, "...and leaving without picking puts the choice back")
+            others = page.eval_on_selector_all("#modelList option", "os => os.map(o => o.value)")
+            check(len(others) > 1, f"the model list has every model ({len(others)})")
+            other = next(m for m in others if m != current)
+            page.focus("#modelInp")
+            page.fill("#modelInp", other)
+            page.dispatch_event("#modelInp", "change")
+            page.focus("#input")
+            check(page.input_value("#modelInp") == other, "...while picking another one keeps it")
+            page.focus("#modelInp")
+            page.keyboard.press("Escape")
+            check(page.input_value("#modelInp") == other, "Escape puts the choice back too")
+            Demo.only_one = True
+
             # Settings export and import
             page.goto(f"http://127.0.0.1:{port}/#/settings/data")
             exp = page.evaluate("fetch('/api/settings/export').then(r => r.text())")
