@@ -1125,6 +1125,7 @@ async function openExport() {
   $('#exportParts').replaceChildren(...Object.entries(S.exportParts).map(([k, label]) =>
     el('label', { class: 'check' }, el('input', { type: 'checkbox', value: k, checked: include.includes(k), onchange: saveExportParts }), label)));
   exportRows = S.chats.map(c => ({ ...c }));
+  exportSel.clear();
   drawExportTable();
 }
 
@@ -1142,7 +1143,7 @@ async function saveExportParts() {
 function drawExportTable() {
   $('#exportTable').replaceChildren(makeTable({
     rows: exportRows, placeholder: 'Filter chats', empty: 'No chats yet.', sortKey: 'updated', sortDir: -1,
-    onDraw: list => { exportShown = list; },
+    onDraw: list => { exportShown = list; updateExportLink(); },
     columns: [
       { key: 'pick', label: '', sortable: false, value: () => '', render: r => el('input', {
         type: 'checkbox', 'aria-label': 'Export ' + r.title, checked: exportSel.has(r.id),
@@ -1156,11 +1157,17 @@ function drawExportTable() {
   updateExportLink();
 }
 
+// Delete only ever acts on ticked chats you can see (a filter can hide ticked ones).
+function exDeleteIds() { return exportShown.filter(r => exportSel.has(r.id)).map(r => r.id); }
+function exDeleteLabel() { const n = exDeleteIds().length; return n > 1 ? `Delete ${n} chats` : 'Delete selected'; }
+
 function updateExportLink() {
   const a = $('#exDownload');
   const fmt = (document.querySelector('input[name="exportFmt"]:checked') || {}).value || 'md';
   $('#exCount').textContent = `${exportSel.size} of ${exportRows.length} chats selected`;
   a.classList.toggle('disabled', !exportSel.size);
+  $('#exDelete').disabled = !exDeleteIds().length;
+  if (!$('#exDelete').dataset.armed) $('#exDelete').textContent = exDeleteLabel();
   const iso = v => v ? encodeURIComponent(new Date(v).toISOString()) : '';
   const from = $('#exFrom').value, to = $('#exTo').value;
   $('#exPeriodNote').textContent = from || to
@@ -1248,6 +1255,18 @@ function wire() {
   $('#expandAll').addEventListener('click', () => { document.querySelectorAll('details.sect').forEach(d => { d.open = true; }); saveSections(); });
   $('#exSelAll').addEventListener('click', () => { exportShown.forEach(r => exportSel.add(r.id)); drawExportTable(); });
   $('#exSelNone').addEventListener('click', () => { exportSel.clear(); drawExportTable(); });
+  $('#exDelete').addEventListener('click', e => confirmClick(e.currentTarget, exDeleteLabel(), async () => {
+    const ids = exDeleteIds();
+    if (!ids.length) return;
+    try {
+      const r = await api('POST', '/api/chats/delete', { ids });
+      toast(`${r.deleted} chat${r.deleted === 1 ? '' : 's'} deleted.`);
+      if (S.chat && ids.includes(S.chat.id)) S.chat = null;
+      exportSel.clear();
+      await openExport();
+      drawChatList();
+    } catch (err) { toast(err.message, true); }
+  }));
   document.querySelectorAll('input[name="exportFmt"]').forEach(i => i.addEventListener('change', updateExportLink));
   ['#exFrom', '#exTo'].forEach(sel => $(sel).addEventListener('change', updateExportLink));
   $('#exClear').addEventListener('click', () => { $('#exFrom').value = ''; $('#exTo').value = ''; updateExportLink(); });

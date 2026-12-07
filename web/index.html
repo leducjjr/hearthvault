@@ -85,9 +85,10 @@
 
   <!-- Export -->
   <section id="exportView" hidden>
-    <h1>Export chats</h1>
+    <h1>Export or delete chats</h1>
     <p class="muted">Pick the chats, choose what to include, and download one file. The Export buttons on each
-      chat use the same choices.</p>
+      chat use the same choices. <b>Delete selected</b> (click twice) deletes the ticked chats for good, so export
+      them first if you want to keep them.</p>
     <div class="panel">
       <h3>Include</h3>
       <div id="exportParts" class="checks"></div>
@@ -109,7 +110,8 @@
     <div class="row"><button id="exSelAll" type="button" class="small">Select all shown</button>
       <button id="exSelNone" type="button" class="small">Select none</button>
       <span id="exCount" class="muted"></span>
-      <a id="exDownload" class="button primary disabled" download>Download</a></div>
+      <a id="exDownload" class="button primary disabled" download>Download</a>
+      <button id="exDelete" type="button" class="danger" disabled>Delete selected</button></div>
     <div id="exportTable"></div>
   </section>
 

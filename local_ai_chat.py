@@ -45,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "local-ai-chat"
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -306,6 +306,10 @@ class Store:
     def delete_chat(self, chat_id):
         with self.connect() as c:
             c.execute("DELETE FROM chats WHERE id=?", (chat_id,))
+
+    def delete_chats(self, ids):
+        with self.connect() as c:
+            return sum(c.execute("DELETE FROM chats WHERE id=?", (int(i),)).rowcount for i in ids)
 
     def add_message(self, chat_id, role, content, **extra):
         cols = ["chat_id", "role", "content", "created"] + list(extra)
@@ -1843,6 +1847,7 @@ class Handler(BaseHTTPRequestHandler):
         ("GET", r"/api/chats/(\d+)", "get_chat"),
         ("PATCH", r"/api/chats/(\d+)", "patch_chat"),
         ("POST", r"/api/chats/(\d+)/fresh", "chat_fresh"),
+        ("POST", r"/api/chats/delete", "delete_chats"),
         ("POST", r"/api/chats/(\d+)/delete-earlier", "chat_delete_earlier"),
         ("DELETE", r"/api/chats/(\d+)", "delete_chat"),
         ("POST", r"/api/chats/(\d+)/send", "send"),
@@ -2015,6 +2020,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(404, "No such chat.")
         n = self.store.delete_earlier(cid)
         self.send_json(dict(self.store.chat(cid), deleted=n))
+
+    def api_delete_chats(self):
+        ids = self.body().get("ids")
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+            raise ValueError("Pick at least one chat to delete.")
+        self.send_json({"deleted": self.store.delete_chats(ids)})
 
     def api_delete_chat(self, cid):
         self.store.delete_chat(cid)

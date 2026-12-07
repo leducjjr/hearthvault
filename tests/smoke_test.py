@@ -462,6 +462,13 @@ def run(tmp):
     check(st == 200 and r["deleted"] == 10 and r["messages"] == [] and r["fresh_from"] == 0 and r["system_prompt"] == "Weather reports.",
           "the earlier messages can be deleted, keeping the chat and its settings")
     c.req("DELETE", f"/api/chats/{fc['id']}")
+    ids = [c.req("POST", "/api/chats", {"title": f"Bulk {i}"})[1]["id"] for i in range(3)]
+    st, r = c.req("POST", "/api/chats/delete", {"ids": ids[:2]})
+    left = {x["id"] for x in c.req("GET", "/api/chats")[1]}
+    check(st == 200 and r["deleted"] == 2 and ids[2] in left and not (set(ids[:2]) & left), "several chats can be deleted at once")
+    check(c.req("POST", "/api/chats/delete", {"ids": []})[0] == 400 and c.req("POST", "/api/chats/delete", {"ids": ["1; x"]})[0] == 400,
+          "...and an empty or odd list is refused")
+    c.req("DELETE", f"/api/chats/{ids[2]}")
 
     st, bad = c.req("POST", "/api/chats", {"backend_id": plain_id, "model": "broken"})
     st, ev = c.stream(bad["id"], {"content": "hi"})

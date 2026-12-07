@@ -4,6 +4,12 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.5.1:
+
+- **Delete several chats at once**: on the Export screen (now "Export or delete chats"), tick the chats
+  and click **Delete selected** twice. Only ticked chats you can see are deleted (a filter can't hide one
+  that would go too), and the ticks are cleared each time the screen opens.
+
 Version 0.5.0:
 
 - **Start fresh** (button at the top of a chat): your next question is answered without the model

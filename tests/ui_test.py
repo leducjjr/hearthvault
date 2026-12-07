@@ -224,6 +224,26 @@ def main():
             check("fits in graphics memory" in label, "suggestions say whether they fit this PC: " + label)
             check("already downloaded" in (page.get_attribute("#mSuggest option[value='qwen3.5:9b']", "label") or ""),
                   "...and which are already downloaded")
+            # delete several chats from the Export screen
+            for i in range(2):
+                page.evaluate(f"fetch('/api/chats', {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify({{title: 'Throwaway {i}'}})}})")
+            page.goto(f"http://127.0.0.1:{port}/#/export")
+            page.wait_for_selector("#exportTable tbody tr")
+            before = page.locator("#exportTable tbody tr").count()
+            page.fill("#exportTable input[type=search]", "Throwaway")
+            page.click("#exSelAll")
+            page.fill("#exportTable input[type=search]", "zzz-nothing")
+            check(page.is_disabled("#exDelete"), "ticked chats hidden by the filter can't be deleted")
+            page.fill("#exportTable input[type=search]", "Throwaway")
+            check(page.inner_text("#exDelete") == "Delete 2 chats", "the delete button says how many chats are ticked: ")
+            page.click("#exDelete")
+            check("again" in page.inner_text("#exDelete"), "...asks for a second click")
+            page.click("#exDelete")
+            page.wait_for_function("!document.querySelector('#exportTable').innerText.includes('Throwaway')", timeout=5000)
+            check(page.locator("#exportTable tbody tr").count() == before - 2, "...only the ticked ones")
+            check("Throwaway" not in page.inner_text("#exportTable") and "Throwaway" not in page.inner_text("#chatList"),
+                  "...and deletes them (also from the sidebar) ")
+
             # Start fresh
             page.goto(f"http://127.0.0.1:{port}/#/chat/1")
             page.wait_for_selector("#messages .msg")
