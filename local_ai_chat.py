@@ -45,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "local-ai-chat"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -394,8 +394,16 @@ class Store:
                 raise KeyError("No such site.")
 
     def delete_site(self, kind, site_id):
+        self.delete_sites(kind, [site_id])
+
+    def delete_sites(self, kind, ids):
         with self.connect() as c:
-            c.execute(f"DELETE FROM {self.SITE_LISTS[kind]} WHERE id=?", (site_id,))
+            c.executemany(f"DELETE FROM {self.SITE_LISTS[kind]} WHERE id=?", [(int(i),) for i in ids])
+
+    def delete_requests(self, ids):
+        """Removes rows from the outbound log (the log is a record for the user; clearing it is their call)."""
+        with self.connect() as c:
+            c.executemany("DELETE FROM requests WHERE id=?", [(int(i),) for i in ids])
 
     def site_for(self, kind, url):
         """The domain on this list that covers the address, or None."""
@@ -1521,6 +1529,8 @@ class Handler(BaseHTTPRequestHandler):
         ("POST", r"/api/sites/(trusted|blocked)", "post_site"),
         ("PUT", r"/api/sites/(trusted|blocked)/(\d+)", "put_site"),
         ("DELETE", r"/api/sites/(trusted|blocked)/(\d+)", "delete_site"),
+        ("POST", r"/api/sites/(trusted|blocked)/delete", "delete_sites"),
+        ("POST", r"/api/requests/delete", "delete_requests"),
     ]
 
     def route(self):
@@ -1741,6 +1751,20 @@ class Handler(BaseHTTPRequestHandler):
     def api_put_site(self, kind, site_id):
         self.store.update_site(kind, site_id, self.body().get("domain", ""))
         self.send_json(self.store.site_list(kind))
+
+    def bulk_ids(self):
+        ids = self.body().get("ids")
+        if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
+            raise ValueError("Send the ids to delete as a list of numbers.")
+        return ids
+
+    def api_delete_sites(self, kind):
+        self.store.delete_sites(kind, self.bulk_ids())
+        self.send_json(self.store.site_list(kind))
+
+    def api_delete_requests(self):
+        self.store.delete_requests(self.bulk_ids())
+        self.send_json(self.store.requests())
 
     def api_delete_site(self, kind, site_id):
         self.store.delete_site(kind, site_id)

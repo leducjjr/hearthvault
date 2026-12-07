@@ -245,6 +245,35 @@ function makeTable({ columns, rows, placeholder = 'Type to filter', onRowClick, 
   }
   filter.addEventListener('input', draw);
   draw();
+  wrap.redraw = draw;
+  return wrap;
+}
+
+// A makeTable with tick boxes and bulk delete. deleteIds(ids) does the deleting; noun names the rows.
+function bulkTable(opts, { deleteIds, noun }) {
+  const sel = new Set();
+  let shown = [];
+  const bar = el('div', { class: 'row bulk' });
+  const table = makeTable({
+    ...opts,
+    onDraw: list => { shown = list; drawBar(); },
+    columns: [{ key: 'pick', label: '', sortable: false, value: () => '', render: r => el('input', {
+      type: 'checkbox', 'aria-label': 'Select', checked: sel.has(r.id),
+      onchange: e => { if (e.target.checked) sel.add(r.id); else sel.delete(r.id); drawBar(); } }) }, ...opts.columns],
+  });
+  function drawBar() {
+    const label = `Delete selected (${sel.size})`;
+    bar.replaceChildren(
+      el('button', { type: 'button', class: 'small', disabled: !shown.length, onclick: () => { shown.forEach(r => sel.add(r.id)); table.redraw(); } },
+        `Select all ${shown.length} shown`),
+      el('button', { type: 'button', class: 'small', disabled: !sel.size, onclick: () => { sel.clear(); table.redraw(); } }, 'Select none'),
+      el('button', { type: 'button', class: 'small danger', disabled: !sel.size, onclick: e => confirmClick(e.target, label, async () => {
+        const n = sel.size;
+        try { await deleteIds([...sel]); toast(`Deleted ${n} ${n === 1 ? noun : (noun.endsWith('y') ? noun.slice(0, -1) + 'ies' : noun + 's')}.`); }
+        catch (err) { toast(err.message, true); }
+      }) }, label));
+  }
+  const wrap = el('div', {}, bar, table);
   return wrap;
 }
 
@@ -905,7 +934,9 @@ async function drawSites(kind) {
       try { await api('DELETE', `/api/sites/${kind}/${r.id}`); toast(ui.removed(r.domain)); drawSites(kind); }
       catch (err) { toast(err.message, true); }
     }) }, 'Delete')) });
-  $(ui.table).replaceChildren(makeTable({ rows, placeholder: ui.filter, empty: ui.empty, sortKey: 'domain', columns, limit: 15 }));
+  $(ui.table).replaceChildren(bulkTable({ rows, placeholder: ui.filter, empty: ui.empty, sortKey: 'domain', columns, limit: 15 }, {
+    noun: 'site', deleteIds: async ids => { await api('POST', `/api/sites/${kind}/delete`, { ids }); drawSites(kind); },
+  }));
   setCount(kind, rows.length);
 }
 
@@ -933,7 +964,7 @@ async function drawRequests() {
   try { rows = await api('GET', '/api/requests'); } catch (e) { toast(e.message, true); }
   const KIND = { search: 'Search', page: 'Read page', setup: 'Setup download' };
   setCount('requests', rows.length);
-  $('#requestTable').replaceChildren(makeTable({
+  $('#requestTable').replaceChildren(bulkTable({
     rows, placeholder: 'Filter requests', empty: 'Nothing has been sent yet.', sortKey: 'created', sortDir: -1, limit: 20,
     columns: [
       { key: 'created', label: 'When', nowrap: true, render: r => when(r.created) },
@@ -944,7 +975,7 @@ async function drawRequests() {
       { key: 'chat_title', label: 'Chat', render: r => r.chat_id ? el('a', { href: `#/chat/${r.chat_id}`, class: 'ellip', title: r.chat_title || 'Deleted chat' }, r.chat_title || 'Deleted chat') : '' },
       { key: 'duration_ms', label: 'Time', nowrap: true, value: r => r.duration_ms ? (r.duration_ms / 1000).toFixed(1) + ' s' : '', sort: r => r.duration_ms },
     ],
-  }));
+  }, { noun: 'log entry', deleteIds: async ids => { await api('POST', '/api/requests/delete', { ids }); drawRequests(); } }));
 }
 
 /* ---- collapsible Settings sections ---- */

@@ -4,6 +4,11 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.3.1:
+
+- **Bulk delete** in Settings: Trusted sites, Do-not-use sites and Outbound requests have tick boxes,
+  **Select all shown** (respects the filter box), **Select none** and **Delete selected** (click twice).
+
 Version 0.3.0: report chats, layout and export.
 
 - **Fixed: a chat's own system prompt was ignored** by some models (Qwen among them), which only read the

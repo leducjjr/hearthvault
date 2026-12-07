@@ -791,6 +791,18 @@ def run(tmp):
     check(all(x["domain"] != "old-blocked.example" for x in b), "sites added automatically come off the do-not-use list after 30 days")
     app.ALLOW_PRIVATE_PAGES = False
 
+    print("\nBulk deletion")
+    for d in ("one.example", "two.example", "three.example"):
+        c.req("POST", "/api/sites/blocked", {"domain": d})
+    ids = [x["id"] for x in c.req("GET", "/api/sites/blocked")[1] if x["domain"] in ("one.example", "two.example")]
+    st, left = c.req("POST", "/api/sites/blocked/delete", {"ids": ids})
+    check(st == 200 and [x["domain"] for x in left] == ["three.example"], "several do-not-use sites can be deleted at once")
+    c.req("POST", "/api/sites/blocked/delete", {"ids": [x["id"] for x in left]})
+    check(c.req("POST", "/api/sites/trusted/delete", {"ids": "all"})[0] == 400, "bulk deletion needs a list of ids")
+    st, log = c.req("GET", "/api/requests")
+    st, after = c.req("POST", "/api/requests/delete", {"ids": [r["id"] for r in log[:3]]})
+    check(st == 200 and len(after) == len(log) - 3, "outbound log entries can be deleted in bulk")
+
     print("\nDatabase upgrade")
     old = tmp / "old" / "chats.db"
     old.parent.mkdir()

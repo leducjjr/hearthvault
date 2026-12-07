@@ -121,7 +121,8 @@ chat view (`send` reads the NDJSON stream and re-renders with `requestAnimationF
 `refreshChat` reloads from the server afterwards), search view, settings view (web search panel polls setup progress; outbound requests table), web
 tool cards (`toolCard`, `fillToolState`, `decide`; page cards offer Always allow / Never use),
 site lists (`drawSites`, `wireSiteForm`, `SITE_UI`), collapsible Settings (`details.sect`,
-`restoreSections`, `setCount`; `makeTable({limit})` shows "Show all"), the export screen (`openExport`),
+`restoreSections`, `setCount`; `makeTable({limit})` shows "Show all"; `bulkTable` adds tick boxes and
+Delete selected, backed by `POST /api/sites/<kind>/delete` and `/api/requests/delete`), the export screen (`openExport`),
 layout (`wireLayout`: sidebar drag handle, Wide view), `newChat` copying the open chat's settings (setting
 `new_chat_copies`), hash routing (`#/new`, `#/chat/ID[/mID]`, `#/search?q=`, `#/settings[/section]`,
 `#/export`).
