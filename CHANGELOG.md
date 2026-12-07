@@ -8,7 +8,8 @@ Version 0.5.1:
 
 - **Delete several chats at once**: on the Export screen (now "Export or delete chats"), tick the chats
   and click **Delete selected** twice. Only ticked chats you can see are deleted (a filter can't hide one
-  that would go too), and the ticks are cleared each time the screen opens.
+  that would go too), and the ticks are cleared each time the screen opens. A note by the buttons says so, and
+  that deleting can't be undone (download first to keep a copy).
 
 Version 0.5.0:
 

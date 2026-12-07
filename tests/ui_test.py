@@ -234,6 +234,7 @@ def main():
             page.click("#exSelAll")
             page.fill("#exportTable input[type=search]", "zzz-nothing")
             check(page.is_disabled("#exDelete"), "ticked chats hidden by the filter can't be deleted")
+            check("can't be undone" in page.inner_text("#exDeleteNote"), "the screen warns that deleting is permanent")
             page.fill("#exportTable input[type=search]", "Throwaway")
             check(page.inner_text("#exDelete") == "Delete 2 chats", "the delete button says how many chats are ticked: ")
             page.click("#exDelete")
