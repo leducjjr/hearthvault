@@ -7,7 +7,7 @@ Python packages from pypi.org). Not part of smoke_test.py.
 Run:  python tests/searxng_test.py
       Also run it with PATH emptied (no git), as most Windows PCs have no git:
       PATH= /usr/bin/python3 tests/searxng_test.py
-      LOCAL_AI_CHAT_SEARXNG_ZIP=path/to/searxng.zip python tests/searxng_test.py   (use a local copy)
+      HEARTHVAULT_SEARXNG_ZIP=path/to/searxng.zip python tests/searxng_test.py   (use a local copy)
 """
 
 import shutil
@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import local_ai_chat as app  # noqa: E402
+import hearthvault as app  # noqa: E402
 
 FAILS = []
 
@@ -60,9 +60,9 @@ def main():
         m.ensure_running()
         check(m.running(), "it starts again when a search needs it (port %s, before %s)" % (m.port, old_port))
         p = m.proc
-        p.stdin.close()            # what happens when Local AI Chat itself closes
+        p.stdin.close()            # what happens when Hearthvault itself closes
         p.wait(15)
-        check(p.poll() is not None, "it stops by itself when Local AI Chat closes")
+        check(p.poll() is not None, "it stops by itself when Hearthvault closes")
         m.remove()
         check(not m.root.exists() and m.status()["state"] == "not_installed", "Remove deletes it")
         logged = {r["target"] for r in store.requests()}

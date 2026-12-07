@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Local AI Chat</title>
+<title>Hearthvault</title>
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
 <aside id="side">
-  <div class="brand"><img src="/logo.svg" alt="" width="28" height="28"><span>Local AI Chat</span></div>
+  <div class="brand"><img src="/logo.svg" alt="" width="28" height="28"><span>Hearthvault</span></div>
   <button id="newChat" class="primary wide" type="button">+ New chat</button>
   <input id="chatFilter" type="search" placeholder="Filter chats (Enter: search messages)" aria-label="Filter chats">
   <nav id="chatList" aria-label="Chats"></nav>
@@ -24,8 +24,8 @@
 <div id="sideHandle" role="separator" aria-orientation="vertical" aria-label="Drag to resize the chat list" title="Drag to resize. Double-click to reset."></div>
 <main>
   <div id="restartBanner" class="banner" role="alert" hidden>
-    Local AI Chat was updated. To use the new version, close the <b>Local AI Chat</b> window (it is
-    minimized on your taskbar) and start Local AI Chat again.
+    Hearthvault was updated. To use the new version, close the <b>Hearthvault</b> window (it is
+    minimized on your taskbar) and start Hearthvault again.
   </div>
   <!-- Chat -->
   <section id="chatView">
@@ -172,7 +172,7 @@
       <div id="wManaged">
         <p class="muted">SearXNG is free, open-source search that runs on this PC and asks several search engines
           for you, without an account or cookies. The engines still see the search words and your internet address.
-          Setting it up downloads about 60 MB and takes a few minutes; Local AI Chat then starts and stops it for you.</p>
+          Setting it up downloads about 60 MB and takes a few minutes; Hearthvault then starts and stops it for you.</p>
         <p id="wState"></p>
         <div class="row" id="wButtons"></div>
         <pre id="wSteps" hidden></pre>
@@ -215,7 +215,7 @@
     </details>
     <details class="sect" id="sec-requests" data-sect="requests" open>
       <summary><h2>Outbound requests <span class="count" id="count-requests"></span></h2></summary>
-    <p class="muted">Everything Local AI Chat sent out to the web: searches, pages it read, and the downloads for
+    <p class="muted">Everything Hearthvault sent out to the web: searches, pages it read, and the downloads for
       private search. (Chats with a backend on the internet aren't listed here; their badge says Internet.)</p>
     <div id="requestTable"></div>
     </details>
@@ -264,7 +264,7 @@
     <details class="sect" id="sec-privacy" data-sect="privacy" open>
       <summary><h2>Privacy <span class="count" id="count-privacy"></span></h2></summary>
     <div class="panel">
-      <p>This page only talks to the Local AI Chat program on this PC. Your browser is told not to let it
+      <p>This page only talks to the Hearthvault program on this PC. Your browser is told not to let it
         contact any other site, so it has no fonts, scripts or analytics from the internet.</p>
       <p>Your messages go only to the backend you pick for each chat. The badge next to the chat title says where
         that is: <span class="badge local">This PC</span> <span class="badge network">Your network</span>

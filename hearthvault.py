@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT  (see LICENSE)
 """
-Local AI Chat: a private chat interface for self-hosted AI.
+Hearthvault: a private home AI (formerly "Local AI Chat"), for self-hosted models.
 
 Works with any backend that offers the OpenAI-compatible chat API: Ollama, LM Studio, the
 llama.cpp server, vLLM, LocalAI, Jan and others. Chats are kept in a SQLite file on this PC.
 
-Run:   python local_ai_chat.py            (opens http://127.0.0.1:8765 in your browser)
+Run:   python hearthvault.py            (opens http://127.0.0.1:8765 in your browser)
 Web search (optional, per chat, every request approved by you) uses a private SearXNG that this
 program can install and run for you, or a SearXNG server you already have.
 Options: --port N  --data-dir PATH  --no-browser  --version
@@ -44,8 +44,9 @@ from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-APP_ID = "local-ai-chat"
-VERSION = "0.5.2"
+APP_ID = "hearthvault"
+OLD_APP_IDS = ("local-ai-chat",)      # the name before 0.6.0: its exports and settings files still import
+VERSION = "0.6.0"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -851,7 +852,7 @@ WEB_NOTE = ("Today is {date}. You can use two tools: web_search and read_page. U
             "When your answer uses web information, list the sources with their addresses at the end.")
 
 PROVIDERS = {"searxng": "Private search on this PC (SearXNG)", "searxng_url": "Your SearXNG server"}
-SEARXNG_ZIP = os.environ.get("LOCAL_AI_CHAT_SEARXNG_ZIP",
+SEARXNG_ZIP = os.environ.get("HEARTHVAULT_SEARXNG_ZIP") or os.environ.get("LOCAL_AI_CHAT_SEARXNG_ZIP",
                              "https://github.com/searxng/searxng/archive/refs/heads/master.zip")
 MAX_TOOL_ROUNDS = 5
 APPROVAL_TIMEOUT = 600          # seconds to wait for Allow or Deny
@@ -1163,7 +1164,7 @@ class SearxManager:
     def _install(self):
         if not self.python_ok():
             raise WebError(f"Private search needs Python 3.10 or newer; this PC has {sys.version.split()[0]}. "
-                           "Run the Local AI Chat installer again: it installs a newer Python.")
+                           "Run the Hearthvault installer again: it installs a newer Python.")
         self.stop()
         self.root.mkdir(parents=True, exist_ok=True)
         self.say("Downloading SearXNG (the newest version) from GitHub...")
@@ -1225,7 +1226,7 @@ class SearxManager:
         f = self.root / "src" / "searx" / "version_frozen.py"
         if f.parent.is_dir() and not f.is_file():
             stamp = (self.info().get("installed") or now())[:10].replace("-", ".")
-            f.write_text(f'# Written by Local AI Chat (no git on this PC).\nVERSION_STRING = "{stamp}"\n'
+            f.write_text(f'# Written by Hearthvault (no git on this PC).\nVERSION_STRING = "{stamp}"\n'
                          f'VERSION_TAG = "{stamp}"\nDOCKER_TAG = ""\n'
                          'GIT_URL = "https://github.com/searxng/searxng"\nGIT_BRANCH = "master"\n', "utf-8")
 
@@ -1307,10 +1308,10 @@ class SearxManager:
         self.steps, self.error, self.port = [], "", None
 
 
-SEARX_SETTINGS = """# Written by Local AI Chat each time private search starts. Changes here are replaced.
+SEARX_SETTINGS = """# Written by Hearthvault each time private search starts. Changes here are replaced.
 use_default_settings: true
 general:
-  instance_name: "Local AI Chat search"
+  instance_name: "Hearthvault search"
   enable_metrics: false
 server:
   bind_address: "127.0.0.1"
@@ -1325,7 +1326,7 @@ valkey:
   url: false
 """
 
-SEARX_RUNNER = """# Written by Local AI Chat: starts SearXNG for this PC only.
+SEARX_RUNNER = """# Written by Hearthvault: starts SearXNG for this PC only.
 import os
 import sys
 import threading
@@ -1347,7 +1348,7 @@ if not hasattr(os, "getuid"):
 
 
 def watch_parent():
-    # Local AI Chat keeps our stdin open. When it closes (the program stopped), stop too.
+    # Hearthvault keeps our stdin open. When it closes (the program stopped), stop too.
     # os.read on the raw handle: a buffered read here would block Python's own shutdown.
     try:
         while os.read(0, 1024):
@@ -1361,9 +1362,9 @@ threading.Thread(target=watch_parent, daemon=True).start()
 try:
     from searx.webapp import run
     run()
-    print("LOCAL-AI-CHAT: SearXNG stopped on its own.", flush=True)
+    print("HEARTHVAULT: SearXNG stopped on its own.", flush=True)
 except BaseException:
-    print("LOCAL-AI-CHAT-ERROR", flush=True)
+    print("HEARTHVAULT-ERROR", flush=True)
     traceback.print_exc()
     sys.stdout.flush()
     sys.stderr.flush()
@@ -1379,9 +1380,9 @@ def startup_error(log_path, start=0):
             lines = f.read().decode("utf-8", "replace").splitlines()
     except OSError:
         return "its log file couldn't be read."
-    if "LOCAL-AI-CHAT-ERROR" in lines:
+    if "HEARTHVAULT-ERROR" in lines:
         tb = []
-        for line in lines[len(lines) - 1 - lines[::-1].index("LOCAL-AI-CHAT-ERROR") + 1:]:
+        for line in lines[len(lines) - 1 - lines[::-1].index("HEARTHVAULT-ERROR") + 1:]:
             if line.startswith("Fatal Python error"):
                 break
             if line.strip():
@@ -1557,7 +1558,7 @@ def chat_markdown(store, chat, include=None, heading="#", period=None):
     sub = heading + "##"
     out = [f"{heading} {chat['title']}", ""]
     if "times" in include:
-        out.append(f"- Exported: {now()} from Local AI Chat {VERSION}")
+        out.append(f"- Exported: {now()} from Hearthvault {VERSION}")
     used = models_used(chat)
     out += [f"- Backend: {name}" + (f" ({url})" if url else ""), f"- Model: {chat['model'] or '(not set)'}"]
     if used and used != [chat["model"]]:
@@ -1693,7 +1694,7 @@ def export_envelope(chats):
 
 # --------------------------------------------------------------------------- settings transfer
 
-SETTINGS_KIND = "local-ai-chat-settings"
+SETTINGS_KIND = "hearthvault-settings"
 # Settings that belong to one PC or are obsolete; never copied between PCs.
 LOCAL_SETTINGS = {"default_backend_id", "default_system_prompt", "default_model"}   # models depend on each PC
 
@@ -1717,8 +1718,8 @@ def settings_export(store):
 
 def settings_import(store, data):
     """Merges an exported settings file into this PC's settings. Returns a summary for the page."""
-    if data.get("kind") != SETTINGS_KIND:
-        raise ValueError("That file isn't a Local AI Chat settings export (use Export settings on the other PC).")
+    if data.get("kind") not in (SETTINGS_KIND,) + tuple(f"{a}-settings" for a in OLD_APP_IDS):
+        raise ValueError("That file isn't a Hearthvault settings export (use Export settings on the other PC).")
     done = {"settings": 0, "backends_added": 0, "backends_updated": 0, "sites_added": 0, "need_keys": []}
     values = {k: v for k, v in (data.get("settings") or {}).items()
               if k in DEFAULT_SETTINGS and k not in LOCAL_SETTINGS and isinstance(v, (str, int))}
@@ -2058,7 +2059,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_text(chat_markdown(self.store, chat, include), "text/markdown; charset=utf-8", filename=base + ".md")
 
     def api_settings_export(self):
-        name = safe_filename(f"Local AI Chat settings - {socket.gethostname()} - {now()[:10]}")
+        name = safe_filename(f"Hearthvault settings - {socket.gethostname()} - {now()[:10]}")
         self.send_json(settings_export(self.store), filename=name + ".json")
 
     def api_settings_import(self):
@@ -2079,9 +2080,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.error(400, "None of those chats have messages in that period.")
         fmt = (self.query.get("format") or ["json"])[0]
         what = "all chats" if not ids else (f"{len(chats)} chats" if len(chats) != 1 else safe_filename(chats[0]["title"]))
-        name = f"Local AI Chat - {what} - {now()[:10]}"
+        name = f"Hearthvault - {what} - {now()[:10]}"
         if fmt == "md":
-            body = f"# Local AI Chat export\n\n- {len(chats)} chat{'' if len(chats) == 1 else 's'}, exported {now()} (Local AI Chat {VERSION})\n"
+            body = f"# Hearthvault export\n\n- {len(chats)} chat{'' if len(chats) == 1 else 's'}, exported {now()} (Hearthvault {VERSION})\n"
             if period:
                 body += f"- Only messages {period_text(period)}\n"
             body += "".join("\n\n" + "=" * 60 + "\n\n" + chat_markdown(self.store, c, include, heading="#", period=period)
@@ -2486,7 +2487,7 @@ class Handler(BaseHTTPRequestHandler):
                 break
             if rounds >= MAX_TOOL_ROUNDS:
                 offer_tools = False      # one last round without tools, so the model must answer
-                history.append({"role": "user", "content": "(From Local AI Chat: please answer now with what you "
+                history.append({"role": "user", "content": "(From Hearthvault: please answer now with what you "
                                                            "have; no more searches or pages.)"})
         t1 = time.monotonic()
 
@@ -2553,7 +2554,7 @@ def serve(port=DEFAULT_PORT, data_dir=None, open_browser=True, ready=None):
     data_dir = Path(data_dir) if data_dir else SCRIPT_DIR / "data"
     store = Store(data_dir / "chats.db")
     if already_running(port):
-        print(f"Local AI Chat is already running: http://127.0.0.1:{port}")
+        print(f"Hearthvault is already running: http://127.0.0.1:{port}")
         if open_browser:
             webbrowser.open(f"http://127.0.0.1:{port}/")
         return None
@@ -2575,7 +2576,7 @@ def serve(port=DEFAULT_PORT, data_dir=None, open_browser=True, ready=None):
         sys.exit(f"Ports {port}-{port + 9} are all busy. Try --port with another number.")
     httpd.daemon_threads = True
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
-    print(f"Local AI Chat {VERSION} is running at {url}")
+    print(f"Hearthvault {VERSION} is running at {url}")
     print(f"Chats are saved in {store.path}")
     print("Close this window (or press Ctrl+C) to stop it.")
     if searx.installed() and store.settings()["web_provider"] == "searxng":
@@ -2595,14 +2596,14 @@ def serve(port=DEFAULT_PORT, data_dir=None, open_browser=True, ready=None):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Local AI Chat: a private chat page for self-hosted AI.")
+    ap = argparse.ArgumentParser(description="Hearthvault: a private chat page for self-hosted AI.")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port on this PC (default {DEFAULT_PORT})")
     ap.add_argument("--data-dir", help="folder for chats.db (default: the data folder next to this script)")
     ap.add_argument("--no-browser", action="store_true", help="don't open the browser")
-    ap.add_argument("--version", action="version", version=f"Local AI Chat {VERSION}")
+    ap.add_argument("--version", action="version", version=f"Hearthvault {VERSION}")
     args = ap.parse_args(argv)
     if not (WEB_DIR / "index.html").is_file():
-        sys.exit(f"The web folder is missing ({WEB_DIR}). Keep local_ai_chat.py and its web folder together.")
+        sys.exit(f"The web folder is missing ({WEB_DIR}). Keep hearthvault.py and its web folder together.")
     serve(args.port, args.data_dir, not args.no_browser)
 
 

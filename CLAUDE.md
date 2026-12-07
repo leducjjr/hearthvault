@@ -2,7 +2,8 @@
 
 ## What this project is
 
-Repo: `leducjjr/local-ai-chat`. A private chat page for self-hosted AI (Ollama first, but any
+Repo: `leducjjr/hearthvault` (renamed from `local-ai-chat` in 0.6.0; site hearthvault.org). The home
+AI: a private chat page for self-hosted AI (Ollama first, but any
 OpenAI-compatible backend: LM Studio, llama.cpp server, vLLM, LocalAI, Jan). Written from scratch;
 Open WebUI is credited as inspiration only (README Acknowledgements). License: MIT.
 
@@ -14,7 +15,7 @@ complete.
 ## Hard rules
 
 - **Nothing leaves the PC unless the user picks a backend that is elsewhere.** The server binds
-  `127.0.0.1` only. The page's CSP (`CSP` in `local_ai_chat.py`) allows only `'self'`: no CDNs,
+  `127.0.0.1` only. The page's CSP (`CSP` in `hearthvault.py`) allows only `'self'`: no CDNs,
   fonts, analytics or remote images (Markdown pictures render as links). Don't loosen it.
 - **Other sites must not be able to drive the app:** `allowed_host` (DNS rebinding) and
   `allowed_origin` (Origin must be ours; POST/PUT/PATCH must be `application/json`); no CORS.
@@ -37,7 +38,7 @@ complete.
 - **Private search (SearXNG) is downloaded at run time, never committed** (AGPL). `SearxManager`
   installs it into `data/searxng` (zip from GitHub, venv, `pip install -r requirements.txt`),
   writes `settings.yml` (127.0.0.1, JSON on, limiter off, own secret) and `runner.py` (a `pwd` shim
-  for Windows; exits when its stdin closes, so it dies with Local AI Chat) and
+  for Windows; exits when its stdin closes, so it dies with Hearthvault) and
   `searx/version_frozen.py` (otherwise SearXNG runs `git` at start and crashes on PCs without git).
   Run `tests/searxng_test.py` with an empty PATH to check it works without git. It must stay usable by
   non-technical people: no Docker, no command line, progress shown in Settings. The Windows side is
@@ -49,11 +50,16 @@ complete.
 - **API keys never reach the page** (`Store.backends` drops them; exports leave them out).
 - **Standard library only**, Python 3.9+. Plain HTML/CSS/JS in `web/`, no build step, no libraries.
   If a library is ever needed, vendor it and list it in `THIRD_PARTY_NOTICES.md`.
+- **The old name, Local AI Chat, must keep working where it touches users:** `OLD_APP_IDS` (settings
+  files of kind `local-ai-chat-settings` import), `Stop-RunningCopy` stops either app id, and both
+  installers move an old install's `data` folder into the Hearthvault folder and remove the old program
+  files and shortcuts (`Find-OldInstall` / `Move-OldInstall` in `install.ps1`, `OLD` in `install.sh`).
+  Page prefs keep their `lac.` localStorage prefix on purpose.
 - File names users download keep only letters, digits, spaces and `. _ -` (`safe_filename`).
 - Installers: `install.ps1` must stay ASCII and work in Windows PowerShell 5.1
   (`$ErrorActionPreference='Continue'`). PowerShell can't run in the dev workspace, so ask the owner
   to check it on Windows after changes. The default Windows install folder is
-  `%LOCALAPPDATA%\Programs\Local AI Chat`, deliberately not Documents (OneDrive + SQLite on two PCs
+  `%LOCALAPPDATA%\Programs\Hearthvault`, deliberately not Documents (OneDrive + SQLite on two PCs
   can corrupt the database). `$Files` in `install.ps1` and `FILES` in `install.sh` must list every
   file the program needs.
 - Run `python tests/smoke_test.py` after every change and add a check for every fix or feature.
@@ -75,7 +81,7 @@ complete.
 
 ## Architecture
 
-`local_ai_chat.py` (top to bottom):
+`hearthvault.py` (top to bottom):
 
 1. **Store**: SQLite (`data/chats.db`, WAL). `MIGRATIONS` adds new columns to older databases.
    Tables `meta`, `settings`, `backends`, `chats` (with `web`, `think`, `use_global`, `fresh_from`:
@@ -108,7 +114,7 @@ complete.
    `export_include`), optional period (`from`/`to` ISO times, `parse_time`, `in_period`, `period_text`;
    chats with no messages in it are skipped), `models_used` (also in the chats list), `chat_markdown(include)` (thinking in a folded `<details>`), `chat_json(include)`,
    `export_envelope`; `/api/export?ids=&format=md|json&include=` for selections. Settings transfer:
-   `settings_export` / `settings_import` (kind `local-ai-chat-settings`; no keys, no chats, not
+   `settings_export` / `settings_import` (kind `hearthvault-settings`; no keys, no chats, not
    `LOCAL_SETTINGS`; backends matched by name, default backend by name, sites added via `add_site`),
    `/api/settings/export`, `POST /api/settings/import`.
 4. **Handler**: routes in `ROUTES`. `api_send` saves the user message, streams NDJSON lines
@@ -153,9 +159,12 @@ the outbound log and the database upgrade). It also runs
 `tests/markdown_test.js` when Node.js is installed and `tests/ui_test.py` (browser checks with
 Playwright, using the `Demo` backend from `make_screenshots.py`; skipped without Playwright). Add
 a browser check there for page-only bugs. `tests/searxng_test.py` installs, starts, stops and
-removes the real private search (slow; set `LOCAL_AI_CHAT_SEARXNG_ZIP` to use a local zip).
+removes the real private search (slow; set `HEARTHVAULT_SEARXNG_ZIP` to use a local zip).
 
 ## Roadmap
 
-[`docs/ROADMAP.md`](docs/ROADMAP.md). Done: v0.2.0 web search. Planned: a local memory database (v3; shared through OneDrive with one log file per machine, each memory
-recording its machine and a general or machine-specific scope; see the roadmap), side-by-side model comparison.
+[`docs/ROADMAP.md`](docs/ROADMAP.md). Vision: Hearthvault is the household's home AI on one hub PC; other
+machines (later phones, through a private VPN like WireGuard/Tailscale) use it in a browser with device
+pairing. OneDrive sharing was dropped (not everyone has it; it's a cloud). Next: memories on one machine
+(v3: model proposes, owner approves; household / machine / person scope; records the machine), then the
+hub, then remote access, then side-by-side model comparison.

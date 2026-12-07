@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT  (see LICENSE)
 """
-Smoke test for Local AI Chat. Run:  python tests/smoke_test.py
+Smoke test for Hearthvault. Run:  python tests/smoke_test.py
 
 Starts a fake AI backend (OpenAI-compatible, plus Ollama's /api/tags, /api/ps, /api/pull and /api/delete) and the app
 on free ports, then checks the API end to end: chats, streaming, thinking, stats, Stop,
@@ -11,6 +11,7 @@ Also runs tests/markdown_test.js when Node.js is installed.
 
 import http.client
 import json
+import os
 import re
 import sqlite3
 import urllib.parse
@@ -26,7 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import local_ai_chat as app  # noqa: E402
+import hearthvault as app  # noqa: E402
 
 FAILS = []
 
@@ -300,12 +301,12 @@ def run(tmp):
 
     print("\nPage and security")
     r, html = c.req("GET", "/", raw=True)
-    check(r.status == 200 and "Local AI Chat" in html, "the page loads")
+    check(r.status == 200 and "Hearthvault" in html, "the page loads")
     check("connect-src 'self'" in (r.getheader("Content-Security-Policy") or ""), "the page may only contact this app (CSP)")
     for p in ("/app.js", "/style.css", "/logo.svg"):
         check(c.req("GET", p, raw=True)[0].status == 200, f"{p} loads")
-    check(c.req("GET", "/../local_ai_chat.py", raw=True)[0].status == 404, "files outside web/ can't be read")
-    check(c.req("GET", "/%2e%2e/local_ai_chat.py", raw=True)[0].status == 404, "encoded ../ can't escape web/")
+    check(c.req("GET", "/../hearthvault.py", raw=True)[0].status == 404, "files outside web/ can't be read")
+    check(c.req("GET", "/%2e%2e/hearthvault.py", raw=True)[0].status == 404, "encoded ../ can't escape web/")
     check(c.req("GET", "/api/state", headers={"Host": "evil.example:80"})[0] == 403, "other host names are refused (DNS rebinding)")
     check(c.req("POST", "/api/chats", {}, headers={"Origin": "http://evil.example"})[0] == 403, "other sites' pages are refused")
     r, _ = c.req("POST", "/api/chats", None, headers={"Content-Type": "text/plain"}, raw=True)
@@ -519,7 +520,7 @@ def run(tmp):
           "JSON export leaves out the same parts")
     r, text = c.req("GET", f"/api/chats/{chat['id']}/export?format=json", raw=True)
     data = json.loads(text)
-    check(data["app"] == "local-ai-chat" and data["chats"][0]["backend"]["name"] == "Fake Ollama", "JSON export has the chat and backend")
+    check(data["app"] == "hearthvault" and data["chats"][0]["backend"]["name"] == "Fake Ollama", "JSON export has the chat and backend")
     r, text = c.req("GET", "/api/export", raw=True)
     check(SECRET not in text and len(json.loads(text)["chats"]) == 4, "Export all has every chat and no API keys")
     r, text = c.req("GET", f"/api/export?ids={chat['id']},{bad['id']}&format=md", raw=True)
@@ -719,10 +720,10 @@ def run(tmp):
     check(x["web"] == 1 and x["think"] == "off", "web and thinking can be changed on a chat")
 
     log = tmp / "searxng.log"
-    log.write_text("old run\nLOCAL-AI-CHAT-ERROR\nold\n" if False else "earlier run output\n", "utf-8")
+    log.write_text("old run\nHEARTHVAULT-ERROR\nold\n" if False else "earlier run output\n", "utf-8")
     start = log.stat().st_size
     with open(log, "a", encoding="utf-8") as f:
-        f.write("starting\nLOCAL-AI-CHAT-ERROR\nTraceback (most recent call last):\n"
+        f.write("starting\nHEARTHVAULT-ERROR\nTraceback (most recent call last):\n"
                 '  File "C:\\x\\searx\\webapp.py", line 10, in <module>\n    import thing\n'
                 "ModuleNotFoundError: No module named 'thing'\nFatal Python error: noise at shutdown\n")
     msg = app.startup_error(log, start)
@@ -985,6 +986,26 @@ def run(tmp):
     app.Store(old)
     check(app.Store(old).settings()["global_system_prompt"] == "Be kind.", "the move happens only once")
     app.ALLOW_PRIVATE_PAGES = False
+
+    print("\nRenamed from Local AI Chat")
+    old_settings = {"kind": "local-ai-chat-settings", "settings": {"global_system_prompt": "From the old name"}}
+    st, r = c.req("POST", "/api/settings/import", old_settings)
+    check(st == 200, "settings files from Local AI Chat (the old name) still import")
+    c.req("PUT", "/api/settings", {"global_system_prompt": ""})
+    if shutil.which("sh") and sys.platform != "win32":
+        home = Path(tempfile.mkdtemp())
+        old_dir, new_dir = home / "Local AI Chat", home / "Hearthvault"
+        (old_dir / "data").mkdir(parents=True)
+        (old_dir / "web").mkdir()
+        (old_dir / "data" / "chats.db").write_text("my chats")
+        for f in ("local_ai_chat.py", "local_ai_chat.sh", "LICENSE", "web/app.js"):
+            (old_dir / f).write_text("old")
+        env = dict(os.environ, HOME=str(home), HEARTHVAULT_RAW=str(ROOT))
+        out = subprocess.run(["sh", str(ROOT / "install.sh")], env=env, capture_output=True, text=True, timeout=60)
+        check(out.returncode == 0 and (new_dir / "data" / "chats.db").read_text() == "my chats"
+              and (new_dir / "hearthvault.py").exists(), "the Mac/Linux installer moves the chats into the Hearthvault folder")
+        check(not old_dir.exists(), "...and removes the old program files")
+        shutil.rmtree(home, ignore_errors=True)
 
     print("\nSettings export and import")
     c.req("PUT", "/api/settings", {"global_system_prompt": "Answer in plain English.", "default_web": "1"})

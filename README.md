@@ -1,6 +1,9 @@
-# Local AI Chat
+# Hearthvault
 
-A private chat page for the AI models running on your own computer. It works with
+**Your home's own AI.** Hearthvault (formerly *Local AI Chat*) is a private chat page for the AI models
+running on your own computer, growing into a home AI that keeps your household's chats and memory
+under your roof. See [hearthvault.org](https://hearthvault.org) and the [roadmap](docs/ROADMAP.md).
+It works with
 [Ollama](https://ollama.com), LM Studio, the llama.cpp server and anything else that offers the
 OpenAI-compatible chat API. Your chats are saved in a file on your PC and go nowhere else.
 
@@ -28,32 +31,35 @@ OpenAI-compatible chat API. Your chats are saved in a file on your PC and go now
 
 ## Install
 
+**Coming from Local AI Chat?** Just run the installer below. It moves your chats and settings into the
+Hearthvault folder, removes the old program files and shortcuts, and starts Hearthvault.
+
 You need Windows 10 or 11, macOS or Linux, and a backend such as Ollama. The installer can install
 Ollama for you on Windows.
 
 **Windows:** paste this into PowerShell (no admin rights needed):
 
 ```powershell
-irm https://raw.githubusercontent.com/leducjjr/local-ai-chat/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/leducjjr/hearthvault/main/install.ps1 | iex
 ```
 
 It installs Python if needed, offers to install Ollama, puts the program in
-`%LOCALAPPDATA%\Programs\Local AI Chat` and adds a **Local AI Chat** shortcut to the Start menu and
+`%LOCALAPPDATA%\Programs\Hearthvault` and adds a **Hearthvault** shortcut to the Start menu and
 desktop. Run the same command again to update. Answer **U** at the first question to uninstall
 (your chats are kept).
 
 **Mac or Linux:**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/leducjjr/local-ai-chat/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/leducjjr/hearthvault/main/install.sh | sh
 ```
 
-**By hand:** download `local_ai_chat.py`, `local_ai_chat.bat` (or `.sh`) and the `web` folder, keep
-them together, and double-click the `.bat` (or run `python3 local_ai_chat.py`).
+**By hand:** download `hearthvault.py`, `hearthvault.bat` (or `.sh`) and the `web` folder, keep
+them together, and double-click the `.bat` (or run `python3 hearthvault.py`).
 
 ## Use
 
-1. Start **Local AI Chat**. It opens `http://127.0.0.1:8765` in your browser. A small window stays
+1. Start **Hearthvault**. It opens `http://127.0.0.1:8765` in your browser. A small window stays
    open (minimized) while it runs; close it to stop the program.
 2. Pick a **model** at the top (type to filter the list). If the list is empty, download a model
    first in **Settings → Models** (type a name such as `qwen3.5:9b` and click **Download**).
@@ -72,7 +78,7 @@ smaller model or a shorter context length if that happens.
 
 1. Go to **Settings → Web search** and click **Set up private search**. It downloads SearXNG (free,
    open-source search) and the parts it needs, about 60 MB, and starts it. That's the only setup:
-   afterwards Local AI Chat starts it when a chat searches and stops it when you close the program.
+   afterwards Hearthvault starts it when a chat searches and stops it when you close the program.
    Already run SearXNG? Choose **A SearXNG server you already run** and enter its address.
 2. In a chat, click **Web: off** to turn it **on**.
 3. Ask something that needs current or local facts. When the model wants to search or read a page,
@@ -163,7 +169,7 @@ chats** saves one JSON file with everything, as a backup.
 ### Setting up another PC
 
 **Settings → Your data → Export settings** saves your backends, trusted and do-not-use sites, prompts and
-defaults in one file. Install Local AI Chat on the other PC, then use **Import settings** there with that
+defaults in one file. Install Hearthvault on the other PC, then use **Import settings** there with that
 file. Chats and API keys are not copied (type keys again on each PC), and private search has to be set up
 once on each PC.
 
@@ -184,7 +190,7 @@ click.
 ## Command-line options
 
 ```
-python local_ai_chat.py [--port 8765] [--data-dir FOLDER] [--no-browser] [--version]
+python hearthvault.py [--port 8765] [--data-dir FOLDER] [--no-browser] [--version]
 ```
 
 Starting it again while it runs just opens the page. If the port is busy it tries the next nine.
@@ -212,7 +218,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 - [Ollama's API documentation](https://docs.ollama.com) for `/api/tags`, `/api/ps` and its
   OpenAI-compatible endpoints.
 - The OpenAI-compatible Chat Completions format, which most self-hosted servers implement.
-- [SearXNG](https://github.com/searxng/searxng) (AGPL-3.0), the private search engine Local AI Chat
+- [SearXNG](https://github.com/searxng/searxng) (AGPL-3.0), the private search engine Hearthvault
   can download and run for you. It is not included in this repository.
 
 No third-party code is included; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

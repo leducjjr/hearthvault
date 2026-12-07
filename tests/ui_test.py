@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-import local_ai_chat as app  # noqa: E402
+import hearthvault as app  # noqa: E402
 from make_screenshots import Demo, free_port  # noqa: E402
 
 FAILS = []

@@ -12,19 +12,29 @@
 
 ## Planned
 
-1. **Memory database (v3).** Facts and notes reviewed and approved by you, recalled into chats by
-   meaning (a small local embedding model through Ollama). Export and import as Markdown so notes
-   can move between this app and other assistants. Owner's requirements:
-   - **Shared across PCs through a OneDrive folder.** To keep that safe, no two PCs ever write the
-     same file: each PC appends to its own log (for example `memories/<machine>.jsonl`), and every PC
-     reads all the logs into a local index (not in OneDrive). Edits and deletions are new log entries
-     that refer to a memory's id; the newest one wins.
-   - **Every memory records the machine that created it** (and the one that last changed it).
-   - **Scope: general or machine-specific.** General memories (for example, the vehicles the owner
-     owns) apply everywhere. Machine-specific ones (a PC's CPU, memory, GPU, disks) apply to the
-     machine they describe; other PCs see them only when asked about that machine. The app can
-     offer to record a machine's own hardware as machine-specific memories.
-2. **Side-by-side comparison.** One prompt sent to two or more models (or backends) at once, with
+The vision (owner, 2026-12-07): **Hearthvault is the home AI.** It runs on one PC in the household,
+keeps the household's chats and memory, takes load off public AI services and adds a layer of privacy.
+The owner's other machines (and later a phone) use it through a browser. Selected memories can be
+exported for a public AI of the owner's choice. Works on Windows, Mac and Linux; no OneDrive needed.
+
+1. **Memories on one machine (v3, first).** Facts and notes that you approve: the model proposes
+   ("Remember: ...?") and you Save, Edit or Skip, as with web approvals, so text from a web page can't
+   plant a memory. Only the memories relevant to a question are sent with it (SQLite keyword search
+   first; meaning-based search through a local embedding model later). A Memories screen to list,
+   filter, edit and delete; export selected memories as Markdown or JSON. Each memory records:
+   - **the machine that created it** (and the one that last changed it);
+   - **scope:** household (applies everywhere), machine-specific (a PC's CPU, GPU, disks: used only
+     on or about that machine) and optionally person-specific. The app can offer to record a
+     machine's own hardware as machine-specific memories.
+2. **The home hub.** One PC (ideally always on, with the best graphics card) is the hub: one database,
+   no syncing. Other machines connect with a browser. Needs: listening on the home network as an
+   opt-in, **device pairing** (each device approved once with a code on the hub, revocable),
+   encrypted connections, and per-device permissions. The other machines' own graphics cards can
+   still be used as backends.
+3. **Away from home and on a phone.** Never open the hub to the internet: devices reach it through a
+   private VPN into the home (WireGuard, or Tailscale / self-hosted Headscale), then pair as above. A
+   phone-friendly layout.
+4. **Side-by-side comparison.** One prompt sent to two or more models (or backends) at once, with
    their speed and answers next to each other.
 
 ## Ideas
@@ -36,6 +46,8 @@
 
 ## Done
 
+- v0.6.0: renamed from Local AI Chat to **Hearthvault** (repo `leducjjr/hearthvault`, hearthvault.org);
+  installers move existing chats across.
 - v0.5.1: delete several chats at once (Export screen).
 - v0.5.0: Start fresh in a chat (earlier messages kept but not sent); default model not exported.
 - v0.4.2: export and import settings to set up other PCs.

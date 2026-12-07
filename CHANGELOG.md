@@ -4,6 +4,16 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.6.0: **Local AI Chat is now Hearthvault**, the start of a home AI (see the roadmap).
+
+- New name, repo (`leducjjr/hearthvault`) and site (hearthvault.org). Your chats and settings are
+  unchanged.
+- Updating: run the new installer command from the README. On Windows it stops the running copy,
+  moves your chats from `...\Programs\Local AI Chat` (or wherever its shortcut pointed) to
+  `...\Programs\Hearthvault`, removes the old program files and shortcuts, and starts Hearthvault. The
+  Mac/Linux installer moves `~/Local AI Chat/data` to `~/Hearthvault/data` the same way.
+- Settings files exported by Local AI Chat still import.
+
 Version 0.5.2:
 
 - Model suggestions in Settings → Models now show the model's name in every browser (some showed only

@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import local_ai_chat as app  # noqa: E402
+import hearthvault as app  # noqa: E402
 
 OUT = ROOT / "docs" / "images"
 

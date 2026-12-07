@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT  (see LICENSE)
-// Local AI Chat: the page. Plain JavaScript, no libraries, no outside requests.
+// Hearthvault: the page. Plain JavaScript, no libraries, no outside requests.
 'use strict';
 
 /* ============================================================================ helpers */
@@ -299,7 +299,7 @@ async function loadState() {
   S.settings = st.settings; S.backends = st.backends; S.presets = st.presets; S.dataFile = st.data_file;
   S.exportParts = st.export_parts || {};
   document.documentElement.dataset.theme = S.settings.theme || 'auto';
-  $('#aboutLine').textContent = `Local AI Chat ${st.version}. MIT license.`;
+  $('#aboutLine').textContent = `Hearthvault ${st.version}. MIT license.`;
   $('#restartBanner').hidden = !st.restart_needed;
 }
 
@@ -415,7 +415,7 @@ function drawChatHeader() {
   const badge = $('#whereBadge');
   if (b) { badge.className = 'badge ' + b.where; badge.textContent = WHERE[b.where][0]; badge.title = WHERE[b.where][1]; badge.hidden = false; }
   else badge.hidden = true;
-  document.title = (S.chat ? S.chat.title + ' - ' : '') + 'Local AI Chat';
+  document.title = (S.chat ? S.chat.title + ' - ' : '') + 'Hearthvault';
 }
 
 async function drawPickers() {
@@ -918,7 +918,7 @@ function drawWebSettings() {
   }, label);
   const busy = m.state === 'installing' || m.state === 'starting';
   const buttons = [];
-  if (!m.python_ok) buttons.push(el('span', { class: 'state-bad' }, `Needs Python 3.10 or newer (this PC has ${m.python}). Run the Local AI Chat installer again to get it.`));
+  if (!m.python_ok) buttons.push(el('span', { class: 'state-bad' }, `Needs Python 3.10 or newer (this PC has ${m.python}). Run the Hearthvault installer again to get it.`));
   else if (busy) buttons.push(el('span', { class: 'muted' }, 'Working…'));
   else if (m.state === 'not_installed') buttons.push(btn('Set up private search', 'setup', 'primary'));
   else {
@@ -1460,7 +1460,7 @@ function wire() {
 async function start() {
   wire();
   try { await loadState(); await loadChats(); }
-  catch (e) { toast('Local AI Chat is not running. Start it again from the shortcut. (' + e.message + ')', true); return; }
+  catch (e) { toast('Hearthvault is not running. Start it again from the shortcut. (' + e.message + ')', true); return; }
   route();
 }
 
