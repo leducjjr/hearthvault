@@ -243,6 +243,10 @@ def main():
             check("again" in page.inner_text("#exDelete"), "...asks for a second click")
             page.click("#exDelete")
             page.wait_for_function("!document.querySelector('#exportTable').innerText.includes('Throwaway')", timeout=5000)
+            try:
+                page.wait_for_function(f"document.querySelectorAll('#exportTable tbody tr').length === {before - 2}", timeout=5000)
+            except Exception:
+                pass
             check(page.locator("#exportTable tbody tr").count() == before - 2, "...only the ticked ones")
             check("Throwaway" not in page.inner_text("#exportTable") and "Throwaway" not in page.inner_text("#chatList"),
                   "...and deletes them (also from the sidebar) ")

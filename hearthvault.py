@@ -48,7 +48,7 @@ from pathlib import Path
 APP_ID = "hearthvault"
 APP_NAME = "Hearthvault"
 OLD_APP_IDS = ("local-ai-chat",)      # the name before 0.6.0: its exports and settings files still import
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -1462,7 +1462,23 @@ os._exit(1)
 """
 
 
+APP_CONTROL_HELP = (
+    "Windows blocked a part private search needs (its lxml library), because Smart App Control or your "
+    "organisation's app control doesn't recognise its publisher. Chat, memories and everything else work as "
+    "usual. To use web search on this PC: turn Smart App Control off (Windows Security > App & browser control "
+    "> Smart App Control settings; recent Windows updates let you turn it on again later), or use web search "
+    "from another PC with Hearthvault, or choose 'Your SearXNG server' if you have one.")
+
+
 def startup_error(log_path, start=0):
+    """The useful part of SearXNG's log after a failed start, in plain words where we know the cause."""
+    text = startup_error_raw(log_path, start)
+    if "Application Control policy has blocked" in text or "blocked by your organization" in text.lower():
+        return APP_CONTROL_HELP + f" (Windows said: {text})"
+    return text
+
+
+def startup_error_raw(log_path, start=0):
     """The useful part of SearXNG's log after a failed start: the error, not shutdown noise."""
     try:
         with open(log_path, "rb") as f:

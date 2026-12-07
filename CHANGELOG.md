@@ -4,6 +4,11 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.7.1:
+
+- When Windows Smart App Control (or an organisation's app control) stops private search from starting,
+  Settings explains it in plain words and what to do, instead of only showing the raw Windows error.
+
 Version 0.7.0: **the household memory** (first stage of the home AI).
 
 - **Memories screen** (sidebar): what your home AI knows about your household. Add, change (click a row),

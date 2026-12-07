@@ -1004,6 +1004,13 @@ def run(tmp):
     check(app.Store(old).settings()["global_system_prompt"] == "Be kind.", "the move happens only once")
     app.ALLOW_PRIVATE_PAGES = False
 
+    log = tmp / "searx-test.log"
+    log.write_text("HEARTHVAULT-ERROR\nTraceback (most recent call last):\n  File \"src/lxml/etree.pyx\", line 75, in init lxml.etree\n"
+                   "ImportError: DLL load failed while importing _elementpath: An Application Control policy has blocked this file.\n")
+    msg = app.startup_error(log)
+    check("Smart App Control" in msg and "Windows said: ImportError" in msg,
+          "a private-search start blocked by Windows app control is explained in plain words")
+
     print("\nMemories")
     me = app.machine_name(app.Store(tmp / "chats.db"))
     st, m1 = c.req("POST", "/api/memories", {"text": "The household is in  Springfield.", "always": True})
