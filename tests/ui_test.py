@@ -224,6 +224,18 @@ def main():
             check("fits in graphics memory" in label, "suggestions say whether they fit this PC: " + label)
             check("already downloaded" in (page.get_attribute("#mSuggest option[value='qwen3.5:9b']", "label") or ""),
                   "...and which are already downloaded")
+            # Start fresh
+            page.goto(f"http://127.0.0.1:{port}/#/chat/1")
+            page.wait_for_selector("#messages .msg")
+            n = page.locator("#messages .msg").count()
+            page.click("#freshBtn")
+            page.wait_for_selector("details.earlier")
+            check(page.locator("details.earlier .msg").count() == n and page.locator(".freshline").count() == 1
+                  and page.is_disabled("#freshBtn"), "Start fresh folds the earlier messages away and marks the fresh start")
+            page.click("details.earlier button:has-text('Include them again')")
+            page.wait_for_function("!document.querySelector('details.earlier')")
+            check(page.locator("#messages > .msg").count() == n and not page.is_disabled("#freshBtn"), "...and can be undone")
+
             # pickers list every choice, not just the one already in the box
             Demo.only_one = False
             page.goto(f"http://127.0.0.1:{port}/#/new")

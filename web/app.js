@@ -396,6 +396,8 @@ function drawChatHeader() {
     if (S.chat) a.href = `/api/chats/${S.chat.id}/export?format=${fmt}`; else a.removeAttribute('href');
   }
   $('#pinBtn').disabled = $('#deleteBtn').disabled = !S.chat;
+  const lastId = S.chat && S.chat.messages && S.chat.messages.length ? S.chat.messages[S.chat.messages.length - 1].id : 0;
+  $('#freshBtn').disabled = !lastId || (S.chat.fresh_from || 0) >= lastId;
   $('#pinBtn').textContent = S.chat && S.chat.pinned ? 'Unpin' : 'Pin';
   const glob = (S.settings.global_system_prompt || '').trim();
   const useGlobal = c.use_global !== 0;
@@ -573,13 +575,46 @@ function drawMessages() {
       el('p', { class: 'muted' }, b ? `Answers come from ${b.name}. ${WHERE[b.where][1]}.` : 'Pick a backend and a model above.')));
     return;
   }
-  for (const m of msgs) box.append(messageEl(m));
+  const mark = S.chat.fresh_from || 0;
+  const earlier = msgs.filter(m => m.id && m.id <= mark), later = msgs.filter(m => !m.id || m.id > mark);
+  if (earlier.length) {
+    const cid = S.chat.id;
+    const undo = el('button', { type: 'button', class: 'small', title: 'Send these messages to the model again',
+      onclick: async e => { e.preventDefault(); await freshStart(false); } }, 'Include them again');
+    const del = el('button', { type: 'button', class: 'small danger', title: 'Delete these messages for good (export them first if you want to keep them)',
+      onclick: e => { e.preventDefault(); confirmClick(e.currentTarget, 'Delete them', async () => {
+        try {
+          const r = await api('POST', `/api/chats/${cid}/delete-earlier`);
+          toast(`${r.deleted} earlier message${r.deleted === 1 ? '' : 's'} deleted.`);
+          S.chat = r; drawChatHeader(); drawMessages();
+        } catch (err) { toast(err.message, true); }
+      }); } }, 'Delete them');
+    box.append(el('details', { class: 'earlier' },
+      el('summary', {}, `Earlier messages (${earlier.length}): not sent to the model`, undo, del),
+      ...earlier.map(messageEl)));
+    box.append(el('div', { class: 'freshline' }, 'Fresh start'));
+    if (!later.length) {
+      box.append(el('p', { class: 'muted' }, 'Ask your next question: the model starts from here, with only the system prompts.'));
+      return;
+    }
+  }
+  for (const m of later) box.append(messageEl(m));
   const last = msgs[msgs.length - 1];
   if (last.role === 'assistant' || last.role === 'user') {
     const again = el('button', { type: 'button', onclick: () => send(true) }, last.role === 'user' ? 'Answer this' : 'Regenerate');
     (box.lastElementChild.querySelector('.foot') || box.lastElementChild).append(again);
   }
   box.scrollTop = box.scrollHeight;
+}
+
+async function freshStart(on = true) {
+  if (!S.chat) return;
+  try {
+    S.chat = await api('POST', `/api/chats/${S.chat.id}/fresh`, { on });
+    drawChatHeader(); drawMessages();
+    toast(on ? 'Fresh start: your next question is answered without the messages above.' : 'The earlier messages are sent to the model again.');
+    $('#input').focus();
+  } catch (e) { toast(e.message, true); }
 }
 
 function nearBottom(box) { return box.scrollHeight - box.scrollTop - box.clientHeight < 80; }
@@ -1236,6 +1271,7 @@ function wire() {
 
   $('#chatTitle').addEventListener('click', startRename);
   $('#chatTitle').addEventListener('keydown', e => { if (e.key === 'Enter') startRename(); });
+  $('#freshBtn').addEventListener('click', () => freshStart(true));
   $('#pinBtn').addEventListener('click', () => patchChat({ pinned: S.chat && !S.chat.pinned }).catch(e => toast(e.message, true)));
   $('#deleteBtn').addEventListener('click', e => confirmClick(e.target, 'Delete', async () => {
     try {

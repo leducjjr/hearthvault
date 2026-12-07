@@ -36,6 +36,7 @@
 
 ## Done
 
+- v0.5.0: Start fresh in a chat (earlier messages kept but not sent); default model not exported.
 - v0.4.2: export and import settings to set up other PCs.
 - v0.4.1: model suggestions checked against this PC's graphics memory and RAM.
 - v0.4.0: Settings → Models (download with progress, delete), export by date and time, models used

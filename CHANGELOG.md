@@ -4,6 +4,15 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.5.0:
+
+- **Start fresh** (button at the top of a chat): your next question is answered without the model
+  reading the messages so far. Good for pinned "report" chats: ask about one place or topic, ask follow-up
+  questions, then Start fresh before the next one. Answers come faster and the chat's prompt still
+  applies. The earlier messages stay, folded under "Earlier messages", and in exports (marked "Fresh
+  start"); **Include them again** undoes it and **Delete them** (click twice) removes them for good.
+- Settings export no longer includes the default model: each PC picks its own models.
+
 Version 0.4.4:
 
 - Importing settings keeps sites that were blocked automatically as automatic, so they still come off

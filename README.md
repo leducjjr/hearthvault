@@ -118,6 +118,14 @@ Choose type **Ollama** for Ollama servers to also see model sizes and GPU use. A
 needed for servers that ask for one; it is stored in your chat database on this PC and never sent
 to the page.
 
+### Starting fresh in a long chat
+
+Every question normally sends the whole chat to the model, so long chats get slow. **Start fresh** at the
+top of a chat makes your next question start over (the chat's prompt still applies), which suits chats
+you reuse, such as "What's the weather for (place)?": ask, ask a few follow-ups, then Start fresh before
+the next place. The earlier messages stay in the chat, folded away, and in exports; you can include them
+again or delete them.
+
 ### Models
 
 **Settings → Models** lists the models on an Ollama backend and downloads new ones from

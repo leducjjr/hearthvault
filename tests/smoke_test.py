@@ -433,6 +433,36 @@ def run(tmp):
     check(c.req("POST", f"/api/chats/{chat['id']}/send", {"content": "  "})[0] == 400, "empty messages are refused")
 
     print("\nErrors and Stop")
+    print("\nStart fresh")
+    st, fc = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b", "system_prompt": "Weather reports."})
+    c.stream(fc["id"], {"content": "Weather in Austin?"})
+    c.stream(fc["id"], {"content": "And tomorrow?"})
+    st, r = c.req("POST", f"/api/chats/{fc['id']}/fresh", {"on": True})
+    check(st == 200 and r["fresh_from"] == r["messages"][-1]["id"] and len(r["messages"]) == 4,
+          "Start fresh keeps the messages and marks where the fresh start is")
+    c.stream(fc["id"], {"content": "Weather in Paris?"})
+    sent = [m["content"] for m in FakeAI.seen[-1]["messages"]]
+    check(sent[-1] == "Weather in Paris?" and not any("Austin" in x or "tomorrow" in x for x in sent)
+          and "Weather reports." in sent[0], "after a fresh start only the system prompt and the new question are sent")
+    c.stream(fc["id"], {"content": "And tomorrow there?"})
+    sent = [m["content"] for m in FakeAI.seen[-1]["messages"]]
+    check("Weather in Paris?" in sent and not any("Austin" in x for x in sent), "...and follow-up questions still see the new topic")
+    r, text = c.req("GET", f"/api/export?ids={fc['id']}&format=md", raw=True)
+    check(text.index("Austin") < text.index("Fresh start") < text.index("Paris"), "exports keep everything and show where the fresh start was")
+    c.req("POST", f"/api/chats/{fc['id']}/fresh", {"on": True})
+    c.stream(fc["id"], {"regenerate": True})
+    sent = [m["content"] for m in FakeAI.seen[-1]["messages"]]
+    check(sent[-1] == "And tomorrow there?", "Regenerate right after a fresh start still answers the last question")
+    c.req("POST", f"/api/chats/{fc['id']}/fresh", {"on": False})
+    c.stream(fc["id"], {"content": "Compare them all"})
+    sent = " ".join(m["content"] for m in FakeAI.seen[-1]["messages"])
+    check("Austin" in sent and "Paris" in sent, "the fresh start can be undone")
+    c.req("POST", f"/api/chats/{fc['id']}/fresh", {"on": True})
+    st, r = c.req("POST", f"/api/chats/{fc['id']}/delete-earlier", {})
+    check(st == 200 and r["deleted"] == 10 and r["messages"] == [] and r["fresh_from"] == 0 and r["system_prompt"] == "Weather reports.",
+          "the earlier messages can be deleted, keeping the chat and its settings")
+    c.req("DELETE", f"/api/chats/{fc['id']}")
+
     st, bad = c.req("POST", "/api/chats", {"backend_id": plain_id, "model": "broken"})
     st, ev = c.stream(bad["id"], {"content": "hi"})
     check(ev[-1]["message"]["status"] == "error" and "not found" in ev[-1]["message"]["error"], "backend errors are saved and shown")
@@ -958,6 +988,7 @@ def run(tmp):
     r, text = c.req("GET", "/api/settings/export", raw=True)
     exported = json.loads(text)
     check(r.status == 200 and "settings" in (r.getheader("Content-Disposition") or ""), "settings download as a file")
+    check("default_model" not in exported["settings"], "model choices aren't exported (each PC has its own models)")
     check(SECRET not in text and "default_backend_id" not in exported["settings"]
           and any(b["needs_key"] for b in exported["backends"]), "the file has no API keys or PC-specific ids, but says which backends need a key")
     check("trusted-one.org" in exported["trusted_sites"] and any(b["domain"] == "blocked-one.com" for b in exported["blocked_sites"])

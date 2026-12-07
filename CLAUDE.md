@@ -78,7 +78,9 @@ complete.
 `local_ai_chat.py` (top to bottom):
 
 1. **Store**: SQLite (`data/chats.db`, WAL). `MIGRATIONS` adds new columns to older databases.
-   Tables `meta`, `settings`, `backends`, `chats` (with `web`, `think`, `use_global`), `trusted_sites`,
+   Tables `meta`, `settings`, `backends`, `chats` (with `web`, `think`, `use_global`, `fresh_from`:
+   messages with id <= it are not sent to the model, see `start_fresh`, `delete_earlier`; `api_send` moves
+   it back when answering a question asked before it), `trusted_sites`,
    `requests` (outbound log),
    `messages` (with `thinking`, token counts, `tokens_estimated`, `first_token_ms`, `duration_ms`,
    `tokens_per_sec`, `gpu_percent`, `status` ok/stopped/error, `error`). One connection per call.

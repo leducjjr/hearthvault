@@ -45,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "local-ai-chat"
-VERSION = "0.4.4"
+VERSION = "0.5.0"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -145,6 +145,7 @@ MIGRATIONS = [
     ("chats", "think", "TEXT NOT NULL DEFAULT ''"),
     ("messages", "tools", "TEXT NOT NULL DEFAULT ''"),
     ("chats", "use_global", "INTEGER NOT NULL DEFAULT 1"),
+    ("chats", "fresh_from", "INTEGER NOT NULL DEFAULT 0"),   # messages up to this id aren't sent to the model
 ]
 
 DEFAULT_SETTINGS = {
@@ -318,6 +319,24 @@ class Store:
         with self.connect() as c:
             r = c.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()
         return dict(r) if r else None
+
+    def start_fresh(self, chat_id, on=True):
+        """Start fresh: later answers don't read the messages so far (they stay in the chat and exports)."""
+        with self.connect() as c:
+            last = c.execute("SELECT COALESCE(MAX(id), 0) FROM messages WHERE chat_id=?", (chat_id,)).fetchone()[0]
+            c.execute("UPDATE chats SET fresh_from=? WHERE id=?", (last if on else 0, chat_id))
+
+    def update_fresh_from(self, chat_id, value):
+        with self.connect() as c:
+            c.execute("UPDATE chats SET fresh_from=? WHERE id=?", (max(0, value), chat_id))
+
+    def delete_earlier(self, chat_id):
+        """Deletes the messages before the fresh start."""
+        with self.connect() as c:
+            mark = c.execute("SELECT fresh_from FROM chats WHERE id=?", (chat_id,)).fetchone()[0]
+            n = c.execute("DELETE FROM messages WHERE chat_id=? AND id<=?", (chat_id, mark)).rowcount
+            c.execute("UPDATE chats SET fresh_from=0 WHERE id=?", (chat_id,))
+        return n
 
     def drop_trailing_replies(self, chat_id):
         """Removes assistant replies after the last user message (used by Regenerate)."""
@@ -1551,7 +1570,11 @@ def chat_markdown(store, chat, include=None, heading="#", period=None):
     if "prompts" in include:
         for label, text in system_prompts(store, chat):
             out += ["", f"**System prompt ({label}):**", "", "> " + text.strip().replace("\n", "\n> ")]
+    fresh, marked = chat.get("fresh_from") or 0, False
     for m in kept_messages(chat, include, period):
+        if fresh and m["id"] > fresh and not marked:
+            marked = True
+            out += ["", "---", "", "*Fresh start: the answers below were written without reading the messages above.*"]
         out += ["", "---", ""]
         when = f" · {m['created']}" if "times" in include else ""
         if m["role"] == "user":
@@ -1668,7 +1691,7 @@ def export_envelope(chats):
 
 SETTINGS_KIND = "local-ai-chat-settings"
 # Settings that belong to one PC or are obsolete; never copied between PCs.
-LOCAL_SETTINGS = {"default_backend_id", "default_system_prompt"}
+LOCAL_SETTINGS = {"default_backend_id", "default_system_prompt", "default_model"}   # models depend on each PC
 
 
 def settings_export(store):
@@ -1819,6 +1842,8 @@ class Handler(BaseHTTPRequestHandler):
         ("POST", r"/api/chats", "post_chat"),
         ("GET", r"/api/chats/(\d+)", "get_chat"),
         ("PATCH", r"/api/chats/(\d+)", "patch_chat"),
+        ("POST", r"/api/chats/(\d+)/fresh", "chat_fresh"),
+        ("POST", r"/api/chats/(\d+)/delete-earlier", "chat_delete_earlier"),
         ("DELETE", r"/api/chats/(\d+)", "delete_chat"),
         ("POST", r"/api/chats/(\d+)/send", "send"),
         ("GET", r"/api/chats/(\d+)/export", "export_chat"),
@@ -1978,6 +2003,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(404, "No such chat.")
         self.store.update_chat(cid, self.body())
         self.send_json(self.store.chat(cid, with_messages=False))
+
+    def api_chat_fresh(self, cid):
+        if not self.store.chat(cid, with_messages=False):
+            return self.error(404, "No such chat.")
+        self.store.start_fresh(cid, bool(self.body().get("on", True)))
+        self.send_json(self.store.chat(cid))
+
+    def api_chat_delete_earlier(self, cid):
+        if not self.store.chat(cid, with_messages=False):
+            return self.error(404, "No such chat.")
+        n = self.store.delete_earlier(cid)
+        self.send_json(dict(self.store.chat(cid), deleted=n))
 
     def api_delete_chat(self, cid):
         self.store.delete_chat(cid)
@@ -2214,13 +2251,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(400, "The message is empty.")
 
         chat = self.store.chat(cid)
+        last_user = next((m for m in reversed(chat["messages"]) if m["role"] == "user"), None)
+        if last_user and last_user["id"] <= chat["fresh_from"]:
+            # answering a question asked before the fresh start (Regenerate / Answer this): keep it in
+            self.store.update_fresh_from(cid, last_user["id"] - 1)
+            chat = self.store.chat(cid)
         history = []
         use_web = bool(chat["web"])
         system_text = system_message(self.store, chat, use_web)
         if system_text:
             history.append({"role": "system", "content": system_text})
         history += [{"role": m["role"], "content": m["content"]} for m in chat["messages"]
-                    if m["status"] != "error" and m["role"] in ("user", "assistant")]
+                    if m["status"] != "error" and m["role"] in ("user", "assistant") and m["id"] > chat["fresh_from"]]
 
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
