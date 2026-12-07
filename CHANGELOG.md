@@ -4,6 +4,11 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.5.2:
+
+- Model suggestions in Settings → Models now show the model's name in every browser (some showed only
+  the size and description).
+
 Version 0.5.1:
 
 - **Delete several chats at once**: on the Export screen (now "Export or delete chats"), tick the chats

@@ -222,6 +222,8 @@ def main():
             page.wait_for_function("document.querySelector('#mHardware').textContent.includes('Demo GPU')")
             label = page.get_attribute("#mSuggest option:first-child", "label") or ""
             check("fits in graphics memory" in label, "suggestions say whether they fit this PC: " + label)
+            value = page.get_attribute("#mSuggest option:first-child", "value") or ""
+            check(label.startswith(value + " · "), "...and start with the model name (some browsers show only the label)")
             check("already downloaded" in (page.get_attribute("#mSuggest option[value='qwen3.5:9b']", "label") or ""),
                   "...and which are already downloaded")
             # delete several chats from the Export screen

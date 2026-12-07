@@ -1070,7 +1070,8 @@ async function drawSuggestions(b, installed) {
     : `${b.name} is on another computer, so its hardware can't be checked from here.`;
   $('#mSuggest').replaceChildren(...r.models.map(m => el('option', {
     value: m.name,
-    label: [`${m.size_gb} GB`, m.use, r.local ? FIT[m.fit] : '', have.has(m.name) ? 'already downloaded' : ''].filter(Boolean).join(' · '),
+    // some browsers show only the label, so it starts with the name
+    label: [m.name, `${m.size_gb} GB`, m.use, r.local ? FIT[m.fit] : '', have.has(m.name) ? 'already downloaded' : ''].filter(Boolean).join(' · '),
   })));
 }
 
