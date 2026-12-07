@@ -47,6 +47,11 @@ complete.
   `CHAT_PROMPT_INTRO` as standing instructions that win) and the web note into ONE system message:
   Qwen and other templates ignore later system messages. Never send a second system message (the
   "answer now" nudge after `MAX_TOOL_ROUNDS` is a user message).
+- **No memory is saved without the user.** The model only *suggests* (`save_memory` tool, offered only when
+  the message matches `REMEMBER_WORDS`); each suggestion waits in `Approvals` like web requests, and the
+  user can edit it on the card. Only the user's own adds (Memories screen, Remember...) and imports save
+  directly. Memories go to the model inside the one system message (`memory_block`). Test data and
+  screenshots use made-up households (the repo is public).
 - **API keys never reach the page** (`Store.backends` drops them; exports leave them out).
 - **Standard library only**, Python 3.9+. Plain HTML/CSS/JS in `web/`, no build step, no libraries.
   If a library is ever needed, vendor it and list it in `THIRD_PARTY_NOTICES.md`.
@@ -89,7 +94,11 @@ complete.
    it back when answering a question asked before it), `trusted_sites`,
    `requests` (outbound log),
    `messages` (with `thinking`, token counts, `tokens_estimated`, `first_token_ms`, `duration_ms`,
-   `tokens_per_sec`, `gpu_percent`, `status` ok/stopped/error, `error`). One connection per call.
+   `tokens_per_sec`, `gpu_percent`, `status` ok/stopped/error, `error`, `memories` = JSON of the memories
+   sent with that reply's question), `memories` (`uid` kept across export/import, `text`, `scope`
+   household/machine/person, `about`, `always`, `source` you/chat/import, `created_on`/`updated_on` =
+   machine; `add_memory`, `update_memory`, `delete_memories`, `import_memories` (newer `updated` wins)).
+   Chats have `memory` (on by default; setting `default_memory`). One connection per call.
    First run adds "Ollama (this PC)" and makes it the default.
 2. **Backends**: `where_is` (local / network / internet badge), `open_url` (optional `method`), `list_models`
    (Ollama: native `/api/tags` for sizes, else `/v1/models`), `ollama_gpu_percent` (`/api/ps`,
@@ -101,6 +110,13 @@ complete.
    (cached in `_hardware`; nvidia-smi, else Windows registry `HardwareInformation.qwMemorySize`; Apple
    silicon = 2/3 of RAM; tests set `_hardware`), `model_fit` (size*1.1+1.5 GB vs graphics memory, then
    half the RAM), `/api/backends/<id>/suggestions` (local backends only). Routes `/api/backends/<id>/pull`, `/delete-model`, `/api/downloads` (Ollama only).
+2a. **Household memory**: `machine_name` (setting `machine_name` or the network name), `clean_memory`,
+   `recall_memories` (all `always` ones, then the top `MEMORY_RECALL` by simple stemmed-word overlap
+   weighted by rarity; machine memories only for this machine or when the question names it),
+   `memory_block`, `MEMORY_TOOL` / `MEMORY_NOTE` / `REMEMBER_WORDS`, `memories_markdown`, `memories_json`
+   (kind `hearthvault-memories`). Routes `/api/memories` (GET, POST), `/api/memories/<id>` (PATCH),
+   `/api/memories/delete`, `/api/memories/export?ids=&format=json|md`, `/api/memories/import`.
+   `NO_TOOL_MODELS` remembers models that refused tools; `api_send` only accepts calls for tools it offered.
 2b. **Web search**: `TOOLS`, `WEB_NOTE` (today's date, use sparingly, untrusted data, cite
    sources), provider `search_searxng` (setting `web_provider`: `searxng` managed / `searxng_url`;
    the owner removed a Wikipedia-only option, so don't add it back unasked), `read_page` (`PageText` HTML to text,
@@ -145,7 +161,9 @@ Delete selected, backed by `POST /api/sites/<kind>/delete` and `/api/requests/de
 also deletes the ticked chats that are shown, `exDeleteIds`, via `POST /api/chats/delete`),
 layout (`wireLayout`: sidebar drag handle, Wide view), `newChat` copying the open chat's settings (setting
 `new_chat_copies`), hash routing (`#/new`, `#/chat/ID[/mID]`, `#/search?q=`, `#/settings[/section]`,
-`#/export`).
+`#/export`, `#/memories`). Memories screen: `openMemories`, `drawMemories` (`bulkTable`; export links follow
+the filter), `wireMemories` (form, import, the chat's `#memBtn`); `memoryCard` is the Save/Skip card for a
+suggested memory (`decide(..., memory)` sends the edits); "Remember..." under user messages pre-fills the form.
 
 ## Testing
 

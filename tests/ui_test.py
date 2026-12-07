@@ -193,7 +193,7 @@ def main():
             # Export screen
             page.goto(f"http://127.0.0.1:{port}/#/export")
             page.wait_for_selector("#exportTable table")
-            check(page.locator("#exportParts input:checked").count() == 6, "the export includes everything by default")
+            check(page.locator("#exportParts input:checked").count() == 7, "the export includes everything by default")
             check("disabled" in page.get_attribute("#exDownload", "class"), "Download waits until a chat is picked")
             page.click("#exSelAll")
             page.uncheck("#exportParts input[value=thinking]")
@@ -258,6 +258,51 @@ def main():
             page.click("details.earlier button:has-text('Include them again')")
             page.wait_for_function("!document.querySelector('details.earlier')")
             check(page.locator("#messages > .msg").count() == n and not page.is_disabled("#freshBtn"), "...and can be undone")
+
+            # Memories screen
+            page.goto(f"http://127.0.0.1:{port}/#/memories")
+            page.wait_for_selector("#memTable table")
+            check("This computer is called" in page.inner_text("#memMachine"), "the Memories screen names this computer")
+            page.fill("#memText", "We live in Springfield.")
+            page.check("#memAlways")
+            page.click("#memSave")
+            page.wait_for_function("document.querySelector('#memTable').innerText.includes('Springfield')")
+            page.select_option("#memScope", "person")
+            check(page.is_visible("#memAbout") and page.inner_text("#memAboutWord") == "Person", "person memories ask for a name")
+            page.fill("#memText", "Biscuit likes the window seat.")
+            page.fill("#memAbout", "Biscuit")
+            page.click("#memSave")
+            page.wait_for_function("document.querySelector('#memTable').innerText.includes('window seat')")
+            check("Person: Biscuit" in page.inner_text("#memTable") and "Always" in page.inner_text("#memTable"),
+                  "added memories are listed with what they are about")
+            page.click("#memTable tbody tr:has-text('Springfield') td:nth-child(2)")
+            check(page.input_value("#memText") == "We live in Springfield." and page.inner_text("#memSave") == "Save changes",
+                  "clicking a memory opens it for changes")
+            page.fill("#memText", "We live in Springfield, IL.")
+            page.click("#memSave")
+            page.wait_for_function("document.querySelector('#memTable').innerText.includes('Springfield, IL.')")
+            check(page.inner_text("#memSave") == "Add memory", "...and saves the change")
+            page.fill("#memTable input[type=search]", "biscuit")
+            check("only" not in page.inner_text("#memExportNote") and "1 shown" in page.inner_text("#memExportNote")
+                  and "ids=" in (page.get_attribute("#memExportJson", "href") or ""), "export follows the filter")
+            page.fill("#memTable input[type=search]", "")
+            # a suggested memory card can be edited before saving
+            page.evaluate("document.body.append(toolCard({name: 'save_memory', memory: {text: 'Our dog is a Labrador.', scope: 'household'}, from_web: true}, 'a0123456789abcdef'))")
+            card = page.locator(".tool.memory.pending")
+            check(card.locator("textarea").input_value() == "Our dog is a Labrador." and card.locator("button", has_text="Save memory").count() == 1
+                  and "web pages" in card.inner_text(), "a suggested memory shows as an editable card with Save and Skip")
+            page.evaluate("document.querySelector('.tool.memory.pending').remove()")
+            # Memory switch on a chat, and Remember… on your messages
+            page.goto(f"http://127.0.0.1:{port}/#/chat/1")
+            page.wait_for_selector(".msg.user")
+            check(page.inner_text("#memBtn") == "Memory: on", "chats show the Memory switch, on by default")
+            page.click("#memBtn")
+            page.wait_for_function("document.querySelector('#memBtn').textContent === 'Memory: off'")
+            page.click("#memBtn")
+            page.wait_for_function("document.querySelector('#memBtn').textContent === 'Memory: on'")
+            page.click(".msg.user button:has-text('Remember')")
+            page.wait_for_selector("#memoriesView:not([hidden])")
+            check(page.input_value("#memText") != "", "Remember… opens the Memories screen with the message filled in")
 
             # pickers list every choice, not just the one already in the box
             Demo.only_one = False

@@ -154,6 +154,14 @@ def main():
     for title in ("Pond fish stocking options", "Python CSV question", "Barn door hardware"):
         cid = store.create_chat({"title": title, "backend_id": 1, "model": "qwen3.5:9b"})
         store.add_message(cid, "user", "Made-up example question about " + title.lower())
+    store.save_settings({"machine_name": "DEMO-PC"})
+    for text, scope, about, always, src in [
+            ("Our home is in a small town in the countryside; give weather and events for there.", "household", "", 1, "you"),
+            ("The household has a cat and a dog; keep pet advice safe for both.", "household", "", 0, "chat"),
+            ("Prefers short answers with a table when comparing options.", "person", "Sam", 0, "you"),
+            ("Has a 12 GB graphics card and 32 GB of RAM.", "machine", "DEMO-PC", 0, "chat"),
+            ("Laptop used for travel; runs small models only.", "machine", "LAPTOP", 0, "import")]:
+        store.add_memory({"text": text, "scope": scope, "about": about, "always": always}, "DEMO-PC", source=src)
     ready = threading.Event()
     app._hardware.update({"gpus": [{"name": "Demo GPU 12GB", "memory": 12 * app.GB}], "ram": 32 * app.GB,
                           "unified": False})       # made-up hardware, the same on every PC
@@ -214,6 +222,10 @@ def main():
                 page.wait_for_selector("#modelTable table")
                 page.locator("#sec-models").scroll_into_view_if_needed()
                 page.locator("#sec-models").screenshot(path=str(OUT / "settings-models.png"))
+                page.goto(url + "#/memories")
+                page.wait_for_selector("#memTable table")
+                page.evaluate("document.querySelector('#toast').hidden = true")
+                page.screenshot(path=str(OUT / "memories.png"))
             else:
                 page.goto(url + "#/chat/4")
                 page.wait_for_selector(".msg.assistant")

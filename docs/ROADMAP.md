@@ -17,7 +17,7 @@ keeps the household's chats and memory, takes load off public AI services and ad
 The owner's other machines (and later a phone) use it through a browser. Selected memories can be
 exported for a public AI of the owner's choice. Works on Windows, Mac and Linux; no OneDrive needed.
 
-1. **Memories on one machine (v3, first).** Facts and notes that you approve: the model proposes
+1. **Memories on one machine (v3, first). Done in v0.7.0**, except meaning-based search. Facts and notes that you approve: the model proposes
    ("Remember: ...?") and you Save, Edit or Skip, as with web approvals, so text from a web page can't
    plant a memory. Only the memories relevant to a question are sent with it (SQLite keyword search
    first; meaning-based search through a local embedding model later). A Memories screen to list,
@@ -46,6 +46,8 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
 
 ## Done
 
+- v0.7.0: household memory: Memories screen, recall into chats, "remember that..." suggestions you approve,
+  export and import.
 - v0.6.0: renamed from Local AI Chat to **Hearthvault** (repo `leducjjr/hearthvault`, hearthvault.org);
   installers move existing chats across.
 - v0.5.1: delete several chats at once (Export screen).

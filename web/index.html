@@ -16,6 +16,7 @@
   <nav id="chatList" aria-label="Chats"></nav>
   <div class="sidefoot">
     <a href="#/search" class="navlink">Search</a>
+    <a href="#/memories" class="navlink">Memories</a>
     <a href="#/export" class="navlink">Export</a>
     <a href="#/settings" class="navlink">Settings</a>
   </div>
@@ -49,6 +50,7 @@
         <span id="modelInfo" class="muted"></span>
         <span class="switches">
           <button id="webBtn" type="button" aria-pressed="false" title="Let the model search the web and read pages. It asks you before each one.">Web: off</button>
+          <button id="memBtn" type="button" aria-pressed="true" title="Use the household memory in this chat, and let the model suggest new memories (you approve each one).">Memory: on</button>
           <select id="thinkSel" aria-label="Thinking" title="Thinking makes some models slower but more careful">
             <option value="">Thinking: model's choice</option><option value="off">Thinking: off (faster)</option>
           </select>
@@ -84,6 +86,39 @@
   </section>
 
   <!-- Export -->
+  <section id="memoriesView" hidden>
+    <h1>Memories</h1>
+    <p class="muted">What your home AI knows about your household. Chats with <b>Memory: on</b> get the memories that
+      matter to each question (and every one marked <b>Always</b>). Say "remember that…" in a chat and the model
+      suggests a memory for you to check, edit and save; or use <b>Remember…</b> under any of your messages. Memories stay on this PC; <b>Export</b> makes a file you can import on another PC
+      or give to a public AI.</p>
+    <form id="memForm" class="panel">
+      <h3 id="memFormTitle">Add a memory</h3>
+      <textarea id="memText" rows="2" maxlength="1000" placeholder="For example: We live in Springfield." aria-label="Memory"></textarea>
+      <div class="row">
+        <label class="inline">About <select id="memScope">
+          <option value="household">The household</option><option value="machine">One computer</option><option value="person">One person</option>
+        </select></label>
+        <label class="inline" id="memAboutLabel" hidden><span id="memAboutWord">Name</span>
+          <input id="memAbout" list="memAboutList" autocomplete="off" spellcheck="false"></label>
+        <datalist id="memAboutList"></datalist>
+        <label class="check"><input id="memAlways" type="checkbox"> Always use it</label>
+      </div>
+      <div class="row">
+        <button type="submit" class="primary" id="memSave">Add memory</button>
+        <button type="button" id="memCancel" hidden>Cancel</button>
+        <span class="muted" id="memMachine"></span>
+      </div>
+    </form>
+    <div class="row">
+      <a id="memExportJson" class="button" download>Export (.json)</a>
+      <a id="memExportMd" class="button" download title="Grouped and easy to read: to keep, or to give to a public AI">Export for reading or a public AI (.md)</a>
+      <button type="button" id="memImportBtn">Import…</button>
+      <input type="file" id="memImportFile" accept=".json,application/json" hidden>
+      <span class="muted" id="memExportNote"></span>
+    </div>
+    <div id="memTable"></div>
+  </section>
   <section id="exportView" hidden>
     <h1>Export or delete chats</h1>
     <p class="muted">Pick the chats, choose what to include, and download one file. The Export buttons on each
@@ -238,9 +273,10 @@
       </div>
       <div class="grid2">
         <label>Web search <select id="dWeb"><option value="0">Off</option><option value="1">On (asks before each request)</option></select></label>
+        <label>Memory <select id="dMem"><option value="1">On (uses saved memories; asks before saving new ones)</option><option value="0">Off</option></select></label>
         <label>Thinking <select id="dThink"><option value="">The model's choice</option><option value="off">Off (faster)</option></select></label>
       </div>
-      <label>When you click New chat <select id="dCopy"><option value="1">Copy the open chat's backend, model, Web and Thinking settings</option><option value="0">Use these defaults</option></select></label>
+      <label>When you click New chat <select id="dCopy"><option value="1">Copy the open chat's backend, model, Web, Memory and Thinking settings</option><option value="0">Use these defaults</option></select></label>
       <label>Theme <select id="dTheme"><option value="auto">Same as Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <div class="row"><button type="submit" class="primary">Save defaults</button></div>
     </form>

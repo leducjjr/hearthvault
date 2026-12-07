@@ -124,6 +124,18 @@ Choose type **Ollama** for Ollama servers to also see model sizes and GPU use. A
 needed for servers that ask for one; it is stored in your chat database on this PC and never sent
 to the page.
 
+### Memories
+
+**Memories** (in the sidebar) is what your home AI knows about your household: where you live, your pets,
+your computers, people's preferences. Chats with **Memory: on** send each question with the memories that
+matter to it, plus the ones marked **Always use it**, and each answer shows which it used. Say "remember
+that..." and the model suggests a memory on a card you can edit before you **Save** or **Skip** it; nothing
+is saved without you. Each memory is about the household, one computer (used on that computer, or when you
+name it) or one person, and records the computer that created it. **Export** makes a file to import on
+another PC, or a readable list to give to a public AI.
+
+![The Memories screen](docs/images/memories.png)
+
 ### Starting fresh in a long chat
 
 Every question normally sends the whole chat to the model, so long chats get slow. **Start fresh** at the

@@ -148,6 +148,14 @@ details.earlier > summary { cursor: pointer; color: var(--muted); font-size: 14p
 .freshline { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin: 10px 0; }
 .freshline::before, .freshline::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .small-note { font-size: 13px; margin: 4px 0 10px; }
+#memText { width: 100%; }
+#memAbout { width: 200px; }
+.tool.memory .what textarea { width: 100%; margin: 6px 0; }
+.tool.memory .memopts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 14px; }
+.tool.memory .warn { color: var(--danger); font-size: 13px; }
+details.used { font-size: 13px; color: var(--muted); margin-top: 6px; }
+details.used ul { margin: 4px 0 0 18px; padding: 0; }
+.scopetag { font-size: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; white-space: nowrap; }
 .tryit { margin-top: 22px; }
 .state-running { color: var(--local); font-weight: 600; }
 .state-bad { color: var(--danger); font-weight: 600; }

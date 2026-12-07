@@ -4,6 +4,22 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.7.0: **the household memory** (first stage of the home AI).
+
+- **Memories screen** (sidebar): what your home AI knows about your household. Add, change (click a row),
+  filter, sort and delete memories. Each one is about the household, one computer or one person, can be
+  marked **Always use it**, and records which computer created and last changed it.
+- **Chats use memories**: with **Memory: on** (new switch beside Web; on by default, also in Settings >
+  Defaults), each question is sent with the memories that matter to it, plus every "always" one. Memories
+  about another computer are only used when the question names it. Each answer shows **Used N
+  memories**, and exports list them.
+- **"Remember that..."**: ask a chat to remember something and the model suggests it as a memory on a card
+  you can edit, then **Save memory** or **Skip**. Nothing is saved without you. **Remember...** under each
+  of your messages saves something yourself.
+- **Export and import**: export all memories (or the ones the filter shows) as JSON to import on another
+  PC (no duplicates; a newer copy replaces an older one), or as readable Markdown to keep or to give to a
+  public AI.
+
 Version 0.6.0: **Local AI Chat is now Hearthvault**, the start of a home AI (see the roadmap).
 
 - New name, repo (`leducjjr/hearthvault`) and site (hearthvault.org). Your chats and settings are

@@ -170,6 +170,21 @@ class FakeAI(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         try:
+            names = [t["function"]["name"] for t in body.get("tools") or []]
+            if model == "rememberer" and "save_memory" in names:
+                tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
+                if not tool_msgs:            # suggest one memory per sentence after "remember that"
+                    said = body["messages"][-1]["content"].split("emember that", 1)[-1]
+                    facts = [f.strip() + "." for f in said.split(".") if f.strip()]
+                    for i, fact in enumerate(facts):
+                        chunk({"choices": [{"delta": {"tool_calls": [{"index": i, "id": f"m{i}", "type": "function",
+                                                                      "function": {"name": "save_memory",
+                                                                                   "arguments": json.dumps({"text": fact})}}]}}]})
+                else:
+                    chunk({"choices": [{"delta": {"content": "Noted: " + " / ".join(m["content"] for m in tool_msgs)}}]})
+                chunk({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 3}})
+                self.wfile.write(b"data: [DONE]\n\n")
+                return
             if model == "searcher" and body.get("tools"):
                 tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
                 if not tool_msgs:            # 1: search, with the arguments sent in two pieces
@@ -642,7 +657,9 @@ def run(tmp):
                     sock.close()
                     return events
                 answer = decide(ev["tool"])
-                if answer is not None:
+                if isinstance(answer, dict):     # e.g. {"allow": True, "memory": {...edits}}
+                    c.req("POST", f"/api/approvals/{ev['approval_id']}", answer)
+                elif answer is not None:
                     c.req("POST", f"/api/approvals/{ev['approval_id']}", {"allow": answer})
             if ev["type"] == "done":
                 break
@@ -986,6 +1003,95 @@ def run(tmp):
     app.Store(old)
     check(app.Store(old).settings()["global_system_prompt"] == "Be kind.", "the move happens only once")
     app.ALLOW_PRIVATE_PAGES = False
+
+    print("\nMemories")
+    me = app.machine_name(app.Store(tmp / "chats.db"))
+    st, m1 = c.req("POST", "/api/memories", {"text": "The household is in  Springfield.", "always": True})
+    check(st == 201 and m1["text"] == "The household is in Springfield." and m1["created_on"] == me and m1["source"] == "you",
+          "a memory can be added; it records this machine")
+    st, m2 = c.req("POST", "/api/memories", {"text": "Biscuit the cat takes a joint supplement every morning.", "scope": "person",
+                                             "about": "Biscuit"})
+    st, m3 = c.req("POST", "/api/memories", {"text": "The gate code changes every month.", "scope": "household"})
+    st, m4 = c.req("POST", "/api/memories", {"text": "It has a 16 GB graphics card.", "scope": "machine",
+                                             "about": "OTHERPC"})
+    st, m5 = c.req("POST", "/api/memories", {"text": "It has 64 GB of RAM.", "scope": "machine"})
+    check(m5["about"] == me, "a machine memory is about this machine unless another is named")
+    check(c.req("POST", "/api/memories", {"text": "Likes tea", "scope": "person"})[0] == 400, "a person memory needs a name")
+    check(c.req("POST", "/api/memories", {"text": "  "})[0] == 400, "an empty memory is refused")
+    st, mm = c.req("GET", "/api/memories")
+    check(len(mm["memories"]) == 5 and "OTHERPC" in mm["machines"] and mm["people"] == ["Biscuit"], "memories are listed")
+    st, mchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b"})
+    check(mchat["memory"] == 1, "chats use memory by default")
+    st, ev = c.stream(mchat["id"], {"content": "What medication does Biscuit take?"})
+    sys_text = FakeAI.seen[-1]["messages"][0]["content"]
+    check("Springfield" in sys_text and "joint supplement" in sys_text and "gate code" not in sys_text and "16 GB graphics" not in sys_text,
+          "relevant memories and 'always' ones are sent; others are not")
+    check("64 GB" not in sys_text and f"This computer is called {me}" in sys_text, "...and the model knows which computer it is on")
+    check("tools" not in FakeAI.seen[-1], "an ordinary question offers no tools")
+    used = json.loads(ev[-1]["message"]["memories"])
+    check(sorted(u["id"] for u in used) == sorted([m1["id"], m2["id"]]), "the reply records which memories it used")
+    c.stream(mchat["id"], {"content": "How much RAM does this PC have?"})
+    check("64 GB" in FakeAI.seen[-1]["messages"][0]["content"], "this machine's own memories are used")
+    c.stream(mchat["id"], {"content": "What graphics card does OTHERPC have?"})
+    check("16 GB graphics" in FakeAI.seen[-1]["messages"][0]["content"], "another machine's memories are used when it is named")
+    st, r = c.req("PATCH", f"/api/memories/{m3['id']}", {"text": "The gate code changes every two months."})
+    check(st == 200 and r["text"].endswith("two months.") and r["updated_on"] == me, "a memory can be changed")
+    c.req("PATCH", f"/api/chats/{mchat['id']}", {"memory": False})
+    st, ev = c.stream(mchat["id"], {"content": "What medication does Biscuit take?"})
+    check(not any("joint supplement" in m["content"] for m in FakeAI.seen[-1]["messages"] if m["role"] == "system")
+          and not ev[-1]["message"]["memories"], "with Memory off nothing is sent")
+    r, text = c.req("GET", f"/api/chats/{mchat['id']}/export?format=md", raw=True)
+    check("Memories used:" in text and "joint supplement" in text, "chat exports list the memories each answer used")
+
+    # the model suggests memories; the user approves, edits or skips each one
+    st, rchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "rememberer"})
+    asked = []
+
+    def answer(t):
+        asked.append(t)
+        if "dog" in t["memory"]["text"]:
+            return {"allow": True, "memory": {"text": "Our dog is a three-year-old Labrador.", "scope": "household", "always": 1}}
+        return False
+    events = run_with_approvals(rchat["id"], {"content": "Please remember that our dog is a Labrador. I like jazz"}, answer)
+    check("save_memory" in [t["function"]["name"] for t in FakeAI.seen[0 - 2]["tools"]] if len(FakeAI.seen) > 1 else False,
+          "asking to remember offers the save tool")
+    check(len(asked) == 2 and asked[0]["memory"]["text"] == "our dog is a Labrador.", "each suggested memory waits for you")
+    st, mm = c.req("GET", "/api/memories")
+    dog = [m for m in mm["memories"] if "Labrador" in m["text"]]
+    check(len(dog) == 1 and dog[0]["text"] == "Our dog is a three-year-old Labrador." and dog[0]["always"] == 1
+          and dog[0]["source"] == "chat" and dog[0]["chat_id"] == rchat["id"], "an approved memory is saved as you edited it")
+    check(not any("jazz" in m["text"] for m in mm["memories"]), "a skipped memory is not saved")
+    saved = json.loads(events[-1]["message"]["tools"])
+    check([t["status"] for t in saved] == ["done", "denied"] and "Saved to the household memory" in events[-1]["message"]["content"],
+          "the model is told what was saved and what wasn't")
+    r, text = c.req("GET", f"/api/chats/{rchat['id']}/export?format=md", raw=True)
+    check("Memories suggested:" in text and "Saved: Our dog" in text and "Web activity" not in text,
+          "chat exports list suggested memories")
+    st, bad = c.req("POST", "/api/approvals/a0123456789abcdef", {"allow": True, "memory": {"text": ""}})
+    check(st == 400, "an emptied memory can't be approved")
+
+    # export and import (to move memories to another PC)
+    r, text = c.req("GET", "/api/memories/export?format=json", raw=True)
+    exported_mem = json.loads(text)
+    check(r.status == 200 and exported_mem["kind"] == "hearthvault-memories" and len(exported_mem["memories"]) == 6
+          and all(m.get("uid") and m.get("created_on") for m in exported_mem["memories"]), "memories export with their machine and id")
+    r, text = c.req("GET", f"/api/memories/export?format=md&ids={m1['id']},{m2['id']}", raw=True)
+    check("# Household memories" in text and "## Household" in text and "## About Biscuit" in text and "gate" not in text,
+          "a selection exports as readable Markdown, grouped")
+    other = app.Store(tmp / "pc2.db")
+    got = other.import_memories(exported_mem["memories"], "PC2")
+    check(got["added"] == 6 and {m["created_on"] for m in other.memories()} == {me}, "importing on another PC keeps where they came from")
+    again = other.import_memories(exported_mem["memories"], "PC2")
+    check(again["added"] == 0 and again["unchanged"] == 6 and len(other.memories()) == 6, "importing twice adds nothing twice")
+    newer = [dict(exported_mem["memories"][0], text="The household is in Springfield, 12345.", updated="2099-01-01T00:00:00+00:00")]
+    check(other.import_memories(newer, "PC2")["updated"] == 1 and any("12345" in m["text"] for m in other.memories()),
+          "a newer copy replaces an older one")
+    st, r = c.req("POST", "/api/memories/import", {"kind": "something-else", "memories": []})
+    check(st == 400, "a file that isn't a memories export is refused")
+    st, r = c.req("POST", "/api/memories/import", exported_mem)
+    check(st == 200 and r["unchanged"] == 6, "the page can import a memories file")
+    st, r = c.req("POST", "/api/memories/delete", {"ids": [m3["id"], m4["id"]]})
+    check(st == 200 and r["deleted"] == 2 and len(c.req("GET", "/api/memories")[1]["memories"]) == 4, "memories can be deleted")
 
     print("\nRenamed from Local AI Chat")
     old_settings = {"kind": "local-ai-chat-settings", "settings": {"global_system_prompt": "From the old name"}}

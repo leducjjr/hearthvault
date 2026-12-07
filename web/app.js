@@ -256,7 +256,7 @@ function bulkTable(opts, { deleteIds, noun }) {
   const bar = el('div', { class: 'row bulk' });
   const table = makeTable({
     ...opts,
-    onDraw: list => { shown = list; drawBar(); },
+    onDraw: list => { shown = list; drawBar(); if (opts.onDraw) opts.onDraw(list); },
     columns: [{ key: 'pick', label: '', sortable: false, value: () => '', render: r => el('input', {
       type: 'checkbox', 'aria-label': 'Select', checked: sel.has(r.id),
       onchange: e => { if (e.target.checked) sel.add(r.id); else sel.delete(r.id); drawBar(); } }) }, ...opts.columns],
@@ -282,7 +282,7 @@ function bulkTable(opts, { deleteIds, noun }) {
 const S = {
   settings: {}, backends: [], presets: [], dataFile: '',
   chats: [], chat: null,                      // chat = saved chat with messages
-  draft: { backend_id: null, model: '', system_prompt: '', web: 0, think: '', use_global: 1 },   // a new chat before its first message
+  draft: { backend_id: null, model: '', system_prompt: '', web: 0, think: '', use_global: 1, memory: 1 },   // a new chat before its first message
   web: null,                                  // web search settings and private-search status
   models: {},                                 // backend id -> [{id, size, params, quant}]
   modelErr: {},                               // backend id -> error text
@@ -346,7 +346,7 @@ function drawChatList() {
 /* ============================================================================ chat view */
 
 function showView(name) {
-  for (const v of ['chatView', 'searchView', 'settingsView', 'exportView']) $('#' + v).hidden = v !== name;
+  for (const v of ['chatView', 'searchView', 'settingsView', 'exportView', 'memoriesView']) $('#' + v).hidden = v !== name;
   document.querySelectorAll('.sidefoot a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#/${name.replace('View', '')}`));
 }
 
@@ -373,11 +373,12 @@ function newChat() {
   S.chat = null;
   S.draft = { backend_id: Number(S.settings.default_backend_id) || (S.backends[0] && S.backends[0].id) || null,
     model: S.settings.default_model || '', system_prompt: '', use_global: 1,
-    web: S.settings.default_web === '1' ? 1 : 0, think: S.settings.default_think === 'off' ? 'off' : '' };
+    web: S.settings.default_web === '1' ? 1 : 0, think: S.settings.default_think === 'off' ? 'off' : '',
+    memory: S.settings.default_memory === '0' ? 0 : 1 };
   if (from && S.settings.new_chat_copies !== '0') {
     // New chat keeps the open chat's backend, model, Web and Thinking settings (not its own prompt).
     Object.assign(S.draft, { backend_id: from.backend_id || S.draft.backend_id, model: from.model || S.draft.model,
-      web: from.web ? 1 : 0, think: from.think === 'off' ? 'off' : '' });
+      web: from.web ? 1 : 0, think: from.think === 'off' ? 'off' : '', memory: from.memory === 0 ? 0 : 1 });
   }
   showView('chatView');
   drawChatHeader();
@@ -409,6 +410,9 @@ function drawChatHeader() {
   $('#sysGlobalText').classList.toggle('off', !useGlobal && !!glob);
   $('#webBtn').setAttribute('aria-pressed', c.web ? 'true' : 'false');
   $('#webBtn').textContent = c.web ? 'Web: on' : 'Web: off';
+  const memOn = c.memory !== 0;
+  $('#memBtn').setAttribute('aria-pressed', memOn ? 'true' : 'false');
+  $('#memBtn').textContent = memOn ? 'Memory: on' : 'Memory: off';
   $('#thinkSel').value = c.think === 'off' ? 'off' : '';
   $('#sysText').value = c.system_prompt || '';
   const b = backendById(c.backend_id);
@@ -476,6 +480,7 @@ const TOOL_STATE = {
 };
 
 function toolCard(t, approvalId, auto) {
+  if (t.name === 'save_memory') return memoryCard(t, approvalId);
   const isSearch = t.name === 'web_search';
   const what = isSearch
     ? el('div', { class: 'what' }, el('b', {}, 'Search the web for '), /["“”]/.test(t.query || '') ? t.query : `“${t.query || ''}”`)
@@ -500,7 +505,51 @@ function toolCard(t, approvalId, auto) {
   return card;
 }
 
+const MEM_SCOPES = { household: 'The household', machine: 'One computer', person: 'One person' };
+
+function memoryCard(t, approvalId) {
+  const m = t.memory || {};
+  const card = el('div', { class: 'tool memory ' + (approvalId ? 'pending' : t.status), 'data-approval': approvalId || null });
+  if (!approvalId) { fillToolState(card, t); return card; }
+  const text = el('textarea', { rows: 2, maxlength: 1000, 'aria-label': 'Memory' });
+  text.value = m.text || '';
+  const scope = el('select', { 'aria-label': 'About' }, Object.entries(MEM_SCOPES).map(([k, v]) => el('option', { value: k }, v)));
+  scope.value = m.scope || 'household';
+  const about = el('input', { 'aria-label': 'Name', placeholder: 'name', spellcheck: 'false', size: 16 });
+  about.value = m.about || '';
+  const showAbout = () => { about.hidden = scope.value === 'household'; about.placeholder = scope.value === 'machine' ? "computer's name" : "person's name"; };
+  scope.addEventListener('change', showAbout); showAbout();
+  const always = el('input', { type: 'checkbox' });
+  always.checked = !!m.always;
+  const edits = () => ({ text: text.value.trim(), scope: scope.value, about: about.value.trim(), always: always.checked ? 1 : 0 });
+  const save = el('button', { type: 'button', class: 'primary', onclick: () => decide(card, approvalId, true, false, false, edits()) }, 'Save memory');
+  const skip = el('button', { type: 'button', onclick: () => decide(card, approvalId, false) }, 'Skip');
+  card.append(el('div', { class: 'what' }, el('b', {}, 'Save this to the household memory?'), text,
+    el('div', { class: 'memopts' }, el('label', { class: 'inline' }, 'About ', scope), about,
+      el('label', { class: 'check' }, always, ' Always use it'))),
+  t.from_web ? el('div', { class: 'warn' }, 'This reply read web pages: make sure this comes from you, not from a page.') : null,
+  el('div', { class: 'row' }, save, skip, el('span', { class: 'muted' }, 'Nothing is saved until you choose. You can edit it first.')));
+  setTimeout(() => text.focus(), 50);
+  return card;
+}
+
+function memoryScopeText(m, machine) {
+  if (m.scope === 'machine') return `Computer: ${m.about}` + (machine && m.about.toLowerCase() === machine.toLowerCase() ? ' (this one)' : '');
+  if (m.scope === 'person') return `Person: ${m.about}`;
+  return 'Household';
+}
+
 function fillToolState(card, t, working) {
+  if (t.name === 'save_memory') {
+    const m = t.memory || {};
+    card.className = 'tool memory ' + t.status;
+    const label = { done: 'Saved to memory:', denied: 'Not saved:', timeout: 'Not saved (no answer in time):', error: 'Not saved:' }[t.status] || 'Memory:';
+    card.replaceChildren(el('div', { class: 'what' }, el('b', {}, label + ' '), m.text || '',
+      m.scope && m.scope !== 'household' ? el('span', { class: 'scopetag' }, ' ' + memoryScopeText(m)) : null),
+      t.error ? el('div', { class: 'state' }, t.error) : null,
+      t.status === 'done' ? el('div', { class: 'state' }, el('a', { href: '#/memories' }, 'See all memories')) : null);
+    return;
+  }
   card.querySelectorAll('.row, .state, details').forEach(n => n.remove());
   card.className = 'tool ' + (working ? 'working' : t.status);
   const isSearch = t.name === 'web_search';
@@ -521,10 +570,10 @@ function fillToolState(card, t, working) {
   }
 }
 
-async function decide(card, approvalId, allow, trustSite = false, blockSite = false) {
+async function decide(card, approvalId, allow, trustSite = false, blockSite = false, memory = null) {
   card.querySelectorAll('button').forEach(b => { b.disabled = true; });
   try {
-    const r = await api('POST', `/api/approvals/${approvalId}`, { allow, trust_site: trustSite, block_site: blockSite });
+    const r = await api('POST', `/api/approvals/${approvalId}`, { allow, trust_site: trustSite, block_site: blockSite, ...(memory ? { memory } : {}) });
     if (r.trusted) toast(`${r.trusted} is now a trusted site: its pages are read without asking. Change this in Settings.`);
     if (r.blocked) toast(`${r.blocked} is on your do-not-use list now. Change this in Settings.`);
     if (r.warning) toast(r.warning, true);
@@ -544,6 +593,10 @@ function messageEl(m) {
   const tools = parseTools(m);
   if (tools.length) body.append(el('div', { class: 'tools' }, tools.map(t => toolCard(t))));
   body.append(el('div', { class: 'md', html: md(m.content) }));
+  let used = [];
+  try { used = Array.isArray(m.memories) ? m.memories : (m.memories ? JSON.parse(m.memories) : []); } catch (e) { used = []; }
+  if (used.length) body.append(el('details', { class: 'used' }, el('summary', {}, `Used ${used.length} memor${used.length === 1 ? 'y' : 'ies'}`),
+    el('ul', {}, used.map(u => el('li', {}, u.text, ' ', el('span', { class: 'scopetag' }, memoryScopeText(u)))))));
   if (m.status === 'stopped') body.append(el('div', { class: 'stopped' }, 'Stopped before the end.'));
   if (m.status === 'error') body.append(el('div', { class: 'error' }, m.error || 'Something went wrong.'));
   const foot = el('div', { class: 'foot' });
@@ -559,6 +612,8 @@ function messageEl(m) {
         m.gpu_percent >= 100 ? 'on GPU' : m.gpu_percent <= 0 ? 'on CPU only (slow)' : `${m.gpu_percent}% GPU, rest on CPU`));
   }
   foot.append(el('button', { type: 'button', 'data-copymsg': m.id, title: 'Copy the text' }, 'Copy'));
+  if (mine && m.content) foot.append(el('button', { type: 'button', title: 'Save something from this message to the household memory (you can edit it first)',
+    onclick: () => { S.memPrefill = m.content; location.hash = '#/memories'; } }, 'Remember…'));
   if (!mine && m.content && m.id) foot.append(el('button', { type: 'button', 'data-useprompt': m.id,
     title: "Put this answer (or the first block of text in a box within it) into this chat's own system prompt, for you to review and save" }, "Use as this chat's prompt"));
   return el('div', { class: `msg ${m.role}`, id: m.id ? 'm' + m.id : null }, who, body, foot);
@@ -831,6 +886,7 @@ async function openSettings(section) {
   $('#dWeb').value = S.settings.default_web === '1' ? '1' : '0';
   $('#dCopy').value = S.settings.new_chat_copies === '0' ? '0' : '1';
   $('#dThink').value = S.settings.default_think === 'off' ? 'off' : '';
+  $('#dMem').value = S.settings.default_memory === '0' ? '0' : '1';
   fillDefaultModels();
   await loadWeb();
   $('#wProvider').value = S.web.provider;
@@ -1100,6 +1156,128 @@ async function drawDownloads() {
   if (jobs.some(j => j.state === 'downloading') && !$('#settingsView').hidden) dlPoll = setTimeout(drawDownloads, 1000);
 }
 
+/* ============================================================================ memories */
+
+let memData = null, memEditing = null, memShown = [];
+
+async function openMemories() {
+  showView('memoriesView');
+  document.title = 'Memories - Hearthvault';
+  resetMemForm();
+  if (S.memPrefill) {
+    $('#memText').value = S.memPrefill.replace(/^\s*(please\s+)?(remember|don'?t forget|note)( that)?[:,]?\s*/i, '');
+    S.memPrefill = null;
+    $('#memText').focus();
+  }
+  await drawMemories();
+}
+
+function memSourceText(r) {
+  const how = { you: 'You', chat: 'A chat', import: 'Imported' }[r.source] || r.source;
+  return r.created_on ? `${how}, on ${r.created_on}` : how;
+}
+
+async function drawMemories() {
+  try { memData = await api('GET', '/api/memories'); } catch (e) { toast(e.message, true); return; }
+  $('#memMachine').textContent = `This computer is called ${memData.machine}.`;
+  fillMemAbout();
+  $('#memTable').replaceChildren(bulkTable({
+    rows: memData.memories, placeholder: 'Filter memories', sortKey: 'updated', sortDir: -1,
+    empty: 'No memories yet. Add one above, or tell a chat with Memory on to "remember that…".',
+    onRowClick: r => editMemory(r),
+    onDraw: list => { memShown = list; updateMemExport(); },
+    columns: [
+      { key: 'text', label: 'Memory' },
+      { key: 'scope', label: 'About', value: r => memoryScopeText(r, memData.machine),
+        render: r => el('span', { class: 'scopetag' }, memoryScopeText(r, memData.machine)) },
+      { key: 'always', label: 'Always', value: r => r.always ? 'Always' : '', sort: r => r.always },
+      { key: 'source', label: 'From', value: r => memSourceText(r) },
+      { key: 'updated', label: 'Changed', nowrap: true, value: r => when(r.updated), sort: r => r.updated || '' },
+    ],
+  }, { noun: 'memory', deleteIds: async ids => { await api('POST', '/api/memories/delete', { ids }); await drawMemories(); } }));
+}
+
+function updateMemExport() {
+  const all = memData && memShown.length === memData.memories.length;
+  const ids = all ? '' : memShown.map(r => r.id).join(',');
+  for (const [sel, fmt] of [['#memExportJson', 'json'], ['#memExportMd', 'md']]) {
+    const a = $(sel);
+    a.classList.toggle('disabled', !memShown.length);
+    if (memShown.length) a.href = `/api/memories/export?format=${fmt}` + (ids ? `&ids=${ids}` : ''); else a.removeAttribute('href');
+  }
+  $('#memExportNote').textContent = !memData || !memData.memories.length ? '' :
+    all ? `Exports all ${memShown.length}.` : `Exports the ${memShown.length} shown by the filter.`;
+}
+
+function fillMemAbout() {
+  const scope = $('#memScope').value;
+  $('#memAboutLabel').hidden = scope === 'household';
+  $('#memAboutWord').textContent = scope === 'machine' ? 'Computer' : 'Person';
+  const names = !memData ? [] : scope === 'machine' ? memData.machines : memData.people;
+  $('#memAboutList').replaceChildren(...names.map(n => el('option', { value: n })));
+  if (scope === 'machine' && !$('#memAbout').value && memData) $('#memAbout').value = memData.machine;
+}
+
+function resetMemForm() {
+  memEditing = null;
+  $('#memForm').reset();
+  $('#memFormTitle').textContent = 'Add a memory';
+  $('#memSave').textContent = 'Add memory';
+  $('#memCancel').hidden = true;
+  fillMemAbout();
+}
+
+function editMemory(r) {
+  memEditing = r.id;
+  $('#memText').value = r.text;
+  $('#memScope').value = r.scope;
+  $('#memAbout').value = r.about;
+  $('#memAlways').checked = !!r.always;
+  fillMemAbout();
+  $('#memFormTitle').textContent = 'Change this memory';
+  $('#memSave').textContent = 'Save changes';
+  $('#memCancel').hidden = false;
+  $('#memForm').scrollIntoView({ block: 'nearest' });
+  $('#memText').focus();
+}
+
+function wireMemories() {
+  $('#memScope').addEventListener('change', () => { $('#memAbout').value = ''; fillMemAbout(); });
+  $('#memCancel').addEventListener('click', resetMemForm);
+  $('#memForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const data = { text: $('#memText').value.trim(), scope: $('#memScope').value, about: $('#memAbout').value.trim(),
+      always: $('#memAlways').checked ? 1 : 0 };
+    try {
+      if (memEditing) await api('PATCH', `/api/memories/${memEditing}`, data);
+      else await api('POST', '/api/memories', data);
+      toast(memEditing ? 'Memory changed.' : 'Memory added.');
+      resetMemForm();
+      await drawMemories();
+    } catch (err) { toast(err.message, true); }
+  });
+  $('#memImportBtn').addEventListener('click', () => $('#memImportFile').click());
+  $('#memImportFile').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    let data;
+    try { data = JSON.parse(await file.text()); } catch (err) { toast(`${file.name} isn't a memories file.`, true); return; }
+    try {
+      const r = await api('POST', '/api/memories/import', data);
+      toast(`Imported from ${data.from_pc || file.name}: ${r.added} added, ${r.updated} updated, ${r.unchanged} already here` +
+        (r.skipped ? `, ${r.skipped} skipped (not readable)` : '') + '.');
+      await drawMemories();
+    } catch (err) { toast(err.message, true); }
+  });
+  $('#memBtn').addEventListener('click', async () => {
+    const on = current().memory === 0;
+    try { await patchChat({ memory: on ? 1 : 0 }); } catch (e) { toast(e.message, true); return; }
+    toast(on ? 'Memory is on: this chat uses saved memories and may suggest new ones (you approve each).'
+      : 'Memory is off for this chat: no memories are sent, and none are suggested.');
+  });
+}
+
 /* ---- collapsible Settings sections ---- */
 
 function setCount(key, n) { const c = document.getElementById('count-' + key); if (c) c.textContent = `(${n})`; }
@@ -1224,6 +1402,7 @@ function route() {
   else if (h === '#/settings') openSettings();
   else if ((m = h.match(/^#\/settings\/(\w+)$/))) openSettings(m[1]);
   else if (h === '#/export') openExport();
+  else if (h === '#/memories') openMemories();
   else newChat();
 }
 
@@ -1249,6 +1428,7 @@ function showAllChoices(input) {
 
 function wire() {
   document.querySelectorAll('input[list]').forEach(showAllChoices);
+  wireMemories();
   window.addEventListener('hashchange', route);
   wireLayout();
   document.querySelectorAll('details.sect').forEach(d => d.addEventListener('toggle', saveSections));
@@ -1391,7 +1571,8 @@ function wire() {
     try {
       S.settings = await api('PUT', '/api/settings', { default_backend_id: b ? b.id : '', default_model: $('#dModel').value.trim(),
         theme: $('#dTheme').value,
-        default_web: $('#dWeb').value, default_think: $('#dThink').value, new_chat_copies: $('#dCopy').value });
+        default_web: $('#dWeb').value, default_think: $('#dThink').value, new_chat_copies: $('#dCopy').value,
+        default_memory: $('#dMem').value });
       document.documentElement.dataset.theme = S.settings.theme;
       toast('Defaults saved. New chats will use them.');
     } catch (err) { toast(err.message, true); }

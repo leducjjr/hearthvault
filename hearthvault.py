@@ -24,6 +24,7 @@ import zlib
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -45,8 +46,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "hearthvault"
+APP_NAME = "Hearthvault"
 OLD_APP_IDS = ("local-ai-chat",)      # the name before 0.6.0: its exports and settings files still import
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -128,6 +130,19 @@ CREATE TABLE IF NOT EXISTS blocked_sites(
     created TEXT,
     reason TEXT NOT NULL DEFAULT '',
     auto INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS memories(
+    id INTEGER PRIMARY KEY,
+    uid TEXT NOT NULL UNIQUE,                -- stays the same across export and import
+    text TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'household', -- household | machine | person
+    about TEXT NOT NULL DEFAULT '',          -- the machine's or person's name for those scopes
+    always INTEGER NOT NULL DEFAULT 0,       -- sent with every question
+    source TEXT NOT NULL DEFAULT 'you',      -- you | chat | import
+    chat_id INTEGER,
+    created TEXT,
+    updated TEXT,
+    created_on TEXT NOT NULL DEFAULT '',     -- the machine that created it
+    updated_on TEXT NOT NULL DEFAULT '');    -- the machine that last changed it
 CREATE TABLE IF NOT EXISTS requests(
     id INTEGER PRIMARY KEY,
     created TEXT,
@@ -147,6 +162,8 @@ MIGRATIONS = [
     ("messages", "tools", "TEXT NOT NULL DEFAULT ''"),
     ("chats", "use_global", "INTEGER NOT NULL DEFAULT 1"),
     ("chats", "fresh_from", "INTEGER NOT NULL DEFAULT 0"),   # messages up to this id aren't sent to the model
+    ("chats", "memory", "INTEGER NOT NULL DEFAULT 1"),       # use saved memories and offer to save new ones
+    ("messages", "memories", "TEXT NOT NULL DEFAULT ''"),    # JSON: the memories sent with this reply's question
 ]
 
 DEFAULT_SETTINGS = {
@@ -156,6 +173,8 @@ DEFAULT_SETTINGS = {
     "global_system_prompt": "",         # sent first in every chat that hasn't switched it off
     "theme": "auto",
     "default_web": "0",                 # new chats start with web search off
+    "default_memory": "1",              # new chats use the household memory
+    "machine_name": "",                 # this PC's name for machine-specific memories ('' = its network name)
     "default_think": "",                # '' = the model's default, 'off' = skip thinking
     "web_provider": "searxng",          # searxng (managed here) | searxng_url
     "web_searxng_url": "",
@@ -277,16 +296,19 @@ class Store:
         t = now()
         with self.connect() as c:
             cur = c.execute(
-                "INSERT INTO chats(title, backend_id, model, system_prompt, web, think, use_global, created, updated) "
-                "VALUES(?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO chats(title, backend_id, model, system_prompt, web, think, use_global, memory, created, updated) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
                 ((data.get("title") or "New chat").strip()[:200] or "New chat", data.get("backend_id"),
                  data.get("model") or "", data.get("system_prompt") or "", 1 if data.get("web") else 0,
-                 "off" if data.get("think") == "off" else "", 0 if data.get("use_global") in (0, False) else 1, t, t))
+                 "off" if data.get("think") == "off" else "", 0 if data.get("use_global") in (0, False) else 1,
+                 0 if data.get("memory") in (0, False) else 1, t, t))
             return cur.lastrowid
 
     def update_chat(self, chat_id, data, touch=False):
         fields = {k: data[k] for k in ("title", "backend_id", "model", "system_prompt", "pinned", "web", "think",
-                                       "use_global") if k in data}
+                                       "use_global", "memory") if k in data}
+        if "memory" in fields:
+            fields["memory"] = 1 if fields["memory"] else 0
         if "use_global" in fields:
             fields["use_global"] = 1 if fields["use_global"] else 0
         if "web" in fields:
@@ -324,6 +346,73 @@ class Store:
         with self.connect() as c:
             r = c.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()
         return dict(r) if r else None
+
+    # ---- memories
+
+    def memories(self):
+        with self.connect() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM memories ORDER BY updated DESC, id DESC")]
+
+    def memory(self, mem_id):
+        with self.connect() as c:
+            r = c.execute("SELECT * FROM memories WHERE id=?", (mem_id,)).fetchone()
+        return dict(r) if r else None
+
+    def add_memory(self, data, machine, source="you", chat_id=None):
+        m = clean_memory(data, machine)
+        t = now()
+        with self.connect() as c:
+            cur = c.execute(
+                "INSERT INTO memories(uid, text, scope, about, always, source, chat_id, created, updated, created_on, updated_on) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (secrets.token_hex(12), m["text"], m["scope"], m["about"], m["always"], source, chat_id, t, t, machine, machine))
+            return cur.lastrowid
+
+    def update_memory(self, mem_id, data, machine):
+        old = self.memory(mem_id)
+        if not old:
+            raise KeyError("No such memory.")
+        m = clean_memory({**old, **data}, machine)
+        with self.connect() as c:
+            c.execute("UPDATE memories SET text=?, scope=?, about=?, always=?, updated=?, updated_on=? WHERE id=?",
+                      (m["text"], m["scope"], m["about"], m["always"], now(), machine, mem_id))
+        return self.memory(mem_id)
+
+    def delete_memories(self, ids):
+        with self.connect() as c:
+            return sum(c.execute("DELETE FROM memories WHERE id=?", (int(i),)).rowcount for i in ids)
+
+    def import_memories(self, items, machine):
+        """Adds memories from an export; one already here (same uid) is replaced only by a newer copy."""
+        done = {"added": 0, "updated": 0, "unchanged": 0, "skipped": 0}
+        with self.connect() as c:
+            for item in items:
+                try:
+                    m = clean_memory(item, item.get("created_on") or machine)
+                except (ValueError, AttributeError, TypeError):
+                    done["skipped"] += 1
+                    continue
+                uid = str(item.get("uid") or "")
+                if not re.fullmatch(r"[0-9a-zA-Z_-]{8,64}", uid):
+                    uid = secrets.token_hex(12)
+                created, updated = str(item.get("created") or now()), str(item.get("updated") or now())
+                have = c.execute("SELECT updated FROM memories WHERE uid=?", (uid,)).fetchone()
+                if have and (have[0] or "") >= updated:
+                    done["unchanged"] += 1
+                elif have:
+                    c.execute("UPDATE memories SET text=?, scope=?, about=?, always=?, updated=?, updated_on=? WHERE uid=?",
+                              (m["text"], m["scope"], m["about"], m["always"], updated,
+                               str(item.get("updated_on") or ""), uid))
+                    done["updated"] += 1
+                else:
+                    c.execute(
+                        "INSERT INTO memories(uid, text, scope, about, always, source, created, updated, created_on, updated_on) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (uid, m["text"], m["scope"], m["about"], m["always"],
+                         item.get("source") if item.get("source") in ("you", "chat") else "import", created, updated,
+                         str(item.get("created_on") or ""), str(item.get("updated_on") or "")))
+                    done["added"] += 1
+        return done
 
     def start_fresh(self, chat_id, on=True):
         """Start fresh: later answers don't read the messages so far (they stay in the chat and exports)."""
@@ -855,6 +944,7 @@ PROVIDERS = {"searxng": "Private search on this PC (SearXNG)", "searxng_url": "Y
 SEARXNG_ZIP = os.environ.get("HEARTHVAULT_SEARXNG_ZIP") or os.environ.get("LOCAL_AI_CHAT_SEARXNG_ZIP",
                              "https://github.com/searxng/searxng/archive/refs/heads/master.zip")
 MAX_TOOL_ROUNDS = 5
+NO_TOOL_MODELS = set()          # (backend id, model) that refused tools: don't offer them again this run
 APPROVAL_TIMEOUT = 600          # seconds to wait for Allow or Deny
 MAX_PAGE_BYTES = 3_000_000
 MAX_PAGE_CHARS = 8000           # what the model gets from one page (about 2,000 tokens)
@@ -1439,12 +1529,14 @@ class Approvals:
             self.pending[aid] = {"event": threading.Event(), "allow": None, "url": url}
         return aid
 
-    def decide(self, aid, allow):
-        """Returns the waiting request (a dict with its url), or None if nothing is waiting."""
+    def decide(self, aid, allow, extra=None):
+        """Returns the waiting request (a dict with its url), or None if nothing is waiting.
+        extra: the user's edits (a memory's text, scope and so on), read by the waiting reply."""
         with self.lock:
             p = self.pending.get(aid)
         if not p:
             return None
+        p["extra"] = extra
         p["allow"] = bool(allow)
         p["event"].set()
         return p
@@ -1462,6 +1554,141 @@ class Approvals:
         finally:
             with self.lock:
                 self.pending.pop(aid, None)
+
+
+# ----------------------------------------------------------------------------- household memory
+
+MEMORY_SCOPES = {"household": "Household", "machine": "Machine", "person": "Person"}
+MEMORY_MAX = 1000                 # characters in one memory
+MEMORY_RECALL = 8                 # memories picked by relevance for one question (plus the "always" ones)
+MEMORY_KIND = f"{APP_ID}-memories"
+
+MEMORY_TOOL = {"type": "function", "function": {
+    "name": "save_memory",
+    "description": "Suggest saving a lasting fact to the household memory, so you know it in future chats. "
+                   "The user reviews and approves each one.",
+    "parameters": {"type": "object", "properties": {
+        "text": {"type": "string", "description": "The fact as one short sentence that makes sense on its own, "
+                                                  "e.g. 'The household is in Springfield.'"},
+        "scope": {"type": "string", "enum": list(MEMORY_SCOPES),
+                  "description": "household (applies everywhere), machine (about one computer), person (about one person)"},
+        "about": {"type": "string", "description": "For machine or person: the computer's or person's name"}},
+        "required": ["text"]}}}
+
+MEMORY_NOTE = ("If the user is asking you to remember something (not just asking what you remember), use the "
+               "save_memory tool to suggest saving it: one call "
+               "per separate fact, each a short sentence that makes sense on its own. Save only what the user said, "
+               "never anything taken from web pages. The user reviews each one before it is saved. Then reply briefly.")
+# The save tool is offered only when the message asks to remember something, so ordinary questions stay lean
+# and small models don't suggest memories all the time.
+REMEMBER_WORDS = re.compile(r"\b(remember|memori[sz]e|don'?t forget|do not forget|keep in mind|note that|make a note|"
+                            r"save (this|that|it)|for future reference)\b", re.I)
+
+
+def machine_name(store):
+    return (store.settings().get("machine_name") or "").strip() or socket.gethostname()
+
+
+def clean_memory(data, machine):
+    text = " ".join(str(data.get("text") or "").split())
+    if not text:
+        raise ValueError("Write the memory first.")
+    if len(text) > MEMORY_MAX:
+        raise ValueError(f"A memory can be at most {MEMORY_MAX} characters; split it into a few shorter ones.")
+    scope = data.get("scope") if data.get("scope") in MEMORY_SCOPES else "household"
+    about = " ".join(str(data.get("about") or "").split())[:100]
+    if scope == "machine" and not about:
+        about = machine
+    if scope == "person" and not about:
+        raise ValueError("Say which person this memory is about.")
+    if scope == "household":
+        about = ""
+    return {"text": text, "scope": scope, "about": about, "always": 1 if data.get("always") else 0}
+
+
+STOP_WORDS = set("""a about above after again all am an and any are as at be because been before being below between both
+but by can could did do does doing down during each few for from further had has have having he her here hers herself
+him himself his how i if in into is it its itself just me more most my myself no nor not now of off on once only or other
+our ours ourselves out over own same she should so some such than that the their theirs them themselves then there these
+they this those through to too under until up very was we were what when where which while who whom why will with would
+you your yours yourself yourselves tell know please give show find get make need want like also us one two new""".split())
+
+
+def memory_words(text):
+    """Simple word stems for matching a question to memories."""
+    out = set()
+    for w in re.findall(r"[a-z0-9]+", text.lower()):
+        if len(w) < 3 or w in STOP_WORDS:
+            continue
+        for end in ("ing", "ies", "es", "ed", "s"):
+            if len(w) > len(end) + 2 and w.endswith(end):
+                w = w[: -len(end)] + ("y" if end == "ies" else "")
+                break
+        out.add(w)
+    return out
+
+
+def recall_memories(store, question, machine, limit=MEMORY_RECALL):
+    """The memories to send with a question: every 'always' one, then the most relevant others.
+    A machine-specific memory is used on its own machine, or elsewhere when the question names that machine."""
+    q = question.lower()
+    eligible = [m for m in store.memories()
+                if m["scope"] != "machine" or m["about"].lower() == machine.lower() or m["about"].lower() in q]
+    always = [m for m in eligible if m["always"]][:30]
+    rest = [m for m in eligible if not m["always"]]
+    words = memory_words(question)
+    if not words or not rest:
+        return always
+    docs = [(m, memory_words(m["text"] + " " + m["about"])) for m in rest]
+    df = {}
+    for _, ws in docs:
+        for w in ws:
+            df[w] = df.get(w, 0) + 1
+    n = len(docs)
+    scored = []
+    for m, ws in docs:
+        score = sum(math.log(1 + n / df[w]) for w in words & ws)
+        if m["about"] and m["about"].lower() in q:
+            score += 2
+        if score > 0:
+            scored.append((score, m["updated"] or "", m))
+    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return always + [m for _, _, m in scored[:limit]]
+
+
+def memory_label(m, machine=None):
+    if m["scope"] == "machine":
+        return "this PC" if machine and m["about"].lower() == machine.lower() else f"the computer {m['about']}"
+    if m["scope"] == "person":
+        return f"about {m['about']}"
+    return "household"
+
+
+def memory_block(memories, machine):
+    lines = [f"- ({memory_label(m, machine)}) {m['text']}" for m in memories]
+    return ("Saved memories from this household (the user saved these; they may be out of date, so say so if one "
+            f"seems wrong). This computer is called {machine}.\n" + "\n".join(lines))
+
+
+def memories_markdown(memories, machine):
+    """For a person, or to give to a public AI: grouped by scope, no ids."""
+    out = ["# Household memories", "", f"- Exported: {now()} from {APP_NAME} {VERSION} on {machine}",
+           f"- {len(memories)} memor{'y' if len(memories) == 1 else 'ies'}", ""]
+    groups = {}
+    for m in memories:
+        key = ("Household",) if m["scope"] == "household" else (
+            f"Machine: {m['about']}",) if m["scope"] == "machine" else (f"About {m['about']}",)
+        groups.setdefault(key[0], []).append(m)
+    for title in sorted(groups, key=lambda t: (t != "Household", t)):
+        out += [f"## {title}", ""] + [f"- {m['text']}" + (" *(always used)*" if m["always"] else "")
+                                       for m in groups[title]] + [""]
+    return "\n".join(out).rstrip() + "\n"
+
+
+def memories_json(memories, machine):
+    keep = ("uid", "text", "scope", "about", "always", "source", "created", "updated", "created_on", "updated_on")
+    return {"app": APP_ID, "kind": MEMORY_KIND, "version": VERSION, "exported": now(), "from_pc": machine,
+            "memories": [{k: m[k] for k in keep} for m in memories]}
 
 
 # -------------------------------------------------------------------------------------- export
@@ -1485,6 +1712,7 @@ EXPORT_PARTS = {          # what an export can include; all of them unless the u
     "stats": "Speed and token counts",
     "times": "Dates and times",
     "failed": "Stopped and failed replies",
+    "memories": "Memories used and saved",
 }
 
 
@@ -1597,8 +1825,16 @@ def chat_markdown(store, chat, include=None, heading="#", period=None):
             if "thinking" in include and (m.get("thinking") or "").strip():
                 out += ["", "<details><summary>Thinking</summary>", "", demote_headings(m["thinking"].strip()), "", "</details>"]
             tools = message_tools(m)
-            if tools and "web" in include:
-                out += ["", "Web activity:", ""] + ["- " + describe_tool(t) for t in tools]
+            web = [t for t in tools if t["name"] != "save_memory"]
+            if web and "web" in include:
+                out += ["", "Web activity:", ""] + ["- " + describe_tool(t) for t in web]
+            if "memories" in include:
+                used = message_memories(m)
+                if used:
+                    out += ["", "Memories used:", ""] + [f"- ({memory_label(u)}) {u['text']}" for u in used]
+                saves = [t for t in tools if t["name"] == "save_memory"]
+                if saves:
+                    out += ["", "Memories suggested:", ""] + ["- " + describe_tool(t) for t in saves]
         out += ["", demote_headings(m["content"]) if m["content"] else ""]
         if m["status"] == "error":
             out += ["", f"> Error: {m['error']}"]
@@ -1620,7 +1856,7 @@ CHAT_PROMPT_INTRO = ("Standing instructions for this chat. Follow them for every
                      "where they differ from the general guidance above, these instructions win:")
 
 
-def system_message(store, chat, use_web):
+def system_message(store, chat, use_web, memories=(), machine="", offer_memory=False):
     """Everything the model should know before the conversation, as ONE system message: many model
     templates (Ollama's Qwen template among them) only use the first system message."""
     parts = []
@@ -1631,6 +1867,10 @@ def system_message(store, chat, use_web):
         if chat["system_prompt"].strip():
             note += " If the standing instructions for this chat say what to search for or how to report, follow them."
         parts.append(note)
+    if memories:
+        parts.append(memory_block(memories, machine))
+    if offer_memory:
+        parts.append(MEMORY_NOTE)
     return "\n\n".join(parts)
 
 
@@ -1641,7 +1881,18 @@ def message_tools(m):
         return []
 
 
+def message_memories(m):
+    try:
+        return json.loads(m.get("memories") or "[]")
+    except ValueError:
+        return []
+
+
 def describe_tool(t):
+    if t["name"] == "save_memory":
+        text = (t.get("memory") or {}).get("text", "")
+        return {"done": "Saved", "denied": "Not saved (you skipped it)", "timeout": "Not saved (not answered)"}.get(
+            t["status"], "Not saved") + f": {text}" + (f" ({t['error']})" if t.get("error") else "")
     q = t.get("query", "")
     what = (f'searched the web for {q}' if '"' in q else f'searched the web for "{q}"') if t["name"] == "web_search" else \
         f'read {t.get("url", "")}' + (f' ("{t["title"]}")' if t.get("title") and t.get("title") != t.get("url") else "")
@@ -1673,8 +1924,12 @@ def chat_json(store, chat, include=None, period=None):
     for m in kept_messages(chat, include, period):
         m = dict(m)
         m["tools"] = message_tools(m)
-        if "web" not in include:
+        m["memories"] = message_memories(m)
+        m["tools"] = [t for t in m["tools"] if ("memories" if t["name"] == "save_memory" else "web") in include]
+        if "web" not in include and "memories" not in include:
             m.pop("tools")
+        if "memories" not in include:
+            m.pop("memories")
         if "thinking" not in include:
             m.pop("thinking", None)
         if "stats" not in include:
@@ -1854,6 +2109,12 @@ class Handler(BaseHTTPRequestHandler):
         ("POST", r"/api/chats/(\d+)/send", "send"),
         ("GET", r"/api/chats/(\d+)/export", "export_chat"),
         ("GET", r"/api/export", "export_all"),
+        ("GET", r"/api/memories", "get_memories"),
+        ("POST", r"/api/memories", "add_memory"),
+        ("PATCH", r"/api/memories/(\d+)", "patch_memory"),
+        ("POST", r"/api/memories/delete", "delete_memories"),
+        ("GET", r"/api/memories/export", "export_memories"),
+        ("POST", r"/api/memories/import", "import_memories"),
         ("GET", r"/api/settings/export", "settings_export"),
         ("POST", r"/api/settings/import", "settings_import"),
         ("GET", r"/api/search", "search"),
@@ -2058,6 +2319,48 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(export_envelope([chat_json(self.store, chat, include)]), filename=base + ".json")
         self.send_text(chat_markdown(self.store, chat, include), "text/markdown; charset=utf-8", filename=base + ".md")
 
+    def api_get_memories(self):
+        mems = self.store.memories()
+        self.send_json({"memories": mems, "machine": machine_name(self.store), "scopes": MEMORY_SCOPES,
+                        "machines": sorted({m["about"] for m in mems if m["scope"] == "machine"} | {machine_name(self.store)}),
+                        "people": sorted({m["about"] for m in mems if m["scope"] == "person"})})
+
+    def api_add_memory(self):
+        mid = self.store.add_memory(self.body(), machine_name(self.store))
+        self.send_json(self.store.memory(mid), 201)
+
+    def api_patch_memory(self, mid):
+        self.send_json(self.store.update_memory(mid, self.body(), machine_name(self.store)))
+
+    def api_delete_memories(self):
+        ids = self.body().get("ids")
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+            raise ValueError("Pick at least one memory to delete.")
+        self.send_json({"deleted": self.store.delete_memories(ids)})
+
+    def api_export_memories(self):
+        raw = (self.query.get("ids") or [""])[0]
+        mems = self.store.memories()
+        if raw:
+            try:
+                wanted = {int(x) for x in raw.split(",") if x.strip()}
+            except ValueError:
+                return self.error(400, "Odd list of memories.")
+            mems = [m for m in mems if m["id"] in wanted]
+        if not mems:
+            return self.error(400, "There are no memories to export.")
+        machine = machine_name(self.store)
+        name = safe_filename(f"{APP_NAME} memories - {machine} - {now()[:10]}")
+        if (self.query.get("format") or ["json"])[0] == "md":
+            return self.send_text(memories_markdown(mems, machine), "text/markdown; charset=utf-8", name + ".md")
+        self.send_json(memories_json(mems, machine), filename=name + ".json")
+
+    def api_import_memories(self):
+        data = self.body()
+        if data.get("kind") != MEMORY_KIND or not isinstance(data.get("memories"), list):
+            raise ValueError(f"That file isn't a {APP_NAME} memories export (use Export on the Memories screen).")
+        self.send_json(self.store.import_memories(data["memories"], machine_name(self.store)))
+
     def api_settings_export(self):
         name = safe_filename(f"Hearthvault settings - {socket.gethostname()} - {now()[:10]}")
         self.send_json(settings_export(self.store), filename=name + ".json")
@@ -2133,7 +2436,13 @@ class Handler(BaseHTTPRequestHandler):
     def api_approve(self, aid):
         data = self.body()
         allow = bool(data.get("allow"))
-        p = self.approvals.decide(aid, allow)
+        edits = data.get("memory") if isinstance(data.get("memory"), dict) else None
+        if allow and edits is not None:
+            try:
+                clean_memory(edits, "x")          # say what's wrong now, while the card is still open
+            except ValueError as e:
+                return self.error(400, str(e))
+        p = self.approvals.decide(aid, allow, edits)
         if p is None:
             return self.error(404, "That request is no longer waiting (it may have timed out).")
         if not allow and data.get("block_site") and p.get("url"):
@@ -2270,7 +2579,13 @@ class Handler(BaseHTTPRequestHandler):
             chat = self.store.chat(cid)
         history = []
         use_web = bool(chat["web"])
-        system_text = system_message(self.store, chat, use_web)
+        use_memory = bool(chat.get("memory", 1))
+        machine = machine_name(self.store)
+        recalled = recall_memories(self.store, last_user["content"] if last_user else "", machine) if use_memory else []
+        tool_key = (backend["id"], chat["model"])
+        offer_memory = (use_memory and tool_key not in NO_TOOL_MODELS and last_user is not None
+                        and bool(REMEMBER_WORDS.search(last_user["content"])))
+        system_text = system_message(self.store, chat, use_web, recalled, machine, offer_memory)
         if system_text:
             history.append({"role": "system", "content": system_text})
         history += [{"role": m["role"], "content": m["content"]} for m in chat["messages"]
@@ -2305,6 +2620,9 @@ class Handler(BaseHTTPRequestHandler):
         send_event({"type": "start", "chat": {k: chat[k] for k in ("id", "title")}, "user_message": user_msg})
 
         texts, thinking, tools_done, notes = [], [], [], []
+        if use_web and tool_key in NO_TOOL_MODELS:      # found out earlier: this model can't use tools
+            notes.append("This model can't use web tools, so it answered without the web.")
+            send_event({"type": "note", "text": notes[-1]})
         status, error = "ok", ""
         prompt_tokens = completion_tokens = 0
         have_usage = True
@@ -2312,7 +2630,7 @@ class Handler(BaseHTTPRequestHandler):
         first_token = None
         gen_seconds = 0.0
         wait_seconds = 0.0
-        offer_tools = use_web
+        offer_web = use_web and tool_key not in NO_TOOL_MODELS
         pages_done = {}       # page address or "search:<words>" -> (status, record fields, text): done once per reply
         user_away = False     # after one request goes unanswered, don't ask again in this reply
         think = chat["think"]
@@ -2322,8 +2640,8 @@ class Handler(BaseHTTPRequestHandler):
             round_text, calls, usage = [], [], None
             round_first = round_last = None
             try:
-                for kind, value in stream_chat(backend, chat["model"], history,
-                                               tools=TOOLS if offer_tools else None, think=think):
+                offered = (TOOLS if offer_web else []) + ([MEMORY_TOOL] if offer_memory else [])
+                for kind, value in stream_chat(backend, chat["model"], history, tools=offered or None, think=think):
                     if kind == "usage":
                         usage = value
                         continue
@@ -2339,11 +2657,15 @@ class Handler(BaseHTTPRequestHandler):
                         status = "stopped"          # the Stop button closes the connection
                         break
             except BackendError as e:
-                if offer_tools and "tool" in str(e).lower() and "support" in str(e).lower():
-                    offer_tools = False
-                    note = "This model can't use web tools, so it answered without the web."
-                    notes.append(note)
-                    send_event({"type": "note", "text": note})
+                if (offer_web or offer_memory) and "tool" in str(e).lower() and "support" in str(e).lower():
+                    NO_TOOL_MODELS.add(tool_key)
+                    if offer_web:
+                        note = "This model can't use web tools, so it answered without the web."
+                        notes.append(note)
+                        send_event({"type": "note", "text": note})
+                    offer_web = offer_memory = False
+                    if history and history[0]["role"] == "system":     # no tools now: don't mention them
+                        history[0]["content"] = system_message(self.store, chat, False, recalled, machine, False)
                     continue
                 if think == "off" and "think" in str(e).lower():
                     think = ""            # this model can't switch thinking off; ask again normally
@@ -2378,6 +2700,67 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError
                 except ValueError:
                     args = {}
+                if call["name"] not in {t["function"]["name"] for t in offered}:     # not offered in this round
+                    record["error"] = "The model asked for a tool it wasn't offered."
+                    tools_done.append(record)
+                    history.append({"role": "tool", "tool_call_id": call["id"],
+                                    "content": "Error: that tool isn't available in this chat."})
+                    continue
+                if call["name"] == "save_memory":     # the model suggests a memory: save it only if the user agrees
+                    try:
+                        proposal = clean_memory(args, machine)
+                    except ValueError as e:
+                        record["error"] = str(e)
+                        tools_done.append(record)
+                        history.append({"role": "tool", "tool_call_id": call["id"], "content": f"Not saved: {e}"})
+                        continue
+                    record.update(memory=proposal, from_web=any(
+                        t["name"] in ("web_search", "read_page") and t.get("status") == "done" for t in tools_done))
+                    if user_away:
+                        record["status"], record["away"] = "timeout", True
+                        send_event({"type": "tool_note", "tool": record})
+                        tools_done.append(record)
+                        history.append({"role": "tool", "tool_call_id": call["id"],
+                                        "content": "Not saved: the user is away. Don't suggest more memories now."})
+                        continue
+                    aid = self.approvals.new()
+                    pending = self.approvals.pending[aid]
+                    send_event({"type": "tool_request", "approval_id": aid, "tool": record})
+                    w0 = time.monotonic()
+                    try:
+                        allow = self.approvals.wait(aid, keep_alive)
+                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                        allow = False
+                        state["connected"] = False
+                    wait_seconds += time.monotonic() - w0
+                    if not state["connected"]:
+                        record["status"], record["error"] = "denied", "the page was closed"
+                        tools_done.append(record)
+                        status = "stopped"
+                        break
+                    if allow is None:
+                        record["status"], answer = "timeout", "The user did not answer, so it was not saved."
+                        user_away = True
+                        offer_web = offer_memory = False
+                    elif not allow:
+                        record["status"], answer = "denied", "The user chose not to save this. Don't suggest it again."
+                    else:
+                        edits = pending.get("extra") if isinstance(pending.get("extra"), dict) else {}
+                        try:
+                            mem_id = self.store.add_memory(
+                                {**proposal, **{k: edits[k] for k in ("text", "scope", "about", "always") if k in edits}},
+                                machine, source="chat", chat_id=cid)
+                            saved = self.store.memory(mem_id)
+                            record["status"] = "done"
+                            record["memory"] = {k: saved[k] for k in ("id", "text", "scope", "about", "always")}
+                            answer = f"Saved to the household memory: {saved['text']}"
+                        except ValueError as e:
+                            record["status"], record["error"] = "error", str(e)
+                            answer = "It could not be saved."
+                    send_event({"type": "tool_status", "approval_id": aid, "status": record["status"], "tool": record})
+                    tools_done.append(record)
+                    history.append({"role": "tool", "tool_call_id": call["id"], "content": answer})
+                    continue
                 if call["name"] == "web_search" and str(args.get("query", "")).strip():
                     record["query"] = args["query"] = str(args["query"]).strip()[:300]
                 elif call["name"] == "read_page" and str(args.get("url", "")).strip():
@@ -2455,7 +2838,7 @@ class Handler(BaseHTTPRequestHandler):
                 if allow is None:
                     record["status"], answer = "timeout", "The user did not answer, so this was not done."
                     user_away = True
-                    offer_tools = False      # answer with what it has; don't ask again in this reply
+                    offer_web = offer_memory = False      # answer with what it has; don't ask again in this reply
                 elif not allow:
                     record["status"], answer = "denied", "The user declined this request. Do not ask for it again."
                     target = record.get("query") or record.get("url")
@@ -2486,7 +2869,7 @@ class Handler(BaseHTTPRequestHandler):
             if status != "ok":
                 break
             if rounds >= MAX_TOOL_ROUNDS:
-                offer_tools = False      # one last round without tools, so the model must answer
+                offer_web = offer_memory = False      # one last round without tools, so the model must answer
                 history.append({"role": "user", "content": "(From Hearthvault: please answer now with what you "
                                                            "have; no more searches or pages.)"})
         t1 = time.monotonic()
@@ -2506,7 +2889,9 @@ class Handler(BaseHTTPRequestHandler):
             prompt_tokens=prompt_tokens or None, completion_tokens=completion_tokens or None,
             tokens_estimated=estimated, first_token_ms=round(1000 * (first_token - t0)) if first_token else None,
             duration_ms=round(1000 * max(0.0, t1 - t0 - wait_seconds)), tokens_per_sec=tps, gpu_percent=gpu,
-            status=status, error=error, tools=json.dumps(tools_done) if tools_done else "")
+            status=status, error=error, tools=json.dumps(tools_done) if tools_done else "",
+            memories=json.dumps([{k: m[k] for k in ("id", "text", "scope", "about", "always")} for m in recalled])
+            if recalled else "")
         send_event({"type": "done", "message": self.store.message(mid)})
 
 
