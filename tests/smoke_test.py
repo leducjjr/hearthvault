@@ -791,6 +791,10 @@ def run(tmp):
     check(all(x["domain"] != "old-blocked.example" for x in b), "sites added automatically come off the do-not-use list after 30 days")
     app.ALLOW_PRIVATE_PAGES = False
 
+    d = app.demote_headings("# Big title\n## Part\ntext\n```\n# not a heading (code)\n```\n###### deep")
+    check(d.split("\n")[0] == "#### Big title" and d.split("\n")[1] == "##### Part" and "\n# not a heading (code)" in d
+          and d.endswith("###### deep"), "headings in answers are pushed down in exports (code blocks untouched)")
+
     print("\nBulk deletion")
     for d in ("one.example", "two.example", "three.example"):
         c.req("POST", "/api/sites/blocked", {"domain": d})

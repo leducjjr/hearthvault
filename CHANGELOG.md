@@ -4,6 +4,11 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.3.2:
+
+- Markdown exports push the headings inside answers down three levels, so a model's own "# Title" no
+  longer looks like the start of a new chat in the file's outline.
+
 Version 0.3.1:
 
 - **Bulk delete** in Settings: Trusted sites, Do-not-use sites and Outbound requests have tick boxes,

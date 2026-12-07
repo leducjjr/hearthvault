@@ -45,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "local-ai-chat"
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -1290,6 +1290,22 @@ def parse_include(text):
     return {p for p in text.split(",") if p in EXPORT_PARTS}
 
 
+def demote_headings(text, levels=3):
+    """Pushes Markdown headings inside a message down a few levels (# -> ####), so a model's own
+    '# Big title' can't look like the start of a new chat in an export. Code blocks are left alone."""
+    out, fence = [], None
+    for line in text.split("\n"):
+        m = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        if m:
+            fence = None if fence and m.group(1)[0] == fence else (fence or m.group(1)[0])
+        elif not fence:
+            h = re.match(r"^(\s{0,3})(#{1,6})(\s)", line)
+            if h:
+                line = h.group(1) + "#" * min(6, len(h.group(2)) + levels) + line[h.end(2):]
+        out.append(line)
+    return "\n".join(out)
+
+
 def kept_messages(chat, include):
     if "failed" in include:
         return chat["messages"]
@@ -1330,11 +1346,11 @@ def chat_markdown(store, chat, include=None, heading="#"):
             if m["status"] == "stopped":
                 out.append("*(stopped before the end)*")
             if "thinking" in include and (m.get("thinking") or "").strip():
-                out += ["", "<details><summary>Thinking</summary>", "", m["thinking"].strip(), "", "</details>"]
+                out += ["", "<details><summary>Thinking</summary>", "", demote_headings(m["thinking"].strip()), "", "</details>"]
             tools = message_tools(m)
             if tools and "web" in include:
                 out += ["", "Web activity:", ""] + ["- " + describe_tool(t) for t in tools]
-        out += ["", m["content"] if m["content"] else ""]
+        out += ["", demote_headings(m["content"]) if m["content"] else ""]
         if m["status"] == "error":
             out += ["", f"> Error: {m['error']}"]
     return "\n".join(out).rstrip() + "\n"
