@@ -340,7 +340,6 @@ def run(tmp):
         time.sleep(0.05)
     check(job["state"] == "done" and job["percent"] == 100 and job["total"] == 2_000_500,
           "progress adds up every layer and finishes at 100%")
-    check("gemma4:12b" in d["suggested"], "model names are suggested")
     st, m = c.req("GET", f"/api/backends/{ollama_id}/models")
     check("new-model:2b" in [x["id"] for x in m["models"]], "the downloaded model is listed")
     c.req("POST", f"/api/backends/{ollama_id}/pull", {"model": "nosuch:1b"})
@@ -350,6 +349,22 @@ def run(tmp):
             break
         time.sleep(0.05)
     check(job["state"] == "error" and "no model called 'nosuch:1b'" in job["error"], "an unknown model name is explained")
+    real_hw = app.detect_hardware()
+    check(real_hw["ram"] > 0, "this PC's RAM can be read")
+    app._hardware.clear()
+    app._hardware.update({"gpus": [{"name": "Test GPU", "memory": 11 * app.GB}], "ram": 32 * app.GB, "unified": False})
+    st, r = c.req("GET", f"/api/backends/{ollama_id}/suggestions")
+    fits = {m["name"]: m["fit"] for m in r["models"]}
+    check(st == 200 and r["local"] and r["hardware"]["gpus"][0]["name"] == "Test GPU", "the hardware of this PC is shown")
+    check(fits["qwen3.5:9b"] == "gpu" and fits["gpt-oss:20b"] == "partly" and r["models"][0]["fit"] == "gpu",
+          "suggested models are marked by how well they fit, best fits first")
+    check(app.model_fit(120, app._hardware) == "too_big" and app.model_fit(5, {"gpus": [], "ram": 0}) == "unknown",
+          "...including too big and unknown")
+    app._hardware.clear()
+    st, r = c.req("POST", "/api/backends", {"name": "Far away", "base_url": "http://192.168.1.40:11434/v1", "kind": "ollama"})
+    st, r = c.req("GET", f"/api/backends/{r['id']}/suggestions")
+    check(st == 200 and not r["local"] and all(m["fit"] == "unknown" for m in r["models"]),
+          "another PC's hardware isn't guessed from this one")
     st, r = c.req("POST", f"/api/backends/{ollama_id}/pull", {"model": "bad name; rm"})
     check(st == 400, "odd model names are refused")
     st, r = c.req("POST", f"/api/backends/{plain_id}/pull", {"model": "x:1b"})

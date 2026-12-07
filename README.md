@@ -122,7 +122,9 @@ to the page.
 
 **Settings → Models** lists the models on an Ollama backend and downloads new ones from
 [Ollama's library](https://ollama.com/library): type a name (suggestions appear as you type) and click
-**Download**. A progress bar shows how far it has got, and it keeps going if you leave the page.
+**Download**. Suggestions appear when you click the box, checked against your graphics card's memory and
+RAM: each says whether it fits in graphics memory (fast), runs partly on the processor (slower) or is too
+big, with the best fits first. A progress bar shows how far it has got, and it keeps going if you leave the page.
 **Delete** (click twice) frees the disk space. A model runs fastest when its size fits in your graphics
 card's memory.
 

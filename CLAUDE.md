@@ -88,7 +88,10 @@ complete.
    `stream_options.include_usage`; `reasoning_content` or `reasoning` deltas are thinking).
    `ModelDownloads` pulls Ollama models in a background thread (`/api/pull`, progress summed over layer
    digests, logged as kind `model`); `delete_model` (`DELETE /api/delete`); `MODEL_NAME` validates names;
-   `SUGGESTED_MODELS`. Routes `/api/backends/<id>/pull`, `/delete-model`, `/api/downloads` (Ollama only).
+   `SUGGESTED_MODELS` (name -> download GB, use; update sizes from ollama.com/library), `detect_hardware`
+   (cached in `_hardware`; nvidia-smi, else Windows registry `HardwareInformation.qwMemorySize`; Apple
+   silicon = 2/3 of RAM; tests set `_hardware`), `model_fit` (size*1.1+1.5 GB vs graphics memory, then
+   half the RAM), `/api/backends/<id>/suggestions` (local backends only). Routes `/api/backends/<id>/pull`, `/delete-model`, `/api/downloads` (Ollama only).
 2b. **Web search**: `TOOLS`, `WEB_NOTE` (today's date, use sparingly, untrusted data, cite
    sources), provider `search_searxng` (setting `web_provider`: `searxng` managed / `searxng_url`;
    the owner removed a Wikipedia-only option, so don't add it back unasked), `read_page` (`PageText` HTML to text,

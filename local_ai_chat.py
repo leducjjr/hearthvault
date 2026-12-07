@@ -45,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "local-ai-chat"
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -549,9 +549,112 @@ def list_models(backend):
 
 MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-/]*(:[A-Za-z0-9._\-]+)?$")
 
-# Shown as suggestions in Settings > Models (all in Ollama's library). The user can type any name.
-SUGGESTED_MODELS = ["qwen3.5:4b", "qwen3.5:9b", "qwen3.5:27b", "gemma4:e4b", "gemma4:12b", "gemma4:26b",
-                    "qwen3:8b", "qwen3:14b", "qwen2.5-coder:14b", "gpt-oss:20b", "llama3:8b", "mistral:7b", "phi3:14b"]
+# Suggestions in Settings > Models: name -> (download size in GB, what it's good at). Sizes are the
+# default (Q4) tags as listed on ollama.com/library in December 2026. The user can type any name.
+SUGGESTED_MODELS = {
+    "qwen3.5:4b": (3.3, "general, reads images"), "qwen3.5:9b": (6.6, "general, reads images"),
+    "qwen3.5:27b": (17, "general, reads images"), "qwen3.5:35b": (22, "general, fast for its size"),
+    "gemma4:e2b": (4.6, "general, small"), "gemma4:e4b": (6.6, "general, small"), "gemma4:12b": (8.0, "general"),
+    "gemma4:26b": (18, "general, fast for its size"), "gemma4:31b": (20, "general"),
+    "qwen3:4b": (2.5, "general, small"), "qwen3:8b": (5.2, "general"), "qwen3:14b": (9.3, "general"),
+    "qwen2.5-coder:7b": (4.7, "code"), "qwen2.5-coder:14b": (9.0, "code"), "gpt-oss:20b": (14, "reasoning"),
+    "llama3:8b": (4.7, "general, older"), "mistral:7b": (4.4, "general, older"), "phi3:3.8b": (2.2, "small, older"),
+    "phi3:14b": (7.9, "general, older"),
+}
+GB = 1024 ** 3
+
+
+def gpus_nvidia():
+    exe = shutil.which("nvidia-smi") or next((p for p in (r"C:\Windows\System32\nvidia-smi.exe",) if os.path.exists(p)), None)
+    if not exe:
+        return []
+    out = subprocess.run([exe, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], capture_output=True,
+                         text=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    gpus = []
+    for line in out.splitlines():
+        name, _, mib = line.rpartition(",")
+        if name.strip() and mib.strip().isdigit():
+            gpus.append({"name": name.strip(), "memory": int(mib) * 1024 * 1024})
+    return gpus
+
+
+def gpus_windows_registry():
+    """Any make of graphics card on Windows: the driver records its memory in the registry."""
+    import winreg
+    gpus = []
+    key = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as cls:
+        for i in range(32):
+            try:
+                with winreg.OpenKey(cls, f"{i:04d}") as k:
+                    name = winreg.QueryValueEx(k, "DriverDesc")[0]
+                    mem = winreg.QueryValueEx(k, "HardwareInformation.qwMemorySize")[0]
+            except OSError:
+                continue
+            if isinstance(mem, bytes):
+                mem = int.from_bytes(mem[:8], "little")
+            if mem:
+                gpus.append({"name": str(name), "memory": int(mem)})
+    return gpus
+
+
+def ram_total():
+    if sys.platform == "win32":
+        import ctypes
+
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + [
+                (n, ctypes.c_ulonglong) for n in ("total", "avail", "pagefile", "availpage", "virtual", "availvirtual", "ext")]
+        st = MemoryStatus()
+        st.dwLength = ctypes.sizeof(st)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
+        return st.total
+    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+
+
+_hardware = {}
+
+
+def detect_hardware():
+    """This PC's graphics memory and RAM, read once (they don't change while the program runs)."""
+    if _hardware:
+        return _hardware
+    hw = {"gpus": [], "ram": 0, "unified": False, "note": ""}
+    try:
+        hw["ram"] = ram_total()
+    except Exception:
+        pass
+    for find in (gpus_nvidia, gpus_windows_registry if sys.platform == "win32" else None):
+        if find and not hw["gpus"]:
+            try:
+                hw["gpus"] = find()
+            except Exception:
+                pass
+    if sys.platform == "darwin" and os.uname().machine == "arm64":
+        hw["unified"] = True          # Apple silicon: the graphics share the RAM (about two thirds is usable)
+        hw["gpus"] = [{"name": "Apple silicon (shared memory)", "memory": int(hw["ram"] * 2 / 3)}]
+    _hardware.update(hw)
+    return _hardware
+
+
+def model_fit(size_gb, hw):
+    """'gpu' (runs fast), 'partly' (some on the processor: slower), 'too_big' or 'unknown'."""
+    vram = max((g["memory"] for g in hw["gpus"]), default=0) / GB
+    ram = hw["ram"] / GB
+    need = size_gb * 1.1 + 1.5        # the model, plus room for the conversation (context)
+    if vram and need <= vram:
+        return "gpu"
+    if not vram and not ram:
+        return "unknown"
+    if need <= vram + ram * 0.5:      # leave half the RAM for Windows and other programs
+        return "partly"
+    return "too_big"
+
+
+def model_suggestions(hw):
+    order = {"gpu": 0, "partly": 1, "unknown": 2, "too_big": 3}
+    out = [{"name": n, "size_gb": size, "use": use, "fit": model_fit(size, hw)} for n, (size, use) in SUGGESTED_MODELS.items()]
+    return sorted(out, key=lambda m: (order[m["fit"]], -m["size_gb"]))
 
 
 class ModelDownloads:
@@ -1649,6 +1752,7 @@ class Handler(BaseHTTPRequestHandler):
         ("POST", r"/api/backends/(\d+)/pull", "pull_model"),
         ("POST", r"/api/backends/(\d+)/delete-model", "delete_model"),
         ("GET", r"/api/downloads", "get_downloads"),
+        ("GET", r"/api/backends/(\d+)/suggestions", "get_suggestions"),
         ("GET", r"/api/chats", "get_chats"),
         ("POST", r"/api/chats", "post_chat"),
         ("GET", r"/api/chats/(\d+)", "get_chat"),
@@ -1784,7 +1888,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"models": list_models(b)})
 
     def api_get_downloads(self):
-        self.send_json({"downloads": self.downloads.list(), "suggested": SUGGESTED_MODELS})
+        self.send_json({"downloads": self.downloads.list()})
+
+    def api_get_suggestions(self, bid):
+        b = self.store.backend(bid)
+        if not b:
+            return self.error(404, "No such backend.")
+        local = where_is(b["base_url"]) == "local"
+        hw = detect_hardware() if local else {"gpus": [], "ram": 0, "unified": False}
+        self.send_json({"local": local, "hardware": hw, "models": model_suggestions(hw)})
 
     def api_get_chats(self):
         self.send_json(self.store.chats())

@@ -1001,6 +1001,7 @@ async function drawModels() {
   }
   delete S.models[b.id];
   const models = await loadModels(b.id, true);
+  drawSuggestions(b, models);
   setCount('models', models.length);
   if (S.modelErr[b.id]) { $('#modelTable').replaceChildren(el('p', { class: 'state-bad' }, S.modelErr[b.id])); return; }
   $('#modelTable').replaceChildren(makeTable({
@@ -1021,12 +1022,28 @@ async function drawModels() {
   drawDownloads();
 }
 
+const FIT = { gpu: 'fits in graphics memory: fast', partly: 'partly on the processor: slower',
+              too_big: 'too big for this PC', unknown: '' };
+async function drawSuggestions(b, installed) {
+  let r;
+  try { r = await api('GET', `/api/backends/${b.id}/suggestions`); } catch (e) { return; }
+  const have = new Set(installed.map(m => m.id));
+  const hw = r.hardware, gib = n => `${Math.round(n / 2 ** 30)} GB`;   // how cards and RAM are sold
+  const gpu = hw.gpus.length ? hw.gpus.map(g => `${g.name} (${gib(g.memory)} graphics memory)`).join(', ') : 'no graphics card found';
+  $('#mHardware').textContent = r.local
+    ? `This PC: ${gpu}${hw.ram ? `, ${gib(hw.ram)} RAM` : ''}. Click the box below for suggestions, best fits first (the biggest that fits is usually the best).`
+    : `${b.name} is on another computer, so its hardware can't be checked from here.`;
+  $('#mSuggest').replaceChildren(...r.models.map(m => el('option', {
+    value: m.name,
+    label: [`${m.size_gb} GB`, m.use, r.local ? FIT[m.fit] : '', have.has(m.name) ? 'already downloaded' : ''].filter(Boolean).join(' · '),
+  })));
+}
+
 let dlPoll = null;
 const dlSeen = {};
 async function drawDownloads() {
   let r;
   try { r = await api('GET', '/api/downloads'); } catch (e) { return; }
-  $('#mSuggest').replaceChildren(...r.suggested.map(m => el('option', { value: m })));
   const jobs = r.downloads.slice().reverse();
   $('#downloads').replaceChildren(...jobs.map(j => el('div', { class: 'dl' },
     el('code', {}, j.model),

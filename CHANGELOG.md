@@ -4,6 +4,14 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.4.1:
+
+- **Suggested models fit your PC**: Settings → Models reads your graphics card's memory and your RAM
+  (NVIDIA through `nvidia-smi`, any make on Windows through the registry, Apple silicon's shared memory)
+  and marks each suggestion with its size, what it's good at, and whether it **fits in graphics memory**
+  (fast), runs **partly on the processor** (slower) or is **too big**, best fits first. Models already
+  downloaded are marked. Nothing is sent anywhere to do this.
+
 Version 0.4.0: models and comparing them.
 
 - **Settings → Models**: see the models on an Ollama backend (parameters, quantization, size, date),

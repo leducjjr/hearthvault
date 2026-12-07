@@ -155,6 +155,8 @@ def main():
         cid = store.create_chat({"title": title, "backend_id": 1, "model": "qwen3.5:9b"})
         store.add_message(cid, "user", "Made-up example question about " + title.lower())
     ready = threading.Event()
+    app._hardware.update({"gpus": [{"name": "Demo GPU 12GB", "memory": 12 * app.GB}], "ram": 32 * app.GB,
+                          "unified": False})       # made-up hardware, the same on every PC
     threading.Thread(target=app.serve, kwargs=dict(port=port, data_dir=tmp, open_browser=False,
                                                    ready=lambda h: ready.set()), daemon=True).start()
     ready.wait(10)

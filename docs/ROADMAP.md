@@ -36,6 +36,7 @@
 
 ## Done
 
+- v0.4.1: model suggestions checked against this PC's graphics memory and RAM.
 - v0.4.0: Settings → Models (download with progress, delete), export by date and time, models used
   in exports and the Export table.
 - v0.3.0: one system message (chat prompts work; report chats), Use as this chat's prompt, export

@@ -42,6 +42,8 @@ def main():
     with store.connect() as c:
         c.execute("UPDATE backends SET base_url=?", (f"http://127.0.0.1:{fport}/v1",))
     ready = threading.Event()
+    app._hardware.update({"gpus": [{"name": "Demo GPU 12GB", "memory": 12 * app.GB}], "ram": 32 * app.GB,
+                          "unified": False})       # made-up hardware, the same on every PC
     threading.Thread(target=app.serve, kwargs=dict(port=port, data_dir=tmp, open_browser=False,
                                                    ready=lambda h: ready.set()), daemon=True).start()
     ready.wait(10)
@@ -217,6 +219,11 @@ def main():
             check(page.locator("#modelTable tbody tr").count() >= 1 and "qwen3.5:9b" in page.inner_text("#modelTable"),
                   "Settings lists the models on the Ollama backend")
             check(page.locator("#mSuggest option").count() > 5, "model names are suggested for download")
+            page.wait_for_function("document.querySelector('#mHardware').textContent.includes('Demo GPU')")
+            label = page.get_attribute("#mSuggest option:first-child", "label") or ""
+            check("fits in graphics memory" in label, "suggestions say whether they fit this PC: " + label)
+            check("already downloaded" in (page.get_attribute("#mSuggest option[value='qwen3.5:9b']", "label") or ""),
+                  "...and which are already downloaded")
             app.ALLOW_PRIVATE_PAGES = False
             b.close()
     finally:
