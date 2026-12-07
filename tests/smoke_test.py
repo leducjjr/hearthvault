@@ -745,7 +745,8 @@ def run(tmp):
     check(any("trusted site 127.0.0.1" in r["detail"] for r in pages), "the log says the page was read without asking")
     check(tools[2].get("auto_blocked") == "127.0.0.1", "a site with no readable text is put on the do-not-use list automatically")
     st, blocked = c.req("GET", "/api/sites/blocked")
-    check([b["domain"] for b in blocked] == ["127.0.0.1"] and blocked[0]["auto"] == 1 and "no readable text" in blocked[0]["reason"],
+    check([b["domain"] for b in blocked] == ["127.0.0.1"] and blocked[0]["auto"] == 1 and "no readable text" in blocked[0]["reason"]
+          and not blocked[0]["reason"].endswith(".."),
           "the do-not-use list says it was added automatically, and why")
     check(c.req("GET", "/api/sites/trusted")[1] == [], "...and it is taken off the trusted list")
 
@@ -974,6 +975,13 @@ def run(tmp):
     check(store2.site_for("trusted", "https://www.trusted-one.org/x") and store2.site_for("blocked", "https://blocked-one.com/"),
           "...and the sites")
     check(done["need_keys"] and not any(b["has_key"] for b in store2.backends()), "...and asks for API keys to be typed again")
+    store3 = app.Store(tmp / "third-pc.db")
+    app.settings_import(store3, {"kind": app.SETTINGS_KIND, "blocked_sites": [
+        {"domain": "auto-one.com", "reason": "Added automatically: refused (403 Forbidden)..", "auto": True},
+        {"domain": "mine-one.com", "reason": "Added by you", "auto": False}]})
+    got = {r["domain"]: r for r in store3.site_list("blocked")}
+    check(got["auto-one.com"]["auto"] and not got["mine-one.com"]["auto"] and ".." not in got["auto-one.com"]["reason"],
+          "sites blocked automatically stay automatic (so they still expire) and lose the double full stop")
     again = app.settings_import(store2, exported)
     check(again["backends_added"] == 0 and again["sites_added"] == 0 and len(store2.backends()) == len(names),
           "importing twice adds nothing twice")

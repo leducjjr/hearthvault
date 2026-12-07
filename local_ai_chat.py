@@ -45,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "local-ai-chat"
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -1714,12 +1714,12 @@ def settings_import(store, data):
     for b in store.backends():
         if b["name"].lower() == default:
             store.save_settings({"default_backend_id": b["id"]})
-    lists = [("trusted", d, "") for d in data.get("trusted_sites") or [] if isinstance(d, str)]
-    lists += [("blocked", d.get("domain", ""), d.get("reason", "")) for d in data.get("blocked_sites") or []
-              if isinstance(d, dict)]
-    for kind, domain, reason in lists:
+    lists = [("trusted", d, "", False) for d in data.get("trusted_sites") or [] if isinstance(d, str)]
+    lists += [("blocked", d.get("domain", ""), str(d.get("reason", "")).replace("..", "."), bool(d.get("auto")))
+              for d in data.get("blocked_sites") or [] if isinstance(d, dict)]
+    for kind, domain, reason, auto in lists:
         try:
-            store.add_site(kind, domain, reason=reason)
+            store.add_site(kind, domain, reason=reason, auto=auto)  # automatic ones still expire after 30 days
             done["sites_added"] += 1
         except ValueError:
             pass            # already on that list, or not a usable domain
@@ -2420,7 +2420,7 @@ class Handler(BaseHTTPRequestHandler):
                         if isinstance(e, SiteBlocksReaders) and url:
                             try:
                                 record["auto_blocked"] = self.store.add_site(
-                                    "blocked", url, "Added automatically: " + str(e).split(". ")[0] + ".", auto=True)
+                                    "blocked", url, "Added automatically: " + str(e).split(". ")[0].rstrip(".") + ".", auto=True)
                                 answer += (f" {record['auto_blocked']} is now on the user's do-not-use list; "
                                            "don't ask for its pages again.")
                             except ValueError:

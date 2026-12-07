@@ -4,6 +4,12 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.4.4:
+
+- Importing settings keeps sites that were blocked automatically as automatic, so they still come off
+  the do-not-use list after 30 days on the new PC (they had become permanent).
+- The reason for an automatic block no longer ends in two full stops.
+
 Version 0.4.3:
 
 - **Pickers list every choice**: clicking the Backend or Model box (and the other pickers) now lists
