@@ -3,7 +3,7 @@
 """
 Smoke test for Local AI Chat. Run:  python tests/smoke_test.py
 
-Starts a fake AI backend (OpenAI-compatible, plus Ollama's /api/tags and /api/ps) and the app
+Starts a fake AI backend (OpenAI-compatible, plus Ollama's /api/tags, /api/ps, /api/pull and /api/delete) and the app
 on free ports, then checks the API end to end: chats, streaming, thinking, stats, Stop,
 Regenerate, errors, search, export, backends, API keys and the security checks.
 Also runs tests/markdown_test.js when Node.js is installed.
@@ -53,6 +53,7 @@ SECRET = "sk-test-123"
 class FakeAI(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     seen = []
+    pulled = []          # models "downloaded" through /api/pull
 
     def log_message(self, *a):
         pass
@@ -72,7 +73,8 @@ class FakeAI(BaseHTTPRequestHandler):
             return self.send_json({"data": [{"id": "tiny"}, {"id": "slow"}, {"id": "broken"}]})
         if self.path == "/api/tags":
             return self.send_json({"models": [{"name": "tiny:1b", "size": 1_300_000_000,
-                                               "details": {"parameter_size": "1B", "quantization_level": "Q4_K_M"}}]})
+                                               "details": {"parameter_size": "1B", "quantization_level": "Q4_K_M"}}]
+                                   + [{"name": n, "size": 2_000_000, "details": {"parameter_size": "2B"}} for n in FakeAI.pulled]})
         if self.path == "/api/ps":
             return self.send_json({"models": [{"name": "tiny:1b", "size": 100, "size_vram": 100}]})
         port = self.server.server_address[1]
@@ -123,8 +125,35 @@ class FakeAI(BaseHTTPRequestHandler):
             return self.wfile.write(b"%PDF-1.4")
         self.send_json({"error": "nope"}, 404)
 
+    def do_DELETE(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/delete" and body.get("model") in FakeAI.pulled:
+            FakeAI.pulled.remove(body["model"])
+            return self.send_json({})
+        self.send_json({"error": f"model '{body.get('model')}' not found"}, 404)
+
+    def pull(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.end_headers()
+
+        def line(obj):
+            self.wfile.write((json.dumps(obj) + "\n").encode())
+            self.wfile.flush()
+        line({"status": "pulling manifest"})
+        if body["model"] == "nosuch:1b":
+            return line({"error": "pull model manifest: file does not exist"})
+        for done in (0, 1_000_000, 2_000_000):
+            line({"status": "pulling abc", "digest": "sha256:abc", "total": 2_000_000, "completed": done})
+            time.sleep(0.05)
+        line({"status": "pulling def", "digest": "sha256:def", "total": 500, "completed": 500})
+        FakeAI.pulled.append(body["model"])
+        line({"status": "success"})
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/pull":
+            return self.pull(body)
         FakeAI.seen.append(body)
         model = body.get("model")
         if model == "broken":
@@ -297,6 +326,42 @@ def run(tmp):
     check(st == 200 and m["models"][0]["id"] == "tiny:1b" and m["models"][0]["params"] == "1B", "Ollama models come with sizes")
     st, r = c.req("POST", "/api/backends", {"name": "Plain", "base_url": f"http://127.0.0.1:{fake_port}/v1", "kind": "openai"})
     plain_id = r["id"]
+
+    print("\nModels")
+    st, r = c.req("POST", f"/api/backends/{ollama_id}/pull", {"model": "new-model:2b"})
+    check(st == 202 and r["started"], "a model download starts in the background")
+    st, r = c.req("POST", f"/api/backends/{ollama_id}/pull", {"model": "new-model:2b"})
+    check(st == 202 and not r["started"], "...and isn't started twice")
+    for _ in range(100):
+        st, d = c.req("GET", "/api/downloads")
+        job = next(j for j in d["downloads"] if j["model"] == "new-model:2b")
+        if job["state"] != "downloading":
+            break
+        time.sleep(0.05)
+    check(job["state"] == "done" and job["percent"] == 100 and job["total"] == 2_000_500,
+          "progress adds up every layer and finishes at 100%")
+    check("gemma4:12b" in d["suggested"], "model names are suggested")
+    st, m = c.req("GET", f"/api/backends/{ollama_id}/models")
+    check("new-model:2b" in [x["id"] for x in m["models"]], "the downloaded model is listed")
+    c.req("POST", f"/api/backends/{ollama_id}/pull", {"model": "nosuch:1b"})
+    for _ in range(100):
+        job = next(j for j in c.req("GET", "/api/downloads")[1]["downloads"] if j["model"] == "nosuch:1b")
+        if job["state"] != "downloading":
+            break
+        time.sleep(0.05)
+    check(job["state"] == "error" and "no model called 'nosuch:1b'" in job["error"], "an unknown model name is explained")
+    st, r = c.req("POST", f"/api/backends/{ollama_id}/pull", {"model": "bad name; rm"})
+    check(st == 400, "odd model names are refused")
+    st, r = c.req("POST", f"/api/backends/{plain_id}/pull", {"model": "x:1b"})
+    check(st == 400 and "Ollama" in r["error"], "downloads are for Ollama backends only")
+    st, r = c.req("POST", f"/api/backends/{ollama_id}/delete-model", {"model": "new-model:2b"})
+    check(st == 200 and "new-model:2b" not in [x["id"] for x in r["models"]], "a model can be deleted")
+    st, r = c.req("POST", f"/api/backends/{ollama_id}/delete-model", {"model": "new-model:2b"})
+    check(st == 502, "deleting a model that isn't there is reported")
+    st, log = c.req("GET", "/api/requests")
+    rows = log if isinstance(log, list) else log.get("requests", [])
+    check(any(x.get("kind") == "model" and x.get("target") == "new-model:2b" and x.get("status") == "ok" for x in rows),
+          "downloads are in the outbound log")
     st, m = c.req("GET", f"/api/backends/{plain_id}/models")
     check([x["id"] for x in m["models"]] == ["broken", "slow", "tiny"], "OpenAI-compatible model list works")
     st, r = c.req("POST", "/api/backends", {"name": "Secure", "base_url": f"http://127.0.0.1:{fake_port}/secure/v1",
@@ -412,6 +477,37 @@ def run(tmp):
     check(all(m["status"] not in ("error", "stopped") for m in json.loads(text)["chats"][0]["messages"]),
           "failed replies can be left out")
     check(c.req("GET", "/api/export?ids=99999")[0] == 400, "exporting a selection of nothing is explained")
+
+    # models used and date ranges
+    c.req("PATCH", f"/api/chats/{chat['id']}", {"model": "other:2b"})
+    c.stream(chat["id"], {"content": "Same question again"})
+    st, chats = c.req("GET", "/api/chats")
+    row = next(x for x in chats if x["id"] == chat["id"])
+    check(set((row["models_used"] or "").split(",")) == {"tiny:1b", "other:2b"}, "the chats list shows every model that answered")
+    r, text = c.req("GET", f"/api/export?ids={chat['id']}&format=md", raw=True)
+    check("Models that answered in this chat: tiny:1b, other:2b" in text and "Assistant (tiny:1b)" in text
+          and "Assistant (other:2b)" in text,
+          "the Markdown export lists the models used, and each answer its model")
+    r, text = c.req("GET", f"/api/export?ids={chat['id']}&format=json", raw=True)
+    check(json.loads(text)["chats"][0]["models_used"] == ["tiny:1b", "other:2b"], "...and so does the JSON export")
+    with app.Store(tmp / "chats.db").connect() as db:
+        db.execute("UPDATE messages SET created='2026-01-01T10:00:00+00:00' WHERE chat_id=? AND id IN "
+                   "(SELECT id FROM messages WHERE chat_id=? ORDER BY id LIMIT 2)", (chat["id"], chat["id"]))
+    q = urllib.parse.quote
+    r, text = c.req("GET", f"/api/export?ids={chat['id']}&format=json&from={q('2026-01-01T09:00:00Z')}&to={q('2026-01-01T11:00:00Z')}", raw=True)
+    data = json.loads(text)["chats"][0]
+    check(len(data["messages"]) == 2 and data["period"]["from"].startswith("2026-01-01T09:00"),
+          "only messages in the period are exported")
+    r, text = c.req("GET", f"/api/export?ids={chat['id']}&format=md&from={q('2026-01-02T00:00:00Z')}", raw=True)
+    check(r.status == 200 and "You said: Hello there" not in text and "Same question again" in text
+          and "Messages from 2026-01-0" in text,
+          "a From time alone works and is shown in the export")
+    st, r = c.req("GET", f"/api/export?ids={chat['id']}&to={q('2025-01-01T00:00:00Z')}")
+    check(st == 400 and "period" in r["error"], "a period with no messages is explained")
+    st, r = c.req("GET", f"/api/export?ids={chat['id']}&from={q('2026-02-01T00:00:00Z')}&to={q('2026-01-01T00:00:00Z')}")
+    check(st == 400 and "before" in r["error"], "To before From is explained")
+    st, r = c.req("GET", f"/api/export?ids={chat['id']}&from=yesterday")
+    check(st == 400, "a bad time is refused")
     c.req("PATCH", f"/api/chats/{slow['id']}", {"pinned": True, "title": "Pinned one"})
     st, chats = c.req("GET", "/api/chats")
     check(chats[0]["title"] == "Pinned one" and chats[0]["pinned"] == 1, "pinned chats come first")

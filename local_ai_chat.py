@@ -45,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "local-ai-chat"
-VERSION = "0.3.2"
+VERSION = "0.4.0"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -255,7 +255,9 @@ class Store:
         with self.connect() as c:
             return [dict(r) for r in c.execute(
                 "SELECT c.id, c.title, c.model, c.backend_id, c.pinned, c.web, c.think, c.created, c.updated, "
-                "(SELECT COUNT(*) FROM messages m WHERE m.chat_id=c.id) AS message_count "
+                "(SELECT COUNT(*) FROM messages m WHERE m.chat_id=c.id) AS message_count, "
+                "(SELECT GROUP_CONCAT(DISTINCT m.model) FROM messages m WHERE m.chat_id=c.id AND m.role='assistant' "
+                " AND m.model<>'') AS models_used "
                 "FROM chats c ORDER BY c.pinned DESC, c.updated DESC")]
 
     def chat(self, chat_id, with_messages=True):
@@ -487,7 +489,7 @@ class BackendError(Exception):
     pass
 
 
-def open_url(url, body=None, api_key="", timeout=600):
+def open_url(url, body=None, api_key="", timeout=600, method=None):
     headers = {"Accept": "application/json, text/event-stream", "User-Agent": f"{APP_ID}/{VERSION}"}
     data = None
     if body is not None:
@@ -495,7 +497,7 @@ def open_url(url, body=None, api_key="", timeout=600):
         headers["Content-Type"] = "application/json"
     if api_key:
         headers["Authorization"] = "Bearer " + api_key
-    req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
+    req = urllib.request.Request(url, data=data, headers=headers, method=method or ("POST" if data else "GET"))
     # Requests to this PC or your own network never go through a proxy.
     handlers = [urllib.request.ProxyHandler({})] if where_is(url) != "internet" else []
     try:
@@ -543,6 +545,82 @@ def list_models(backend):
     with open_url(backend["base_url"] + "/models", api_key=backend["api_key"], timeout=10) as r:
         data = json.loads(r.read().decode("utf-8"))
     return sorted(({"id": m["id"]} for m in data.get("data", []) if m.get("id")), key=lambda m: m["id"].lower())
+
+
+MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-/]*(:[A-Za-z0-9._\-]+)?$")
+
+# Shown as suggestions in Settings > Models (all in Ollama's library). The user can type any name.
+SUGGESTED_MODELS = ["qwen3.5:4b", "qwen3.5:9b", "qwen3.5:27b", "gemma4:e4b", "gemma4:12b", "gemma4:26b",
+                    "qwen3:8b", "qwen3:14b", "qwen2.5-coder:14b", "gpt-oss:20b", "llama3:8b", "mistral:7b", "phi3:14b"]
+
+
+class ModelDownloads:
+    """Downloads ('pulls') Ollama models in the background and keeps their progress for the page."""
+
+    def __init__(self, store):
+        self.store = store
+        self.lock = threading.Lock()
+        self.jobs = {}          # "backend_id:model" -> progress dict
+
+    def list(self):
+        with self.lock:
+            return [dict(j) for j in self.jobs.values()]
+
+    def start(self, backend, model):
+        key = f"{backend['id']}:{model}"
+        with self.lock:
+            if key in self.jobs and self.jobs[key]["state"] == "downloading":
+                return False
+            self.jobs[key] = {"key": key, "backend_id": backend["id"], "model": model, "state": "downloading",
+                              "status": "starting", "completed": 0, "total": 0, "percent": 0, "error": "",
+                              "started": now(), "finished": None}
+        threading.Thread(target=self._run, args=(backend, model, key), daemon=True).start()
+        return True
+
+    def _set(self, key, **fields):
+        with self.lock:
+            self.jobs[key].update(fields)
+
+    def _run(self, backend, model, key):
+        t0 = time.monotonic()
+        parts = {}              # layer digest -> (completed, total)
+        try:
+            resp = open_url(ollama_root(backend["base_url"]) + "/api/pull", {"model": model, "stream": True},
+                            api_key=backend["api_key"], timeout=900)
+            with resp:
+                for raw in resp:
+                    if not raw.strip():
+                        continue
+                    msg = json.loads(raw.decode("utf-8", "replace"))
+                    if msg.get("error"):
+                        raise BackendError(msg["error"])
+                    if msg.get("digest") and msg.get("total"):
+                        parts[msg["digest"]] = (msg.get("completed") or 0, msg["total"])
+                    done = sum(c for c, _ in parts.values())
+                    total = sum(t for _, t in parts.values())
+                    self._set(key, status=msg.get("status", ""), completed=done, total=total,
+                              percent=round(100 * done / total, 1) if total else 0)
+            self._set(key, state="done", status="Downloaded", percent=100, finished=now())
+            self.store.log_request("model", model, "Ollama library (through Ollama)", status="ok",
+                                   detail=f"{bytes_text(sum(t for _, t in parts.values()))} downloaded",
+                                   duration_ms=round(1000 * (time.monotonic() - t0)))
+        except (BackendError, ValueError, OSError) as e:
+            text = str(e)
+            if "file does not exist" in text or "not found" in text.lower():
+                text = f"Ollama's library has no model called '{model}'. Check the name at ollama.com/library."
+            self._set(key, state="error", error=text, finished=now())
+            self.store.log_request("model", model, "Ollama library (through Ollama)", status="failed", detail=text,
+                                   duration_ms=round(1000 * (time.monotonic() - t0)))
+
+
+def bytes_text(n):
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.0f} MB"
+
+
+def delete_model(backend, model):
+    with open_url(ollama_root(backend["base_url"]) + "/api/delete", {"model": model}, api_key=backend["api_key"],
+                  timeout=60, method="DELETE"):
+        pass
 
 
 def ollama_gpu_percent(backend, model):
@@ -1306,20 +1384,60 @@ def demote_headings(text, levels=3):
     return "\n".join(out)
 
 
-def kept_messages(chat, include):
+def parse_time(text):
+    """ISO time from the page ('...Z' or with an offset) -> aware datetime, or None."""
+    if not text:
+        return None
+    try:
+        t = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"'{text}' isn't a date and time.") from None
+    return t if t.tzinfo else t.astimezone()
+
+
+def in_period(created, period):
+    if not period or not created:
+        return True
+    start, end = period
+    t = parse_time(created)
+    return (start is None or t >= start) and (end is None or t <= end)
+
+
+def period_text(period):
+    """'from 2026-12-01T00:00-06:00 to now', in this PC's time zone."""
+    def show(t):
+        return t.astimezone().isoformat(timespec="minutes")
+    return f"from {show(period[0]) if period[0] else 'the start'} to {show(period[1]) if period[1] else 'now'}"
+
+
+def kept_messages(chat, include, period=None):
+    msgs = [m for m in chat["messages"] if in_period(m["created"], period)]
     if "failed" in include:
-        return chat["messages"]
-    return [m for m in chat["messages"] if m["status"] not in ("error", "stopped")]
+        return msgs
+    return [m for m in msgs if m["status"] not in ("error", "stopped")]
 
 
-def chat_markdown(store, chat, include=None, heading="#"):
+def models_used(chat):
+    seen = []
+    for m in chat["messages"]:
+        if m["role"] == "assistant" and m.get("model") and m["model"] not in seen:
+            seen.append(m["model"])
+    return seen
+
+
+def chat_markdown(store, chat, include=None, heading="#", period=None):
     include = set(EXPORT_PARTS) if include is None else include
     name, url = backend_label(store, chat["backend_id"])
     sub = heading + "##"
     out = [f"{heading} {chat['title']}", ""]
     if "times" in include:
         out.append(f"- Exported: {now()} from Local AI Chat {VERSION}")
+    used = models_used(chat)
     out += [f"- Backend: {name}" + (f" ({url})" if url else ""), f"- Model: {chat['model'] or '(not set)'}"]
+    if used and used != [chat["model"]]:
+        out.append("- Models that answered in this chat: " + ", ".join(used))
+    if period:
+        out.append(f"- Messages {period_text(period)}")
     if "times" in include:
         out.append(f"- Started: {chat['created']}")
     if chat.get("web"):
@@ -1330,7 +1448,7 @@ def chat_markdown(store, chat, include=None, heading="#"):
     if "prompts" in include:
         for label, text in system_prompts(store, chat):
             out += ["", f"**System prompt ({label}):**", "", "> " + text.strip().replace("\n", "\n> ")]
-    for m in kept_messages(chat, include):
+    for m in kept_messages(chat, include, period):
         out += ["", "---", ""]
         when = f" · {m['created']}" if "times" in include else ""
         if m["role"] == "user":
@@ -1404,12 +1522,15 @@ def describe_tool(t):
     return f"{label}: {what}" + (f" ({t['error']})" if t.get("error") else "")
 
 
-def chat_json(store, chat, include=None):
+def chat_json(store, chat, include=None, period=None):
     include = set(EXPORT_PARTS) if include is None else include
     name, url = backend_label(store, chat["backend_id"])
     c = dict(chat)
     c["backend"] = {"name": name, "base_url": url}
     c["included"] = sorted(include)
+    c["models_used"] = models_used(chat)
+    if period:
+        c["period"] = {"from": period[0].isoformat() if period[0] else None, "to": period[1].isoformat() if period[1] else None}
     if "prompts" in include:
         c["system_prompts_used"] = [{"for": label, "text": text} for label, text in system_prompts(store, chat)]
     else:
@@ -1418,7 +1539,7 @@ def chat_json(store, chat, include=None):
         for k in ("created", "updated"):
             c.pop(k, None)
     msgs = []
-    for m in kept_messages(chat, include):
+    for m in kept_messages(chat, include, period):
         m = dict(m)
         m["tools"] = message_tools(m)
         if "web" not in include:
@@ -1447,6 +1568,7 @@ class Handler(BaseHTTPRequestHandler):
     store = None          # set in serve()
     searx = None          # SearxManager, set in serve()
     approvals = None      # Approvals, set in serve()
+    downloads = None      # ModelDownloads, set in serve()
     port = DEFAULT_PORT
 
     def log_message(self, fmt, *args):   # keep the console quiet; errors are shown in the page
@@ -1524,6 +1646,9 @@ class Handler(BaseHTTPRequestHandler):
         ("PUT", r"/api/backends/(\d+)", "put_backend"),
         ("DELETE", r"/api/backends/(\d+)", "delete_backend"),
         ("GET", r"/api/backends/(\d+)/models", "get_models"),
+        ("POST", r"/api/backends/(\d+)/pull", "pull_model"),
+        ("POST", r"/api/backends/(\d+)/delete-model", "delete_model"),
+        ("GET", r"/api/downloads", "get_downloads"),
         ("GET", r"/api/chats", "get_chats"),
         ("POST", r"/api/chats", "post_chat"),
         ("GET", r"/api/chats/(\d+)", "get_chat"),
@@ -1633,6 +1758,34 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(404, "No such backend.")
         self.send_json({"models": list_models(b), "where": where_is(b["base_url"])})
 
+    def ollama_backend(self, bid):
+        b = self.store.backend(bid)
+        if not b:
+            raise KeyError("No such backend.")
+        if b["kind"] != "ollama":
+            raise ValueError("Downloading and removing models works with Ollama backends only.")
+        return b
+
+    def model_name(self):
+        name = (self.body().get("model") or "").strip()
+        if not MODEL_NAME.match(name):
+            raise ValueError("Type a model name like qwen3.5:9b (letters, numbers, . - _ / and one :).")
+        return name
+
+    def api_pull_model(self, bid):
+        b = self.ollama_backend(bid)
+        name = self.model_name()
+        started = self.downloads.start(b, name)
+        self.send_json({"started": started, "downloads": self.downloads.list()}, 202)
+
+    def api_delete_model(self, bid):
+        b = self.ollama_backend(bid)
+        delete_model(b, self.model_name())
+        self.send_json({"models": list_models(b)})
+
+    def api_get_downloads(self):
+        self.send_json({"downloads": self.downloads.list(), "suggested": SUGGESTED_MODELS})
+
     def api_get_chats(self):
         self.send_json(self.store.chats())
 
@@ -1658,6 +1811,13 @@ class Handler(BaseHTTPRequestHandler):
         q = (self.query.get("q") or [""])[0]
         self.send_json({"query": q, "results": self.store.search(q)})
 
+    def export_period(self):
+        start = parse_time((self.query.get("from") or [""])[0])
+        end = parse_time((self.query.get("to") or [""])[0])
+        if start and end and end < start:
+            raise ValueError("The 'To' time is before the 'From' time.")
+        return (start, end) if (start or end) else None
+
     def export_include(self):
         q = self.query.get("include")
         return parse_include(q[0] if q else self.store.settings().get("export_include", "all"))
@@ -1681,14 +1841,22 @@ class Handler(BaseHTTPRequestHandler):
         if ids and not chats:
             return self.error(400, "Pick at least one chat to export.")
         include = self.export_include()
+        period = self.export_period()
+        if period:
+            chats = [c for c in chats if any(in_period(m["created"], period) for m in c["messages"])]
+            if not chats:
+                return self.error(400, "None of those chats have messages in that period.")
         fmt = (self.query.get("format") or ["json"])[0]
         what = "all chats" if not ids else (f"{len(chats)} chats" if len(chats) != 1 else safe_filename(chats[0]["title"]))
         name = f"Local AI Chat - {what} - {now()[:10]}"
         if fmt == "md":
-            body = f"# Local AI Chat export\n\n- {len(chats)} chats, exported {now()} (Local AI Chat {VERSION})\n"
-            body += "".join("\n\n" + "=" * 60 + "\n\n" + chat_markdown(self.store, c, include, heading="#") for c in chats)
+            body = f"# Local AI Chat export\n\n- {len(chats)} chat{'' if len(chats) == 1 else 's'}, exported {now()} (Local AI Chat {VERSION})\n"
+            if period:
+                body += f"- Only messages {period_text(period)}\n"
+            body += "".join("\n\n" + "=" * 60 + "\n\n" + chat_markdown(self.store, c, include, heading="#", period=period)
+                            for c in chats)
             return self.send_text(body, "text/markdown; charset=utf-8", filename=name + ".md")
-        self.send_json(export_envelope([chat_json(self.store, c, include) for c in chats]), filename=name + ".json")
+        self.send_json(export_envelope([chat_json(self.store, c, include, period) for c in chats]), filename=name + ".json")
 
     # ---- web search
     def api_get_websearch(self):
@@ -2162,7 +2330,8 @@ def serve(port=DEFAULT_PORT, data_dir=None, open_browser=True, ready=None):
     for p in range(port, port + 10):
         try:
             httpd = ThreadingHTTPServer(("127.0.0.1", p), type("H", (Handler,), {
-                "store": store, "port": p, "searx": searx, "approvals": Approvals()}))
+                "store": store, "port": p, "searx": searx, "approvals": Approvals(),
+                "downloads": ModelDownloads(store)}))
             break
         except OSError:
             continue

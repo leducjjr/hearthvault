@@ -56,7 +56,7 @@ them together, and double-click the `.bat` (or run `python3 local_ai_chat.py`).
 1. Start **Local AI Chat**. It opens `http://127.0.0.1:8765` in your browser. A small window stays
    open (minimized) while it runs; close it to stop the program.
 2. Pick a **model** at the top (type to filter the list). If the list is empty, download a model
-   first, for example in PowerShell: `ollama pull qwen3.5:9b`.
+   first in **Settings → Models** (type a name such as `qwen3.5:9b` and click **Download**).
 3. Type your question. **Enter** sends, **Shift+Enter** starts a new line, **Esc** or **Stop** ends
    a reply early.
 
@@ -118,6 +118,19 @@ Choose type **Ollama** for Ollama servers to also see model sizes and GPU use. A
 needed for servers that ask for one; it is stored in your chat database on this PC and never sent
 to the page.
 
+### Models
+
+**Settings → Models** lists the models on an Ollama backend and downloads new ones from
+[Ollama's library](https://ollama.com/library): type a name (suggestions appear as you type) and click
+**Download**. A progress bar shows how far it has got, and it keeps going if you leave the page.
+**Delete** (click twice) frees the disk space. A model runs fastest when its size fits in your graphics
+card's memory.
+
+![Models in Settings](docs/images/settings-models.png)
+
+To compare models, switch a chat to the new model and ask the same question again: each answer shows
+which model wrote it.
+
 ### Recommended Ollama settings
 
 In the Ollama app's **Settings**:
@@ -133,7 +146,9 @@ In the Ollama app's **Settings**:
 **Export** (sidebar) lets you pick chats, choose Markdown or JSON, and choose what to include: the model's
 thinking, web activity, system prompts, speed and token counts, dates, and stopped or failed replies
 (all included unless you untick them). The **Export .md / .json** buttons on a chat use the same
-choices. **Settings → Your data → Download all chats** saves one JSON file with everything, as a backup.
+choices. **From** and **To** keep only the messages from a period (chats with nothing in it are left
+out), and each export lists the models that answered in each chat. **Settings → Your data → Download all
+chats** saves one JSON file with everything, as a backup.
 
 ## Where your data is
 

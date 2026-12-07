@@ -4,6 +4,18 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.4.0: models and comparing them.
+
+- **Settings → Models**: see the models on an Ollama backend (parameters, quantization, size, date),
+  **download** new ones by name (suggestions included, with a progress bar; it keeps going if you leave
+  the page) and **delete** ones you no longer want (click twice). Downloads are listed under Outbound
+  requests.
+- **Export by date and time**: **From** and **To** on the Export screen (and a **Today** button) keep only
+  the messages in that period; chats with nothing in it are skipped.
+- **Models used**: the Export table has a Models used column, and exports list every model that
+  answered in a chat (each answer already names its model), so you can switch a chat to a new model,
+  ask the same question again and tell the answers apart.
+
 Version 0.3.2:
 
 - Markdown exports push the headings inside answers down three levels, so a model's own "# Title" no

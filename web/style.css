@@ -136,6 +136,13 @@ section { min-height: 0; }
 .globalprompt.off { text-decoration: line-through; opacity: .6; }
 .ellip { display: inline-block; max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .tool.blocked { border-left-color: var(--muted); }
+label.inline { display: inline-flex; gap: 6px; align-items: center; }
+label.inline input { width: auto; display: inline-block; margin: 0; }
+#mBackend { width: 240px; }
+#mName { min-width: 320px; flex: 1; max-width: 480px; }
+.dl { display: grid; grid-template-columns: 220px 1fr 220px; gap: 10px; align-items: center; font-size: 14px; margin: 6px 0; }
+.dl progress { width: 100%; height: 12px; }
+.dl .bad { color: var(--danger); }
 .tryit { margin-top: 22px; }
 .state-running { color: var(--local); font-weight: 600; }
 .state-bad { color: var(--danger); font-weight: 600; }

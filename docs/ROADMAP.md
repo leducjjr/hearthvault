@@ -29,7 +29,6 @@
 
 ## Ideas
 
-- Download and remove Ollama models from Settings (asked for; a good next small feature).
 - Read PDFs found on the web, not just web pages.
 - Attach documents (text, PDF, code) for the model to read.
 - Import chats from a JSON export (to move chats between PCs).
@@ -37,6 +36,8 @@
 
 ## Done
 
+- v0.4.0: Settings → Models (download with progress, delete), export by date and time, models used
+  in exports and the Export table.
 - v0.3.0: one system message (chat prompts work; report chats), Use as this chat's prompt, export
   screen with options, resizable layout and wide view, new chats copy the open chat's settings,
   collapsible Settings, repeated-search and away handling, browser-like page reader.

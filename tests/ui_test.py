@@ -202,6 +202,21 @@ def main():
             with store.connect() as db:
                 saved = db.execute("SELECT value FROM settings WHERE key='export_include'").fetchone()[0]
             check("thinking" not in saved and "web" in saved, "the export choices are remembered (and used by each chat's Export buttons)")
+            page.fill("#exFrom", "2026-01-01T08:00")
+            page.fill("#exTo", "2026-01-31T18:00")
+            page.dispatch_event("#exTo", "change")
+            href = page.get_attribute("#exDownload", "href") or ""
+            check("&from=2026-01-01T" in href and "&to=2026-0" in href, "the From and To times go into the download (as UTC)")
+            check("Only messages from" in page.inner_text("#exPeriodNote"), "...and the period is spelled out")
+            page.click("#exClear")
+            check("from=" not in (page.get_attribute("#exDownload", "href") or ""), "Any time clears the period")
+            check(page.locator("#exportTable th", has_text="Models used").count() == 1, "the export table shows the models used")
+            # Models section
+            page.goto(f"http://127.0.0.1:{port}/#/settings/models")
+            page.wait_for_selector("#modelTable table")
+            check(page.locator("#modelTable tbody tr").count() >= 1 and "qwen3.5:9b" in page.inner_text("#modelTable"),
+                  "Settings lists the models on the Ollama backend")
+            check(page.locator("#mSuggest option").count() > 5, "model names are suggested for download")
             app.ALLOW_PRIVATE_PAGES = False
             b.close()
     finally:

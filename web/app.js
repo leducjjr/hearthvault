@@ -783,6 +783,7 @@ async function openSettings(section) {
   restoreSections();
   drawBackendTable();
   setCount('backends', S.backends.length);
+  drawModels();
   $('#presetButtons').replaceChildren(...S.presets.map(p => el('button', { type: 'button', class: 'small', onclick: () => fillBackendForm(null, p) }, p.name)));
   fillBackendForm(null);
   // defaults
@@ -962,7 +963,7 @@ function wireSiteForm(kind) {
 async function drawRequests() {
   let rows = [];
   try { rows = await api('GET', '/api/requests'); } catch (e) { toast(e.message, true); }
-  const KIND = { search: 'Search', page: 'Read page', setup: 'Setup download' };
+  const KIND = { search: 'Search', page: 'Read page', setup: 'Setup download', model: 'Model download' };
   setCount('requests', rows.length);
   $('#requestTable').replaceChildren(bulkTable({
     rows, placeholder: 'Filter requests', empty: 'Nothing has been sent yet.', sortKey: 'created', sortDir: -1, limit: 20,
@@ -976,6 +977,74 @@ async function drawRequests() {
       { key: 'duration_ms', label: 'Time', nowrap: true, value: r => r.duration_ms ? (r.duration_ms / 1000).toFixed(1) + ' s' : '', sort: r => r.duration_ms },
     ],
   }, { noun: 'log entry', deleteIds: async ids => { await api('POST', '/api/requests/delete', { ids }); drawRequests(); } }));
+}
+
+/* ---- models (Ollama): list, download, delete ---- */
+
+function modelBackend() {
+  const olls = S.backends.filter(b => b.kind === 'ollama');
+  return olls.find(b => b.name === $('#mBackend').value) || null;
+}
+
+async function drawModels() {
+  const olls = S.backends.filter(b => b.kind === 'ollama');
+  $('#mBackendList').replaceChildren(...olls.map(b => el('option', { value: b.name })));
+  if (!modelBackend()) {
+    const def = olls.find(b => b.id === Number(S.settings.default_backend_id)) || olls[0];
+    $('#mBackend').value = def ? def.name : '';
+  }
+  const b = modelBackend();
+  if (!b) {
+    $('#modelTable').replaceChildren(el('p', { class: 'muted' }, 'Add an Ollama backend above to manage models here.'));
+    setCount('models', 0);
+    return;
+  }
+  delete S.models[b.id];
+  const models = await loadModels(b.id, true);
+  setCount('models', models.length);
+  if (S.modelErr[b.id]) { $('#modelTable').replaceChildren(el('p', { class: 'state-bad' }, S.modelErr[b.id])); return; }
+  $('#modelTable').replaceChildren(makeTable({
+    rows: models, placeholder: 'Filter models', empty: 'No models yet. Download one below.', sortKey: 'id',
+    columns: [
+      { key: 'id', label: 'Model', render: r => el('code', {}, r.id), value: r => r.id },
+      { key: 'params', label: 'Parameters', sort: r => parseFloat(r.params) || 0 },
+      { key: 'quant', label: 'Quantization' },
+      { key: 'size', label: 'Size', value: r => bytes(r.size), sort: r => r.size || 0 },
+      { key: 'modified', label: 'Downloaded', nowrap: true, value: r => r.modified ? when(r.modified) : '', sort: r => r.modified || '' },
+      { key: 'actions', label: '', sortable: false, value: () => '', render: r => el('button', {
+        type: 'button', class: 'small danger', onclick: e => confirmClick(e.target, 'Delete', async () => {
+          try { await api('POST', `/api/backends/${b.id}/delete-model`, { model: r.id }); toast(`${r.id} deleted from ${b.name}.`); drawModels(); }
+          catch (err) { toast(err.message, true); }
+        }) }, 'Delete') },
+    ],
+  }));
+  drawDownloads();
+}
+
+let dlPoll = null;
+const dlSeen = {};
+async function drawDownloads() {
+  let r;
+  try { r = await api('GET', '/api/downloads'); } catch (e) { return; }
+  $('#mSuggest').replaceChildren(...r.suggested.map(m => el('option', { value: m })));
+  const jobs = r.downloads.slice().reverse();
+  $('#downloads').replaceChildren(...jobs.map(j => el('div', { class: 'dl' },
+    el('code', {}, j.model),
+    j.state === 'error' ? el('span', { class: 'bad' }, j.error) :
+      el('progress', { max: 100, value: j.percent, title: `${j.percent}%` }),
+    el('span', { class: 'muted' }, j.state === 'done' ? 'Downloaded' : j.state === 'error' ? 'Failed' :
+      `${j.status}${j.total ? ` · ${bytes(j.completed)} of ${bytes(j.total)} (${j.percent}%)` : ''}`))));
+  let finished = false;
+  for (const j of jobs) {
+    if (dlSeen[j.key] === 'downloading' && j.state !== 'downloading') {
+      finished = true;
+      if (j.state === 'done') toast(`${j.model} is downloaded and ready to use.`); else toast(j.error, true);
+    }
+    dlSeen[j.key] = j.state;
+  }
+  if (finished) { Object.keys(S.models).forEach(k => delete S.models[k]); drawModels(); drawRequests(); return; }
+  clearTimeout(dlPoll);
+  if (jobs.some(j => j.state === 'downloading') && !$('#settingsView').hidden) dlPoll = setTimeout(drawDownloads, 1000);
 }
 
 /* ---- collapsible Settings sections ---- */
@@ -1027,7 +1096,7 @@ function drawExportTable() {
         type: 'checkbox', 'aria-label': 'Export ' + r.title, checked: exportSel.has(r.id),
         onchange: e => { if (e.target.checked) exportSel.add(r.id); else exportSel.delete(r.id); updateExportLink(); } }) },
       { key: 'title', label: 'Chat' },
-      { key: 'model', label: 'Model' },
+      { key: 'models_used', label: 'Models used', value: r => (r.models_used || r.model || '').split(',').join(', ') },
       { key: 'message_count', label: 'Messages', sort: r => r.message_count },
       { key: 'updated', label: 'Last used', nowrap: true, render: r => when(r.updated) },
     ],
@@ -1040,7 +1109,13 @@ function updateExportLink() {
   const fmt = (document.querySelector('input[name="exportFmt"]:checked') || {}).value || 'md';
   $('#exCount').textContent = `${exportSel.size} of ${exportRows.length} chats selected`;
   a.classList.toggle('disabled', !exportSel.size);
-  if (exportSel.size) a.href = `/api/export?ids=${[...exportSel].join(',')}&format=${fmt}&include=${encodeURIComponent(exportInclude() || 'none')}`;
+  const iso = v => v ? encodeURIComponent(new Date(v).toISOString()) : '';
+  const from = $('#exFrom').value, to = $('#exTo').value;
+  $('#exPeriodNote').textContent = from || to
+    ? `Only messages ${from ? 'from ' + new Date(from).toLocaleString() : ''}${from && to ? ' ' : ''}${to ? 'to ' + new Date(to).toLocaleString() : ''}. Chats with no messages in the period are skipped.`
+    : 'Leave both empty for all messages. Chats with no messages in the period are skipped.';
+  if (exportSel.size) a.href = `/api/export?ids=${[...exportSel].join(',')}&format=${fmt}&include=${encodeURIComponent(exportInclude() || 'none')}` +
+    (from ? `&from=${iso(from)}` : '') + (to ? `&to=${iso(to)}` : '');
   else a.removeAttribute('href');
 }
 
@@ -1101,6 +1176,13 @@ function wire() {
   $('#exSelAll').addEventListener('click', () => { exportShown.forEach(r => exportSel.add(r.id)); drawExportTable(); });
   $('#exSelNone').addEventListener('click', () => { exportSel.clear(); drawExportTable(); });
   document.querySelectorAll('input[name="exportFmt"]').forEach(i => i.addEventListener('change', updateExportLink));
+  ['#exFrom', '#exTo'].forEach(sel => $(sel).addEventListener('change', updateExportLink));
+  $('#exClear').addEventListener('click', () => { $('#exFrom').value = ''; $('#exTo').value = ''; updateExportLink(); });
+  $('#exToday').addEventListener('click', () => {
+    const d = new Date(), pad = n => String(n).padStart(2, '0');
+    const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    $('#exFrom').value = day + 'T00:00'; $('#exTo').value = day + 'T23:59'; updateExportLink();
+  });
   $('#newChat').addEventListener('click', () => { location.hash = '#/new'; newChat(); });
   $('#chatFilter').addEventListener('input', drawChatList);
   $('#chatFilter').addEventListener('keydown', e => {
@@ -1222,6 +1304,18 @@ function wire() {
   });
   $('#dTheme').addEventListener('change', e => { document.documentElement.dataset.theme = e.target.value; });
   $('#wProvider').addEventListener('change', drawWebSettings);
+  $('#mBackend').addEventListener('change', drawModels);
+  $('#pullForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const b = modelBackend();
+    if (!b) { toast('Pick an Ollama backend first.', true); return; }
+    try {
+      const r = await api('POST', `/api/backends/${b.id}/pull`, { model: $('#mName').value.trim() });
+      toast(r.started ? `Downloading ${$('#mName').value.trim()}…` : 'That model is already downloading.');
+      $('#mName').value = '';
+      drawDownloads();
+    } catch (err) { toast(err.message, true); }
+  });
   wireSiteForm('trusted');
   wireSiteForm('blocked');
   $('#wSave').addEventListener('click', async () => {

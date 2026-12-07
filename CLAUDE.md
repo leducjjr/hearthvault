@@ -82,10 +82,13 @@ complete.
    `messages` (with `thinking`, token counts, `tokens_estimated`, `first_token_ms`, `duration_ms`,
    `tokens_per_sec`, `gpu_percent`, `status` ok/stopped/error, `error`). One connection per call.
    First run adds "Ollama (this PC)" and makes it the default.
-2. **Backends**: `where_is` (local / network / internet badge), `open_url`, `list_models`
+2. **Backends**: `where_is` (local / network / internet badge), `open_url` (optional `method`), `list_models`
    (Ollama: native `/api/tags` for sizes, else `/v1/models`), `ollama_gpu_percent` (`/api/ps`,
    like `ollama ps`), `stream_chat` (SSE from `/chat/completions` with
    `stream_options.include_usage`; `reasoning_content` or `reasoning` deltas are thinking).
+   `ModelDownloads` pulls Ollama models in a background thread (`/api/pull`, progress summed over layer
+   digests, logged as kind `model`); `delete_model` (`DELETE /api/delete`); `MODEL_NAME` validates names;
+   `SUGGESTED_MODELS`. Routes `/api/backends/<id>/pull`, `/delete-model`, `/api/downloads` (Ollama only).
 2b. **Web search**: `TOOLS`, `WEB_NOTE` (today's date, use sparingly, untrusted data, cite
    sources), provider `search_searxng` (setting `web_provider`: `searxng` managed / `searxng_url`;
    the owner removed a Wikipedia-only option, so don't add it back unasked), `read_page` (`PageText` HTML to text,
@@ -96,7 +99,8 @@ complete.
    `global_system_prompt`, unless the chat's `use_global` is 0) then the chat's own; used by
    `api_send` and both exports. `default_system_prompt` is obsolete (moved once, see `Store.__init__`).
 3. **Export**: `EXPORT_PARTS` (thinking, web, prompts, stats, times, failed; all by default; setting
-   `export_include`), `chat_markdown(include)` (thinking in a folded `<details>`), `chat_json(include)`,
+   `export_include`), optional period (`from`/`to` ISO times, `parse_time`, `in_period`, `period_text`;
+   chats with no messages in it are skipped), `models_used` (also in the chats list), `chat_markdown(include)` (thinking in a folded `<details>`), `chat_json(include)`,
    `export_envelope`; `/api/export?ids=&format=md|json&include=` for selections.
 4. **Handler**: routes in `ROUTES`. `api_send` saves the user message, streams NDJSON lines
    (`start`, `thinking`, `text`, `tool_request`, `tool_status`, `note`, `ping`, `done`) and saves the
@@ -129,8 +133,8 @@ layout (`wireLayout`: sidebar drag handle, Wide view), `newChat` copying the ope
 
 ## Testing
 
-`python tests/smoke_test.py` starts a fake backend (OpenAI-compatible plus Ollama's `/api/tags`
-and `/api/ps`; models `tiny`, `slow`, `broken`; a `/secure/` path needing an API key) and the app
+`python tests/smoke_test.py` starts a fake backend (OpenAI-compatible plus Ollama's `/api/tags`,
+`/api/ps`, `/api/pull` and `/api/delete`; models `tiny`, `slow`, `broken`; a `/secure/` path needing an API key) and the app
 on free ports, and checks the security rules, backends and keys, streaming, thinking, stats,
 history, Regenerate, Stop, errors, search, exports, pinning, deleting, settings, and web search
 (fake SearXNG and web page on the fake server; a `searcher` model that searches, reads,

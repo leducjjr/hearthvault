@@ -75,8 +75,8 @@ class Demo(BaseHTTPRequestHandler):
         elif self.path == "/api/tags":
             self.send_json({"models": [
                 {"name": "qwen3.5:9b", "size": 6_600_000_000, "details": {"parameter_size": "9B", "quantization_level": "Q4_K_M"}},
-                {"name": "gemma4:12b", "size": 8_100_000_000, "details": {"parameter_size": "12B", "quantization_level": "Q4_K_M"}},
-                {"name": "gpt-oss:20b", "size": 13_000_000_000, "details": {"parameter_size": "20.9B", "quantization_level": "MXFP4"}}]})
+                {"name": "gemma4:12b", "modified_at": "2026-12-05T19:40:00-06:00", "size": 8_100_000_000, "details": {"parameter_size": "12B", "quantization_level": "Q4_K_M"}},
+                {"name": "gpt-oss:20b", "modified_at": "2026-12-01T08:05:00-06:00", "size": 13_000_000_000, "details": {"parameter_size": "20.9B", "quantization_level": "MXFP4"}}]})
         elif self.path.startswith("/searx/search?"):
             port = self.server.server_address[1]
             self.send_json({"results": [
@@ -92,7 +92,7 @@ class Demo(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(html)
         elif self.path == "/api/ps":
-            self.send_json({"models": [{"name": "qwen3.5:9b", "size": 100, "size_vram": 100}]})
+            self.send_json({"models": [{"name": "qwen3.5:9b", "modified_at": "2026-11-28T10:12:00-06:00", "size": 100, "size_vram": 100}]})
         else:
             self.send_json({"data": []})
 
@@ -208,6 +208,10 @@ def main():
                 page.locator("tr", has_text="Ollama (this PC)").get_by_role("button", name="Test").click()
                 page.wait_for_function("document.querySelector('#backendTable').textContent.includes('OK,')")
                 page.screenshot(path=str(OUT / "settings.png"))
+                page.goto(url + "#/settings/models")
+                page.wait_for_selector("#modelTable table")
+                page.locator("#sec-models").scroll_into_view_if_needed()
+                page.locator("#sec-models").screenshot(path=str(OUT / "settings-models.png"))
             else:
                 page.goto(url + "#/chat/4")
                 page.wait_for_selector(".msg.assistant")
