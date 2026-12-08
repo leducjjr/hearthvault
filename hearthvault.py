@@ -4085,10 +4085,18 @@ def support_note(question):
     return SUPPORT_NOTE.format(version=VERSION, excerpts=excerpts or "(No excerpts matched this question.)")
 
 
+APP_NOTE = (
+    "You are the AI in Hearthvault, a private chat app running on this household's own computers. You can't save, "
+    "store, send, encrypt or remember anything yourself, and you can only use the tools you are given in this chat. "
+    "A memory is saved only when the user approves it, and the web is searched only when the user allows it. Never "
+    "say you saved, stored, sent, encrypted or will remember something.")
+
+
 def system_message(store, chat, use_web, memories=(), machine="", offer_memory=False, question=""):
     """Everything the model should know before the conversation, as ONE system message: many model
-    templates (Ollama's Qwen template among them) only use the first system message."""
-    parts = []
+    templates (Ollama's Qwen template among them) only use the first system message. It always starts with
+    APP_NOTE, so small models don't claim to save or store things."""
+    parts = [APP_NOTE]
     if chat.get("kind") == "support":       # Ask Hearthvault: its own help, documents and code, for this question
         parts.append(support_note(question))
     for label, text in system_prompts(store, chat):

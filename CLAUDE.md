@@ -66,7 +66,8 @@ complete.
   Run `tests/searxng_test.py` with an empty PATH to check it works without git. It must stay usable by
   non-technical people: no Docker, no command line, progress shown in Settings. The Windows side is
   only verifiable on the owner's PC; ask him to test after changing it.
-- **One system message.** `system_message()` joins the all-chats prompt, the chat's prompt (introduced by
+- **One system message.** `system_message()` starts with `APP_NOTE` (the model can't save, store, send or encrypt
+  anything; memories and web need the user's OK), then joins the all-chats prompt, the chat's prompt (introduced by
   `CHAT_PROMPT_INTRO` as standing instructions that win) and the web note into ONE system message:
   Qwen and other templates ignore later system messages. Never send a second system message (the
   "answer now" nudge after `MAX_TOOL_ROUNDS` is a user message).

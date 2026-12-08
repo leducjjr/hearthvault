@@ -576,7 +576,10 @@ def run(tmp):
     check(ev[-1]["message"]["status"] == "error" and "not found" in ev[-1]["message"]["error"], "backend errors are saved and shown")
     c.req("PATCH", f"/api/chats/{bad['id']}", {"model": "tiny"})
     c.stream(bad["id"], {"content": "again"})
-    check([m["role"] for m in FakeAI.seen[-1]["messages"]] == ["user", "user"], "failed replies are left out of the history")
+    check([m["role"] for m in FakeAI.seen[-1]["messages"]] == ["system", "user", "user"], "failed replies are left out of the history")
+    first = FakeAI.seen[-1]["messages"][0]["content"]
+    check(first == app.APP_NOTE and "Never say you saved" in first,
+          "every chat's one system message starts by saying what the model can't do (save, store, send)")
     st, nomodel = c.req("POST", "/api/chats", {"backend_id": plain_id, "model": ""})
     check(c.req("POST", f"/api/chats/{nomodel['id']}/send", {"content": "x"})[0] == 400, "a chat without a model asks for one")
 
@@ -990,7 +993,7 @@ def run(tmp):
     c.stream(gchat["id"], {"content": "hi"})
     sys_msgs = [m["content"] for m in FakeAI.seen[-1]["messages"] if m["role"] == "system"]
     check(len(sys_msgs) == 1, "all instructions go in ONE system message (some models only read the first)")
-    check(sys_msgs[0].startswith("You are a home assistant.") and sys_msgs[0].endswith("Talk about cats.")
+    check(sys_msgs[0].startswith(app.APP_NOTE + "\n\nYou are a home assistant.") and sys_msgs[0].endswith("Talk about cats.")
           and app.CHAT_PROMPT_INTRO in sys_msgs[0], "the all-chats prompt comes first, then the chat's own as standing instructions")
     r, text = c.req("GET", f"/api/chats/{gchat['id']}/export?format=md", raw=True)
     check("**System prompt (all chats):**" in text and "**System prompt (this chat):**" in text, "the export shows both prompts")
