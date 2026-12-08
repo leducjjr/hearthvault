@@ -224,6 +224,12 @@ card's memory.
 To compare models, switch a chat to the new model and ask the same question again: each answer shows
 which model wrote it.
 
+**Why the same question gets a different answer:** models choose each word with a little chance built in, so
+asking twice (or clicking **Regenerate**) can change the wording, the length and even the details, and small
+models vary more than large ones. To compare two models or two prompts, ask the same question two or three times
+with each and look at the pattern rather than one answer. For an answer that matters, Regenerate once or twice: if
+the answers disagree, check the fact.
+
 ### Recommended Ollama settings
 
 In the Ollama app's **Settings**:
