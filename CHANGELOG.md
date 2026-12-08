@@ -28,6 +28,8 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
 - Every chat now tells the model, at the start of its one system message, that it can't save, store, send or
   encrypt anything itself and that memories and web searches need the user's OK, so small models stop claiming they
   "saved it to your vault".
+- Every question is sent with today's date and the time on this PC (in front of the newest question, not saved), so
+  models can answer about today, this weekend or how long until a date, with Web off too.
 - Help: "Do I need Hearthvault on every computer?" under Home hub.
 - The running version is shown beside the name at the top of the sidebar.
 - The Export and Memories screens scroll when they're longer than the window.

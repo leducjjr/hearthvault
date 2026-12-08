@@ -4085,11 +4085,39 @@ def support_note(question):
     return SUPPORT_NOTE.format(version=VERSION, excerpts=excerpts or "(No excerpts matched this question.)")
 
 
+def time_note(at=None):
+    """Today's date and the time here, e.g. "(Sent on Tuesday, December 8, 2026 at 11:49 AM, Central Standard Time.)"."""
+    at = (at or datetime.now()).astimezone()
+    zone = at.strftime("%Z")
+    hour = at.hour % 12 or 12
+    return (f"(Sent on {at.strftime('%A, %B')} {at.day}, {at.year} at {hour}:{at.minute:02d} "
+            f"{'AM' if at.hour < 12 else 'PM'}{', ' + zone if zone else ''}.)")
+
+
+def add_time_note(history, at=None):
+    """Puts the date and time in front of the newest question as it is sent (it isn't saved). It goes there rather
+    than in the system message so that the start of the conversation stays the same from one question to the next
+    and the backend can reuse its work on it."""
+    for msg in reversed(history):
+        if msg["role"] != "user":
+            continue
+        note = time_note(at)
+        if isinstance(msg["content"], list):
+            first = next((p for p in msg["content"] if p.get("type") == "text"), None)
+            if first is not None:
+                first["text"] = note + "\n\n" + first["text"]
+        else:
+            msg["content"] = note + "\n\n" + msg["content"]
+        return history
+    return history
+
+
 APP_NOTE = (
     "You are the AI in Hearthvault, a private chat app running on this household's own computers. You can't save, "
     "store, send, encrypt or remember anything yourself, and you can only use the tools you are given in this chat. "
     "A memory is saved only when the user approves it, and the web is searched only when the user allows it. Never "
-    "say you saved, stored, sent, encrypted or will remember something.")
+    "say you saved, stored, sent, encrypted or will remember something. The user's newest message starts with the "
+    "date and time it was sent; use them for anything about today, now or dates, and don't repeat them back unasked.")
 
 
 def system_message(store, chat, use_web, memories=(), machine="", offer_memory=False, question=""):
@@ -5926,6 +5954,7 @@ class Handler(BaseHTTPRequestHandler):
                 history.append({"role": "user", "content": self.content_for_model(m, sent_atts[m["id"]], images_ok)})
             else:
                 history.append({"role": m["role"], "content": m["content"]})
+        add_time_note(history)
 
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")

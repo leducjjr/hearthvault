@@ -166,6 +166,17 @@ class FakeAI(BaseHTTPRequestHandler):
         if self.path == "/api/show":            # Ollama: what a model can do
             return self.send_json({"capabilities": ["completion", "vision"] if body["model"].startswith("seer")
                                    else ["completion"]})
+        notes = []                               # the date and time Hearthvault puts before the newest question
+        for m in body.get("messages") or []:
+            if m["role"] == "user" and isinstance(m["content"], str) and m["content"].startswith("(Sent on "):
+                note, _, m["content"] = m["content"].partition(".)\n\n")
+                notes.append(note + ".)")
+            elif m["role"] == "user" and isinstance(m["content"], list):
+                for part in m["content"]:
+                    if part.get("type") == "text" and part["text"].startswith("(Sent on "):
+                        note, _, part["text"] = part["text"].partition(".)\n\n")
+                        notes.append(note + ".)")
+        body["time_notes"] = notes
         FakeAI.seen.append(body)
         model = body.get("model")
         if model == "broken":
@@ -510,6 +521,13 @@ def run(tmp):
     check("thinking" in kinds, "thinking is streamed separately")
     done = ev[-1]["message"]
     check(done["content"] == "You said: Hello there", "the reply text is complete")
+    sent = FakeAI.seen[-1]
+    saved = c.req("GET", f"/api/chats/{chat['id']}")[1]["messages"][0]["content"]
+    check(len(sent["time_notes"]) == 1 and bool(re.match(r"\(Sent on \w+day, \w+ \d+, 20\d\d at \d+:\d\d [AP]M",
+                                                         sent["time_notes"][0]))
+          and sent["messages"][-1]["content"] == "Hello there" and saved == "Hello there"
+          and "date and time" in sent["messages"][0]["content"],
+          "the newest question is sent with today's date and time (not saved, and the system message stays the same)")
     check(done["thinking"] == "Let me think. ", "the thinking text is saved")
     check(done["completion_tokens"] == 7 and done["prompt_tokens"] == 12 and not done["tokens_estimated"], "token counts come from the backend")
     check(done["gpu_percent"] == 100, "the GPU share is read from Ollama")
