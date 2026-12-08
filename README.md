@@ -300,6 +300,11 @@ Ask questions, share prompts that work well and compare models and hardware in
 [Issues](https://github.com/leducjjr/hearthvault/issues/new/choose). Posts are public: use made-up names,
 places and details, never real chats.
 
+## Testing
+
+`python tests/smoke_test.py` runs the automated checks. [docs/TESTING.md](docs/TESTING.md) is the list of checks a
+person runs on a real PC with a real model, one case at a time, with what to expect and what to report.
+
 ## Roadmap
 
 See [docs/ROADMAP.md](docs/ROADMAP.md). Next up: a local memory database shared between your PCs,

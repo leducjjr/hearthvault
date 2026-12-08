@@ -255,7 +255,9 @@ the outbound log and the database upgrade). It also runs
 `tests/markdown_test.js` when Node.js is installed and `tests/ui_test.py` (browser checks with
 Playwright, using the `Demo` backend from `make_screenshots.py`; skipped without Playwright). Add
 a browser check there for page-only bugs. `tests/searxng_test.py` installs, starts, stops and
-removes the real private search (slow; set `HEARTHVAULT_SEARXNG_ZIP` to use a local zip).
+removes the real private search (slow; set `HEARTHVAULT_SEARXNG_ZIP` to use a local zip). **`docs/TESTING.md`** is the
+owner's hand-test list (16 cases, expected results, what to report): add or update a case with every user-visible
+change.
 
 ## Website and community
 

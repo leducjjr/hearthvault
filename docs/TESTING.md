@@ -1,0 +1,223 @@
+# Testing Hearthvault by hand
+
+The automated tests (`python tests/smoke_test.py`) check the code against made-up backends. These checks are the
+other half: a person using the real app with a real Ollama, on Windows. Work through one case at a time; when a
+result isn't what's expected, report it (see the end), get it fixed, and run the case again until it passes.
+
+Use **made-up** details in every test (names, codes, phone numbers), never real ones, so exports can be shared.
+
+Before each round: run the installer again, restart Hearthvault, and check the version beside the name in the
+sidebar.
+
+| # | Case | Last result |
+|---|------|-------------|
+| 1 | Context length and speed | |
+| 2 | Ask Hearthvault | |
+| 3 | App questions in an ordinary chat | |
+| 4 | Date and time | |
+| 5 | Saving a memory | |
+| 6 | Using a memory | |
+| 7 | Export: today, folded messages, private details check | |
+| 8 | Attachments: documents and pictures | |
+| 9 | Web search | |
+| 10 | Thinking off, Stop, Regenerate | |
+| 11 | Home hub: joining and removing a device | |
+| 12 | PC link | |
+| 13 | Failures: Ollama stopped, model too big | |
+| 14 | Install, update, restart | |
+| 15 | Website and community pages | |
+| 16 | Fresh eyes | |
+
+---
+
+## 1. Context length and speed
+
+1. **Settings → Models**: note the **Reads at once** value for each model and the **Context length** box
+   (Automatic).
+2. New chat with your usual model; ask a short question.
+3. In PowerShell: `ollama ps` while the model is loaded.
+
+**Expected:** Reads at once shows a value (8k on a 6 GB card with a 4B model); the answer says **on GPU** at the
+model's usual speed; `ollama ps` shows that context and 100% GPU. If it ever says "rest on CPU", the next answer
+carries a note that the context was lowered (or that two models share the card).
+
+**Report:** the model, Reads at once, the speed line under the answer, and the `ollama ps` line.
+
+## 2. Ask Hearthvault
+
+1. Open **Ask Hearthvault** (pinned at the top).
+2. Ask: "How do I add the laptop to the home hub?", then "How do I save memories?", then
+   "Do I need Hearthvault on every computer?"
+3. Try to delete the chat.
+
+**Expected:** answers match the Help page (Ask to join and approve at the hub; "Remember that…" and the card's
+**Save memory**; only laptops that leave the house, PCs with their own graphics card, …). No invented buttons.
+There's no Delete button. If the model reads less than 8k at once, a note says so.
+
+**Report:** each question and anything wrong or invented in the answer.
+
+## 3. App questions in an ordinary chat
+
+1. In a normal chat, ask: "Where do I click save in the app?"
+2. Wait for the answer to finish; click **Ask Hearthvault this** under it.
+
+**Expected:** a note under the answer points to Ask Hearthvault; the button is still there when the answer is done;
+it opens Ask Hearthvault with the question typed in. The answer itself doesn't invent buttons (if it does, check
+the chat has no earlier wrong answers: Start fresh and ask again).
+
+**Report:** the answer, and whether the button worked.
+
+## 4. Date and time
+
+1. With **Web: off**, ask: "What day of the week is Christmas this year?" and "How many days until New Year?"
+
+**Expected:** correct for this year; the model doesn't say it's 2023 and doesn't repeat the "Sent on…" line unasked.
+
+**Report:** the answers.
+
+## 5. Saving a memory
+
+1. **Start fresh** in a test chat. Send a made-up fact **without** "remember" (for example the Emma Lindqvist test
+   message).
+2. Then: "Remember that Emma Lindqvist has a peanut allergy." Edit the card (try **About: One person**), click
+   **Save memory**.
+3. Ask: "How do I find my memories?"
+
+**Expected:** step 1: no card, no claim that anything was saved; if it suggests keeping it, it points to
+"Remember that…" or **Remember…**. Step 2: a card appears; after Save, a short confirmation (no long thinking about
+whether it may say so); the card shows no "null". Step 3: points to **Memories** in the sidebar.
+
+**Report:** the three answers, and the card as saved on the **Memories** screen.
+
+## 6. Using a memory
+
+1. New chat, Memory on. Ask something that needs the memory from case 5 ("What should Emma avoid at a party?").
+2. Ask something unrelated ("What's a good soup recipe?").
+3. Delete the memory on the Memories screen; ask the first question again.
+
+**Expected:** 1 uses the memory (**Used N memories** under the answer); 2 doesn't need it; 3 no longer knows it.
+
+**Report:** the answers and the "Used memories" lines.
+
+## 7. Export: today, folded messages, private details check
+
+1. Use the test chat (with a Start fresh in the middle). Click **Export…** on the chat.
+2. Check the screen: the chat is ticked, **From** is today, **Only what the chats show** and **Check for private
+   details first** are ticked.
+3. **Check and download**; review the list; untick one item; download.
+4. Open the file in Notepad. Repeat with **Only what the chats show** unticked, and once as JSON.
+
+**Expected:** the list has names, health details, doctor and clinic, dates away, codes, phone numbers, and doesn't
+list Hearthvault's own words, model names, speeds, or today's date and time zone; every ticked detail is
+**[removed]** everywhere in the file (also in the thinking, the title and other spellings like "December 20-27");
+the unticked one stays; folded messages are in the file only when that box is unticked.
+
+**Report:** the file, a screenshot of the list, and anything private left in or harmless removed.
+
+## 8. Attachments: documents and pictures
+
+1. Attach a text PDF, a scanned PDF, a Word file, an Excel file, and paste a screenshot (Ctrl+V).
+2. Ask a question about each (one that needs something deep inside a long document too).
+
+**Expected:** text files are read and answered from; the scanned PDF is refused with a reason; a picture works
+with a model that reads pictures, and is refused (with a reason) by one that doesn't; a document too long for the
+model gets the "filled the context" note.
+
+**Report:** each file type and the result.
+
+## 9. Web search
+
+1. Turn **Web: on**; ask something current ("What's the weather in Willis this weekend?" or a recent news item).
+2. **Deny** the first request; ask again and **Allow**; on a page card use **Always allow <site>**.
+3. Close the tab while a request waits; reopen.
+4. **Settings → Outbound requests**.
+
+**Expected:** nothing is sent before Allow; a denied search is handled gracefully; the answer cites sources; the
+trusted site is read without asking next time; closing the tab denies the waiting request; every request is in the
+log.
+
+**Report:** the answers and the log lines.
+
+## 10. Thinking off, Stop, Regenerate
+
+1. Set **Thinking: off**; ask something. 2. Ask a long question and click **Stop** partway. 3. **Regenerate**.
+
+**Expected:** no thinking shown with it off (or a note if the model can't turn it off); the stopped answer is kept
+as "stopped before the end"; Regenerate replaces the last answer.
+
+**Report:** anything that errors or looks wrong.
+
+## 11. Home hub: joining and removing a device
+
+1. On the hub: **Settings → Home hub** on. On BEELINKY-01: open the hub's address, **Ask to join**; approve at the hub
+   when the numbers match.
+2. On BEELINKY: chat, open Memories, try Settings (hidden).
+3. Restart Hearthvault on the hub while BEELINKY's page is open.
+4. Remove BEELINKY at the hub.
+
+**Expected:** joins with matching numbers; BEELINKY chats with the hub's models and memories and can't reach
+Settings; the page recovers after the restart; once removed, BEELINKY sees the join page again.
+
+**Report:** each step's result.
+
+## 12. PC link
+
+1. On the laptop's own Hearthvault: **Settings → Link to a home hub** → **Find hubs on my network** → **Ask to join**
+   → approve at the hub.
+2. **Send this PC's details to the hub**; check the hub's Memories.
+3. **Unlink**.
+
+**Expected:** the hub lists the laptop as a PC; its hardware/role/drives memories appear on the hub; unlinking
+removes the link on both sides.
+
+**Report:** each step's result.
+
+## 13. Failures: Ollama stopped, model too big
+
+1. Quit Ollama (tray icon) and ask a question; start Ollama and ask again.
+2. Pick a model larger than the graphics card (if you have one) and ask.
+
+**Expected:** a clear message saying Ollama isn't reachable, and it works again once Ollama is back; the big model
+works but slowly, with the GPU share shown under the answer.
+
+**Report:** the messages shown.
+
+## 14. Install, update, restart
+
+1. Run the installer on a PC that has Hearthvault (update) and, if possible, on one that doesn't.
+2. Restart the PC; start from the shortcut.
+
+**Expected:** the installer finishes without errors and lists no missing files; chats, memories and settings
+survive; README.md, CHANGELOG.md and docs\ROADMAP.md are in the install folder (Ask Hearthvault reads them).
+
+**Report:** the installer's output if anything is red.
+
+## 15. Website and community pages
+
+1. Open https://hearthvault.org (and www.); click every link; use both **Copy** buttons.
+2. Open Discussions → New discussion in **Prompts** and **Models and hardware**; open a new Issue.
+
+**Expected:** https with no warning; Copy says "Copied"; links work; the forms appear with the privacy box.
+
+**Report:** anything broken.
+
+## 16. Fresh eyes
+
+Give the laptop to someone else in the house with no instructions: "Ask it something you'd normally search for."
+Watch without helping.
+
+**Report:** where they hesitated or got stuck, in their words.
+
+---
+
+## How to report a result
+
+For each case, send:
+
+- the case number and **pass** or what was unexpected,
+- the model and the PC it ran on,
+- screenshots or an export (with the private details check on) of anything unexpected,
+- for errors: the message on the page and the last lines of the Hearthvault window.
+
+Update the **Last result** column above when a case passes (date and version), so the next round starts where this
+one ended.
