@@ -8,7 +8,7 @@ set -e
 RAW="${HEARTHVAULT_RAW:-https://raw.githubusercontent.com/leducjjr/hearthvault/main}"
 DIR="${HEARTHVAULT_DIR:-$HOME/Hearthvault}"
 OLD="${HEARTHVAULT_OLD_DIR:-$HOME/Local AI Chat}"   # where it was installed before the rename (0.6.0)
-FILES="hearthvault.py hearthvault.sh LICENSE web/index.html web/app.js web/style.css web/logo.svg"
+FILES="hearthvault.py hearthvault.sh LICENSE web/index.html web/app.js web/style.css web/logo.svg README.md CHANGELOG.md docs/ROADMAP.md"
 
 echo "Hearthvault installer"
 if ! command -v python3 >/dev/null 2>&1; then
@@ -22,7 +22,7 @@ python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || \
 command -v ollama >/dev/null 2>&1 && echo "Ollama is installed." || \
   echo "Ollama isn't installed. Get it from https://ollama.com, or use LM Studio or another backend."
 
-mkdir -p "$DIR/web"
+mkdir -p "$DIR/web" "$DIR/docs"
 # Moving from Local AI Chat (the old name): bring the chats across and remove the old program files.
 if [ -f "$OLD/local_ai_chat.py" ] && [ "$OLD" != "$DIR" ]; then
   if pgrep -f local_ai_chat.py >/dev/null 2>&1; then

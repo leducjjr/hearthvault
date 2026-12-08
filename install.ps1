@@ -17,12 +17,14 @@ $ErrorActionPreference = 'Continue'
 $Repo    = 'leducjjr/hearthvault'
 $Raw     = "https://raw.githubusercontent.com/$Repo/main"
 $Files   = @('hearthvault.py', 'hearthvault.bat', 'logo.ico', 'LICENSE',
-             'web/index.html', 'web/app.js', 'web/style.css', 'web/logo.svg')
+             'web/index.html', 'web/app.js', 'web/style.css', 'web/logo.svg',
+             'README.md', 'CHANGELOG.md', 'docs/ROADMAP.md')   # the documents are read by Ask Hearthvault
 $AppName = 'Hearthvault'
 # Before 0.6.0 the program was called Local AI Chat. Its install is moved across (see Move-OldInstall).
 $OldName  = 'Local AI Chat'
 $OldFiles = @('local_ai_chat.py', 'local_ai_chat.bat', 'logo.ico', 'LICENSE',
-              'web/index.html', 'web/app.js', 'web/style.css', 'web/logo.svg')
+              'web/index.html', 'web/app.js', 'web/style.css', 'web/logo.svg',
+             'README.md', 'CHANGELOG.md', 'docs/ROADMAP.md')   # the documents are read by Ask Hearthvault
 
 function Say($text, $color = 'Gray') { Write-Host $text -ForegroundColor $color }
 function Step($text) { Write-Host ''; Write-Host "== $text" -ForegroundColor Cyan }
@@ -181,8 +183,10 @@ function Remove-App {
         $p = Join-Path $folder ($f -replace '/', '\')
         if (Test-Path $p) { Remove-Item -Force $p }
     }
-    $web = Join-Path $folder 'web'
-    if ((Test-Path $web) -and -not (Get-ChildItem $web)) { Remove-Item -Force $web }
+    foreach ($sub in 'web', 'docs') {
+        $dir = Join-Path $folder $sub
+        if ((Test-Path $dir) -and -not (Get-ChildItem $dir)) { Remove-Item -Force $dir }
+    }
     Say "Removed. Your chats are still in $folder\data. Python and Ollama were left installed." Green
 }
 
@@ -235,6 +239,7 @@ $default = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $folder = Read-Host "Install folder (press Enter for $default)"
 if (-not $folder) { $folder = $default }
 New-Item -ItemType Directory -Force -Path (Join-Path $folder 'web') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $folder 'docs') | Out-Null
 $running = Stop-RunningCopy
 if ($running -eq 'stopped') { Say 'Stopped the running copy so it can be updated.' }
 $old = Find-OldInstall

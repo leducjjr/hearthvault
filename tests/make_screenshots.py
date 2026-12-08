@@ -251,6 +251,10 @@ def main():
                 page.goto(url + "#/help/memories")
                 page.wait_for_selector("#helpView:not([hidden])")
                 page.screenshot(path=str(OUT / "help.png"))
+                page.goto(url + "#/mission")
+                page.wait_for_selector("#missionView:not([hidden])")
+                page.evaluate("document.getElementById('mission-compare').scrollIntoView()")
+                page.screenshot(path=str(OUT / "mission.png"))
                 # pictures and documents waiting to go with a message
                 page.goto(url + "#/new")
                 page.wait_for_function("document.querySelector('#status').textContent.includes('models available')")
@@ -262,7 +266,7 @@ def main():
                 page.fill("#input", "Which of these models fits my graphics card, and how often should I change the furnace filter?")
                 page.screenshot(path=str(OUT / "attachments.png"))
             else:
-                page.goto(url + "#/chat/4")
+                page.goto(url + "#/chat/5")
                 page.wait_for_selector(".msg.assistant")
                 page.screenshot(path=str(OUT / "chat-dark.png"))
             page.close()

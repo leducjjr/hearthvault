@@ -615,7 +615,7 @@ def run(tmp):
     data = json.loads(text)
     check(data["app"] == "hearthvault" and data["chats"][0]["backend"]["name"] == "Fake Ollama", "JSON export has the chat and backend")
     r, text = c.req("GET", "/api/export", raw=True)
-    check(SECRET not in text and len(json.loads(text)["chats"]) == 4, "Export all has every chat and no API keys")
+    check(SECRET not in text and len(json.loads(text)["chats"]) == 5, "Export all has every chat (and Ask Hearthvault) and no API keys")
     r, text = c.req("GET", f"/api/export?ids={chat['id']},{bad['id']}&format=md", raw=True)
     check(r.status == 200 and text.count("\n# ") == 2 and "2 chats" in (r.getheader("Content-Disposition") or ""),
           "a selection of chats exports as one Markdown file")
@@ -1492,6 +1492,30 @@ def run(tmp):
     check(not app.REMEMBER_WORDS.search("What's the capital of France?"), "...and an ordinary question doesn't")
     topics = re.findall(r'href="#/help/(\w+)"', page_html)
     check(topics and all(f'id="help-{t}"' in page_html for t in topics), "every Help topic link has its section")
+
+    check('id="missionView"' in page_html and 'href="#/mission"' in page_html
+          and page_html.count('<td class="pro">') >= 10 and page_html.count('<td class="con">') >= 10,
+          "the Mission page is linked and compares Hearthvault with a paid AI subscription")
+
+    print("\nAsk Hearthvault (built-in help)")
+    st, chats = c.req("GET", "/api/chats")
+    sup = [x for x in chats if x.get("kind") == "support"]
+    check(len(sup) == 1 and sup[0]["title"] == "Ask Hearthvault" and sup[0]["pinned"], "there is one pinned Ask Hearthvault chat")
+    sid = sup[0]["id"]
+    check(c.req("DELETE", f"/api/chats/{sid}")[0] == 400, "it can't be deleted")
+    st, r = c.req("POST", "/api/chats/delete", {"ids": [sid]})
+    check(r["deleted"] == 0 and c.req("GET", f"/api/chats/{sid}")[0] == 200, "...not even from the Export screen")
+    check(app.Store(tmp / "chats.db").ensure_support_chat() == sid, "starting again keeps the same one")
+    c.req("PATCH", f"/api/chats/{sid}", {"backend_id": ollama_id, "model": "tiny:1b"})
+    c.stream(sid, {"content": "How do I add a device to the home hub with a pairing code?"})
+    system = FakeAI.seen[-1]["messages"][0]
+    check(system["role"] == "system" and "help built into Hearthvault" in system["content"]
+          and "Home hub" in system["content"] and "From Help page" in system["content"],
+          "a question there sends the matching Help, documents and code in the one system message")
+    check(sum(1 for m in FakeAI.seen[-1]["messages"] if m["role"] == "system") == 1, "...and still only one system message")
+    picked = app.SupportDocs.pick("Can I attach an Excel spreadsheet?")
+    check(any("xls" in body.lower() for _, body, _, _ in picked) and sum(len(b) for _, b, _, _ in picked) <= app.SUPPORT_BUDGET + 4000,
+          "the excerpts follow the question and stay within the budget")
 
     print("\nAttachments: pictures and documents")
     import base64

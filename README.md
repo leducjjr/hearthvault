@@ -66,6 +66,11 @@ them together, and double-click the `.bat` (or run `python3 hearthvault.py`).
 3. Type your question. **Enter** sends, **Shift+Enter** starts a new line, **Esc** or **Stop** ends
    a reply early.
 
+Stuck? **Ask Hearthvault**, pinned at the top of your chats, answers questions about Hearthvault itself: with each
+question it reads the matching parts of the Help page, this README, the changelog and its own code on your PC. It
+can't be deleted (clear it with **Start fresh**). **Mission** (sidebar) explains what Hearthvault is for and compares
+it with a paid AI subscription.
+
 Under each answer you'll see its speed. *On GPU* means the whole model fits in your graphics card's
 memory; *x% GPU, rest on CPU* means part of it runs on the processor, which is much slower. Pick a
 smaller model or a shorter context length if that happens.
@@ -233,8 +238,8 @@ In the Ollama app's **Settings**:
 
 **Export** (sidebar) lets you pick chats, choose Markdown or JSON, and choose what to include: the model's
 thinking, web activity, system prompts, speed and token counts, dates, stopped or failed replies, and
-the text of attached files and the pictures (all included unless you untick them). The **Export .md / .json** buttons on a chat use the same
-choices. **From** and **To** keep only the messages from a period (chats with nothing in it are left
+the text of attached files and the pictures (all included unless you untick them). The **Export…** button on a chat
+opens the same screen with that chat picked, so you can check what goes into the file first. **From** and **To** keep only the messages from a period (chats with nothing in it are left
 out), and each export lists the models that answered in each chat. **Settings → Your data → Download all
 chats** saves one JSON file with everything, as a backup.
 

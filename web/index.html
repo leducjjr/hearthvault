@@ -20,6 +20,7 @@
     <a href="#/export" class="navlink">Export</a>
     <a href="#/settings" class="navlink" id="settingsLink">Settings</a>
     <a href="#/help" class="navlink">Help</a>
+    <a href="#/mission" class="navlink">Mission</a>
   </div>
   <div id="remoteLine" class="muted small-note" hidden></div>
 </aside>
@@ -42,8 +43,7 @@
           <button id="wideBtn" type="button" aria-pressed="false" title="Use the full width of the window for answers (good for wide tables)">Wide view</button>
           <button id="freshBtn" type="button" disabled title="Your next question starts fresh: the model won't read the messages so far (they stay here, folded, and in exports). Good for asking the same kind of question about something new.">Start fresh</button>
           <button id="sysBtn" type="button" title="Instructions the model follows for this whole chat">System prompt</button>
-          <a id="exportMd" class="button disabled" download title="Uses the choices on the Export screen. Exports can hold private details: read one through before sharing it outside the household.">Export .md</a>
-          <a id="exportJson" class="button disabled" download title="Uses the choices on the Export screen. Exports can hold private details: read one through before sharing it outside the household.">Export .json</a>
+          <a id="exportBtn" class="button disabled" title="Opens the Export screen with this chat picked, so you can check what goes into the file (exports can hold private details).">Export…</a>
           <button id="pinBtn" type="button" disabled>Pin</button>
           <button id="deleteBtn" type="button" class="danger" disabled>Delete</button>
         </div>
@@ -71,6 +71,11 @@
         <div class="row"><button id="sysSave" type="button" class="primary">Save</button><button id="sysClose" type="button">Close</button></div>
       </div>
     </header>
+    <p id="supportNote" class="supportnote" hidden>Ask Hearthvault anything about Hearthvault itself: how to
+      set it up, what a button does, why something isn't working. With each question it reads the matching parts of its
+      own Help page, documents and code on this PC, so the answers follow the version you have. Answers come from
+      the model you pick, so check anything important against <a href="#/help">Help</a>. This chat can't be deleted;
+      to clear it, use Start fresh and then "Delete them".</p>
     <div id="messages" aria-live="polite"></div>
     <div id="attachRow" hidden></div>
     <form id="composer" autocomplete="off">
@@ -135,6 +140,62 @@
     <div id="memTable"></div>
   </section>
   <!-- Help -->
+  <!-- Mission -->
+  <section id="missionView" hidden>
+    <h1>Our mission</h1>
+    <article class="help" id="mission-vision">
+      <h2>The vision</h2>
+      <p><b>Hearthvault is the household's own AI, kept at home.</b> One PC in the house (the hub) holds the
+        household's chats, memories and models. Everyone else in the family uses it from their own computer's browser,
+        and later from their phones through a private connection, without accounts and without anything leaving the
+        house unless they choose to send it.</p>
+      <p>We believe a family should be able to ask an AI about its bills, its health paperwork, its children's
+        homework and its own documents without handing those things to a company. So Hearthvault is:</p>
+      <ul>
+        <li><b>Private.</b> It runs self-hosted models on your own hardware and never phones home. Web searches and
+          remembered facts happen only when you approve each one.</li>
+        <li><b>Yours.</b> Chats and memories are stored in one file on your hub PC. You can read, export and delete
+          all of it.</li>
+        <li><b>Free and open.</b> It's open source under the MIT license, free to everyone, and anyone can read the
+          code to check these promises.</li>
+        <li><b>For the whole household.</b> A memory the family shares and approves, and a hub the family's computers
+          join with one click.</li>
+        <li><b>A good neighbour to bigger AIs.</b> When a question needs a larger model, you can export a chat
+          (choosing what goes in it) and take it there.</li>
+      </ul>
+      <p>Next on the way: using the hub from phones over a private network (WireGuard or Tailscale), and comparing
+        models side by side.</p>
+    </article>
+    <article class="help" id="mission-compare">
+      <h2>Hearthvault or a paid AI subscription?</h2>
+      <p class="muted">Both have a place. Many households use both: Hearthvault for private things and a paid service
+        for hard questions that hold nothing private. <span class="mark pro">+</span> marks an advantage,
+        <span class="mark con">−</span> a drawback.</p>
+      <div class="tablewrap">
+      <table class="compare">
+        <thead><tr><th scope="col">Topic</th><th scope="col">Hearthvault (at home)</th>
+          <th scope="col">Paid subscription to a public AI</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Privacy</th><td class="pro"><span class="mark" aria-label="Advantage">+</span> Questions, files and answers stay on your own computers. Nothing is sent anywhere unless you pick a backend elsewhere or allow a web search.</td><td class="con"><span class="mark" aria-label="Drawback">−</span> Everything you type or attach goes to the company's servers. What it keeps, for how long, and whether it trains on it depends on its terms and your settings.</td></tr>
+          <tr><th scope="row">Cost</th><td class="pro"><span class="mark" aria-label="Advantage">+</span> Free and open source. You pay only for the computer and its electricity, and a computer you already own may be enough.</td><td class="con"><span class="mark" aria-label="Drawback">−</span> A monthly fee per person, and the best models or higher limits often cost more. Prices and plans can change.</td></tr>
+          <tr><th scope="row">Answer quality</th><td class="con"><span class="mark" aria-label="Drawback">−</span> Models that fit on a home graphics card are smaller. They do well on everyday questions, but can miss on hard reasoning, long code or rare facts.</td><td class="pro"><span class="mark" aria-label="Advantage">+</span> The largest, newest models, usually better at hard problems, long documents and careful writing.</td></tr>
+          <tr><th scope="row">Speed</th><td class="con"><span class="mark" aria-label="Drawback">−</span> Depends on your graphics card. A model too big for it runs slowly, and the first answer after a pause waits while the model loads.</td><td class="pro"><span class="mark" aria-label="Advantage">+</span> Fast on almost any device, because the work happens in large data centers.</td></tr>
+          <tr><th scope="row">Current information</th><td class="con"><span class="mark" aria-label="Drawback">−</span> Models only know what they learned before they were made. Web search helps, but you approve each request and results vary.</td><td class="pro"><span class="mark" aria-label="Advantage">+</span> Usually has built-in web search and newer models, so it is better at news and recent facts.</td></tr>
+          <tr><th scope="row">Works without the internet</th><td class="pro"><span class="mark" aria-label="Advantage">+</span> Yes. Chats, memories and documents work on your home network even when the internet is down.</td><td class="con"><span class="mark" aria-label="Drawback">−</span> No. Without the internet (or when the service is down) it doesn't work at all.</td></tr>
+          <tr><th scope="row">Household memory</th><td class="pro"><span class="mark" aria-label="Advantage">+</span> One memory for the whole household, which you approve line by line, can read, edit, export and delete.</td><td class="con"><span class="mark" aria-label="Drawback">−</span> Memory, where offered, is per account and kept by the company. Sharing it across a family usually isn't possible.</td></tr>
+          <tr><th scope="row">Who owns the data</th><td class="pro"><span class="mark" aria-label="Advantage">+</span> You do. Chats live in one file on your hub PC; export or delete them any time.</td><td class="con"><span class="mark" aria-label="Drawback">−</span> The company holds it. You can usually export or delete it, but on their terms and through their tools.</td></tr>
+          <tr><th scope="row">Accounts and tracking</th><td class="pro"><span class="mark" aria-label="Advantage">+</span> No accounts, no sign-in, no ads, no analytics. The program never phones home.</td><td class="con"><span class="mark" aria-label="Drawback">−</span> An account is needed (email, often a phone number and payment card). Use is recorded.</td></tr>
+          <tr><th scope="row">Setup and upkeep</th><td class="con"><span class="mark" aria-label="Drawback">−</span> You install it, pick and download models, and keep the hub PC on. Problems are yours to fix (Ask Hearthvault and Help can help).</td><td class="pro"><span class="mark" aria-label="Advantage">+</span> Nothing to install or maintain: sign up and start.</td></tr>
+          <tr><th scope="row">Features</th><td class="con"><span class="mark" aria-label="Drawback">−</span> Chats, documents, pictures, web search with approval, household memory and the home hub. Fewer extras.</td><td class="pro"><span class="mark" aria-label="Advantage">+</span> Many extras: picture and voice creation, live voice chat, phone apps, connections to other services.</td></tr>
+          <tr><th scope="row">Lasting</th><td class="pro"><span class="mark" aria-label="Advantage">+</span> Keeps working as long as your computer does. Models you downloaded don't change or disappear.</td><td class="con"><span class="mark" aria-label="Drawback">−</span> The company can change models, limits, prices or features, or end the service.</td></tr>
+          <tr><th scope="row">Help when stuck</th><td class="con"><span class="mark" aria-label="Drawback">−</span> Community help: the Help page, Ask Hearthvault and the project's GitHub page. No one on call.</td><td class="pro"><span class="mark" aria-label="Advantage">+</span> Help pages and customer support, especially on business plans.</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="muted">A fair summary: a paid service gives you the strongest models with no effort; Hearthvault gives
+        you privacy, ownership and no monthly bill, in exchange for smaller models and some upkeep.</p>
+    </article>
+  </section>
   <section id="helpView" hidden>
     <h1>Help</h1>
     <p class="muted">How Hearthvault works, in short. Everything here happens on your own computers: nothing is sent
@@ -157,6 +218,10 @@
           <b>Stop</b> ends a reply early.</li>
         <li>No models yet? <b>Settings → Models</b> suggests ones that fit your graphics card and downloads them.</li>
       </ol>
+      <p><b>Ask Hearthvault</b>, pinned at the top of your chats, answers questions about Hearthvault itself. With each
+        question it reads the matching parts of this Help page and of Hearthvault's own documents and code on this PC.
+        It can't be deleted; to clear it, use <b>Start fresh</b> and then <b>Delete them</b>. <b>Mission</b> (sidebar)
+        says what Hearthvault is for and compares it with a paid AI subscription.</p>
     </article>
 
     <article class="help" id="help-chats">
@@ -270,6 +335,8 @@
     <article class="help" id="help-export">
       <h2>Exports and backups</h2>
       <ul>
+        <li><b>Export…</b> at the top of a chat opens the Export screen with that chat picked, so you can see and
+          change what goes into the file before you download it.</li>
         <li><b>Export</b> (sidebar): pick chats, Markdown or JSON, what to include, and optionally a period. Markdown is
           easy to read and to give to another AI; JSON keeps everything, including pictures.</li>
         <li><b>Before sharing an export outside the household</b> (a public AI, email, a forum): exports can hold
@@ -348,6 +415,7 @@
       </div>
       <p class="muted" id="exPeriodNote">Leave both empty for all messages. Chats with no messages in the period are skipped.</p>
     </div>
+    <p id="exForChat" class="state-ok" hidden></p>
     <div class="warnnote" id="exPrivacy">
       <b>Before you share an export outside the household</b> (with a public AI, by email, on a forum): exports can
       hold private details, such as addresses, phone numbers, gate or door codes, health and money matters, from

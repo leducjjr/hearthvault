@@ -4,6 +4,16 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.9.4: **Ask Hearthvault, Mission, and a safer Export button**.
+
+- **Ask Hearthvault**: a chat pinned at the top of the list that answers questions about Hearthvault itself. With
+  each question it sends the model the matching parts of the Help page, README, changelog, roadmap and source code
+  on this PC (in the one system message), so answers follow the version you have. It can't be deleted; clear it with
+  Start fresh, then Delete them. The installers now also copy README.md, CHANGELOG.md and docs/ROADMAP.md.
+- **Mission** (sidebar): the vision, and a side-by-side comparison of Hearthvault with a paid AI subscription
+  (privacy, cost, quality, speed, offline use, memory, data ownership, upkeep and more).
+- A chat's **Export…** button (replacing Export .md / .json) opens the Export screen with that chat picked, so what
+  goes into the file is in view before downloading.
 - Warnings about private details next to every export: the Export screen (what to untick and check before sharing
   outside the household), Memories export, the chat's Export buttons, Settings → Your data (the full download is
   a private backup), and Help → Exports and backups.

@@ -57,6 +57,7 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
 
 ## Done
 
+- v0.9.4: Ask Hearthvault (built-in help chat reading its own docs and code), Mission page, Export… opens the Export screen.
 - v0.9.3: Excel (.xlsx, .xls), PowerPoint (.pptx), OpenDocument (.odt, .ods, .odp), RTF and old Word (.doc) attachments.
 - v0.9.2: ask to join (no code), approve at the hub; PCs find the hub on the home network (UDP 8781).
 - v0.9.1: link a PC's own Hearthvault to the hub (PC link, step 1) and send its details to the hub's memories.

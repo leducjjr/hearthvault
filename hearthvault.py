@@ -55,7 +55,7 @@ from pathlib import Path
 APP_ID = "hearthvault"
 APP_NAME = "Hearthvault"
 OLD_APP_IDS = ("local-ai-chat",)      # the name before 0.6.0: its exports and settings files still import
-VERSION = "0.9.3"
+VERSION = "0.9.4"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -199,6 +199,7 @@ MIGRATIONS = [
     ("chats", "fresh_from", "INTEGER NOT NULL DEFAULT 0"),   # messages up to this id aren't sent to the model
     ("chats", "memory", "INTEGER NOT NULL DEFAULT 1"),       # use saved memories and offer to save new ones
     ("messages", "memories", "TEXT NOT NULL DEFAULT ''"),    # JSON: the memories sent with this reply's question
+    ("chats", "kind", "TEXT NOT NULL DEFAULT ''"),           # 'support': the Ask Hearthvault chat (can't be deleted)
     ("devices", "kind", "TEXT NOT NULL DEFAULT 'browser'"),  # browser | pc (another PC's Hearthvault, linked)
     ("devices", "version", "TEXT NOT NULL DEFAULT ''"),      # a linked PC's Hearthvault version
 ]
@@ -314,7 +315,7 @@ class Store:
     def chats(self):
         with self.connect() as c:
             return [dict(r) for r in c.execute(
-                "SELECT c.id, c.title, c.model, c.backend_id, c.pinned, c.web, c.think, c.created, c.updated, "
+                "SELECT c.id, c.title, c.model, c.backend_id, c.pinned, c.kind, c.web, c.think, c.created, c.updated, "
                 "(SELECT COUNT(*) FROM messages m WHERE m.chat_id=c.id) AS message_count, "
                 "(SELECT GROUP_CONCAT(DISTINCT m.model) FROM messages m WHERE m.chat_id=c.id AND m.role='assistant' "
                 " AND m.model<>'') AS models_used "
@@ -372,8 +373,24 @@ class Store:
     def delete_chat(self, chat_id):
         self.delete_chats([chat_id])
 
+    def ensure_support_chat(self):
+        """The Ask Hearthvault chat: always there, pinned, and not deletable (its messages can be cleared)."""
+        with self.connect() as c:
+            r = c.execute("SELECT id FROM chats WHERE kind='support'").fetchone()
+            if r:
+                return r[0]
+            st = {k: v for k, v in c.execute("SELECT key, value FROM settings")}
+            backend = st.get("default_backend_id") or None
+            t = now()
+            return c.execute(
+                "INSERT INTO chats(title, backend_id, model, web, memory, pinned, kind, created, updated) "
+                "VALUES(?,?,?,0,0,1,'support',?,?)",
+                (SUPPORT_TITLE, int(backend) if backend and str(backend).isdigit() else None,
+                 st.get("default_model") or "", t, t)).lastrowid
+
     def delete_chats(self, ids):
         with self.connect() as c:
+            ids = [int(i) for i in ids if not c.execute("SELECT 1 FROM chats WHERE id=? AND kind='support'", (int(i),)).fetchone()]
             files = [r[0] for i in ids for r in c.execute(
                 "SELECT a.file FROM attachments a JOIN messages m ON m.id=a.message_id WHERE m.chat_id=?", (int(i),))]
             n = sum(c.execute("DELETE FROM chats WHERE id=?", (int(i),)).rowcount for i in ids)
@@ -3986,10 +4003,94 @@ CHAT_PROMPT_INTRO = ("Standing instructions for this chat. Follow them for every
                      "where they differ from the general guidance above, these instructions win:")
 
 
-def system_message(store, chat, use_web, memories=(), machine="", offer_memory=False):
+# ---------------------------------------------------------------------------- Ask Hearthvault (built-in help)
+
+SUPPORT_TITLE = "Ask Hearthvault"
+SUPPORT_BUDGET = 14_000            # characters of help, documents and code sent with each question
+SUPPORT_NOTE = (
+    "You are the help built into Hearthvault {version}, a free, open-source private AI app for a household: it runs "
+    "on the household's own computers with self-hosted models (Ollama and others). Answer questions about installing, "
+    "using and fixing Hearthvault, using the excerpts below from its own Help page, documents and source code on this "
+    "PC. Name buttons and screens exactly as the excerpts do. Give plain steps for someone who isn't technical, and "
+    "code only when asked. If the excerpts don't answer the question, say so plainly instead of guessing, and suggest "
+    "the Help page (in the sidebar) or the project's page, https://github.com/leducjjr/hearthvault. Never invent "
+    "features or settings.\n\n{excerpts}")
+
+
+class SupportDocs:
+    """Hearthvault's own help, documents and code, cut into sections and picked by the words of a question
+    (the same simple matching as memories). Read from the program's folder, so answers follow the installed version."""
+    files_at = None
+    sections = []
+
+    @classmethod
+    def load(cls):
+        root = Path(__file__).resolve().parent
+        paths = [root / "web" / "index.html", root / "README.md", root / "CHANGELOG.md", root / "docs" / "ROADMAP.md",
+                 root / "hearthvault.py", root / "web" / "app.js"]
+        stamp = tuple((p.name, p.stat().st_mtime) for p in paths if p.exists())
+        if stamp == cls.files_at:
+            return cls.sections
+        out = []
+        for p in paths:
+            try:
+                text = p.read_text("utf-8", "replace")
+            except OSError:
+                continue
+            if p.name == "index.html":
+                for m in re.finditer(r'<article class="help" id="(?:help|mission)-(\w+)">(.*?)</article>', text, re.S):
+                    body = html_unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(2)))).strip()
+                    out.append(("Help page", body, 2.0))
+            elif p.suffix == ".md":
+                weight = 1.0 if p.name == "CHANGELOG.md" else 1.6
+                for part in re.split(r"\n(?=#{1,3} )", text):
+                    for k in range(0, len(part), 3000):
+                        out.append((p.name, part[k:k + 3000].strip(), weight))
+            else:
+                pattern = r"\n(?=(?:def |class |async function |function |# -{20,}|/\* =+))"
+                for part in re.split(pattern, text):
+                    if part.strip():
+                        out.append((f"{p.name} (code)", part[:4000].strip(), 0.8))
+        cls.sections, cls.files_at = [(src, body, w, memory_words(body)) for src, body, w in out if body], stamp
+        return cls.sections
+
+    @classmethod
+    def pick(cls, question, budget=SUPPORT_BUDGET):
+        sections = cls.load()
+        words = memory_words(question)
+        if not words or not sections:
+            return [s for s in sections if s[0] == "Help page"][:4]
+        n = len(sections)
+        df = {w: sum(1 for s in sections if w in s[3]) for w in words}
+        scored = []
+        for s in sections:
+            hit = words & s[3]
+            if hit:
+                score = s[2] * sum(math.log((n + 1) / (df[w] + 0.5)) for w in hit)
+                scored.append((score, s))
+        scored.sort(key=lambda x: -x[0])
+        picked, used = [], 0
+        for _, s in scored:
+            if used + len(s[1]) > budget and picked:
+                continue
+            picked.append(s)
+            used += len(s[1])
+            if used >= budget or len(picked) >= 10:
+                break
+        return picked
+
+
+def support_note(question):
+    excerpts = "\n\n".join(f"--- From {src} ---\n{body}" for src, body, _, _ in SupportDocs.pick(question))
+    return SUPPORT_NOTE.format(version=VERSION, excerpts=excerpts or "(No excerpts matched this question.)")
+
+
+def system_message(store, chat, use_web, memories=(), machine="", offer_memory=False, question=""):
     """Everything the model should know before the conversation, as ONE system message: many model
     templates (Ollama's Qwen template among them) only use the first system message."""
     parts = []
+    if chat.get("kind") == "support":       # Ask Hearthvault: its own help, documents and code, for this question
+        parts.append(support_note(question))
     for label, text in system_prompts(store, chat):
         parts.append(text.strip() if label == "all chats" else CHAT_PROMPT_INTRO + "\n\n" + text.strip())
     if use_web:
@@ -4903,6 +5004,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"deleted": self.store.delete_chats(ids)})
 
     def api_delete_chat(self, cid):
+        chat = self.store.chat(cid, with_messages=False)
+        if chat and chat.get("kind") == "support":
+            return self.error(400, f"{SUPPORT_TITLE} can't be deleted. To clear it, use Start fresh, then Delete them.")
         self.store.delete_chat(cid)
         self.send_json({"deleted": cid})
 
@@ -5472,7 +5576,8 @@ class Handler(BaseHTTPRequestHandler):
         tool_key = (backend["id"], chat["model"])
         offer_memory = (use_memory and tool_key not in NO_TOOL_MODELS and last_user is not None
                         and bool(REMEMBER_WORDS.search(last_user["content"])))
-        system_text = system_message(self.store, chat, use_web, recalled, machine, offer_memory)
+        asked = " ".join(m["content"] for m in [m for m in chat["messages"] if m["role"] == "user"][-2:])
+        system_text = system_message(self.store, chat, use_web, recalled, machine, offer_memory, asked)
         if system_text:
             history.append({"role": "system", "content": system_text})
         kept = [m for m in chat["messages"]
@@ -5566,7 +5671,7 @@ class Handler(BaseHTTPRequestHandler):
                         send_event({"type": "note", "text": note})
                     offer_web = offer_memory = False
                     if history and history[0]["role"] == "system":     # no tools now: don't mention them
-                        history[0]["content"] = system_message(self.store, chat, False, recalled, machine, False)
+                        history[0]["content"] = system_message(self.store, chat, False, recalled, machine, False, asked)
                     continue
                 if think == "off" and "think" in str(e).lower():
                     think = ""            # this model can't switch thinking off; ask again normally
@@ -5852,6 +5957,7 @@ def serve(port=DEFAULT_PORT, data_dir=None, open_browser=True, ready=None):
             webbrowser.open(f"http://127.0.0.1:{port}/")
         return None
     store.prune_files()
+    store.ensure_support_chat()
     global STARTED_FINGERPRINT
     load_web_files()
     STARTED_FINGERPRINT = files_fingerprint()

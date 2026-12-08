@@ -67,7 +67,7 @@ def main():
             page.keyboard.press("Enter")
             page.wait_for_selector(".msg.assistant .foot", timeout=20000)
             check(page.input_value("#modelInp") == "qwen3.5:9b", "the Model box still shows it after a reply")
-            page.goto(f"http://127.0.0.1:{port}/#/chat/1")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
             page.reload()
             page.wait_for_selector(".msg.assistant")
             page.wait_for_function("document.querySelector('#modelInp').value !== ''", timeout=5000)
@@ -148,14 +148,14 @@ def main():
             check("null" not in page.text_content("#wState") and "undefined" not in page.text_content("#wState"),
                   "the private search status has no stray 'null'")
             # New chat copies the open chat's Web setting
-            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/3")
             page.wait_for_selector(".msg.assistant")
             check(page.text_content("#webBtn") == "Web: on", "the web chat is open with Web on")
             page.click("#newChat")
             page.wait_for_function("document.querySelector('#chatTitle').textContent === 'New chat'")
             check(page.text_content("#webBtn") == "Web: on", "New chat keeps the open chat's Web setting")
             # "Use as this chat's prompt"
-            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/3")
             page.wait_for_selector("text=Use as this chat's prompt")
             page.click("text=Use as this chat's prompt >> nth=-1")
             check(page.is_visible("#sysPanel") and "Adoption event" in page.input_value("#sysText"),
@@ -253,7 +253,7 @@ def main():
                   "...and deletes them (also from the sidebar) ")
 
             # Start fresh
-            page.goto(f"http://127.0.0.1:{port}/#/chat/1")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
             page.wait_for_selector("#messages .msg")
             n = page.locator("#messages .msg").count()
             page.click("#freshBtn")
@@ -392,7 +392,7 @@ def main():
                   and "web pages" in card.inner_text(), "a suggested memory shows as an editable card with Save and Skip")
             page.evaluate("document.querySelector('.tool.memory.pending').remove()")
             # Memory switch on a chat, and Remember… on your messages
-            page.goto(f"http://127.0.0.1:{port}/#/chat/1")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
             page.wait_for_selector(".msg.user")
             check(page.inner_text("#memBtn") == "Memory: on", "chats show the Memory switch, on by default")
             page.click("#memBtn")
@@ -439,6 +439,28 @@ def main():
             check(not overflow, "the chat list's bottom links stay inside a narrow chat list")
             page.evaluate("document.documentElement.style.removeProperty('--side-w')")
 
+            # a chat's Export button opens the Export screen with only that chat picked
+            chat_id = next(c["id"] for c in store.chats() if c.get("kind") != "support")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/{chat_id}")
+            page.wait_for_selector("#exportBtn:not(.disabled)")
+            page.click("#exportBtn")
+            page.wait_for_selector("#exportView:not([hidden]) #exportTable table")
+            page.wait_for_function("document.querySelectorAll('#exportTable tbody input:checked').length === 1")
+            check(not page.is_hidden("#exForChat") and "Exporting" in page.inner_text("#exForChat")
+                  and "ids=" + str(chat_id) in (page.get_attribute("#exDownload", "href") or ""),
+                  "a chat's Export button opens the Export screen with that chat picked, choices in view")
+            # Ask Hearthvault: pinned, explained, no Delete button
+            sup_id = next(c["id"] for c in store.chats() if c.get("kind") == "support")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/{sup_id}")
+            page.wait_for_selector("#supportNote:not([hidden])")
+            check(page.is_hidden("#deleteBtn") and "Ask Hearthvault" in page.inner_text("#chatList"),
+                  "Ask Hearthvault is in the chat list, explains itself, and has no Delete button")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/{chat_id}")
+            page.wait_for_selector("#supportNote", state="hidden")
+            check(page.is_visible("#deleteBtn"), "...other chats still have Delete")
+            page.click('a[href="#/mission"]')
+            page.wait_for_selector("#missionView:not([hidden]) table.compare")
+            check(page.locator("table.compare tbody tr").count() >= 10, "Mission (sidebar) shows the vision and the comparison")
             # warnings about private details next to every export
             page.goto(f"http://127.0.0.1:{port}/#/export")
             page.wait_for_selector("#exportView:not([hidden])")
@@ -446,7 +468,7 @@ def main():
             page.goto(f"http://127.0.0.1:{port}/#/memories")
             page.wait_for_selector("#memTable table")
             check("private details" in page.inner_text("#memoriesView .warnnote"), "...so does Memories, next to its export")
-            check("private details" in (page.get_attribute("#exportMd", "title") or ""), "...and the chat's Export buttons")
+            check("private details" in (page.get_attribute("#exportBtn", "title") or ""), "...and the chat's Export button")
 
             # Help
             page.goto(f"http://127.0.0.1:{port}/#/help/memories")
@@ -462,6 +484,8 @@ def main():
             page.dispatch_event("#modelInp", "change")
             page.focus("#input")
             page.wait_for_function("document.querySelector('#modelInfo').textContent.includes('reads pictures')")
+            if page.get_attribute("#webBtn", "aria-pressed") == "true":     # (a new chat copies the last chat's Web setting)
+                page.click("#webBtn")
             check("reads pictures" in page.text_content("#modelInfo"), "the model line says when a model reads pictures")
             label = page.evaluate("document.querySelector('#modelList option').label")
             check(label.startswith(page.evaluate("document.querySelector('#modelList option').value") + " · "),

@@ -166,6 +166,12 @@ complete.
    Page: `S.pending`, `addFiles` (shrinks pictures to `MAX_SIDE` in a canvas), `drawAttachRow`, `takeScreenshot`
    (`getDisplayMedia`: only on secure pages, so disabled on paired devices), paste and drop handlers,
    `attachmentsEl`.
+2b3. **Ask Hearthvault** (`SupportDocs`, `support_note`, `SUPPORT_NOTE`, `SUPPORT_BUDGET`): chat with `kind='support'`
+   made by `Store.ensure_support_chat` at start (pinned, Web/Memory off); `api_delete_chat` refuses it and `delete_chats`
+   skips it; the page hides Delete and shows `#supportNote`. `system_message(..., question)` puts the excerpts first in
+   the one system message: Help/Mission articles, README/CHANGELOG/ROADMAP sections and code chunks of `hearthvault.py`
+   and `app.js` from the program folder, picked by `memory_words` overlap weighted by rarity. That's why `$Files`/`FILES`
+   in the installers include README.md, CHANGELOG.md and docs/ROADMAP.md.
 2c. **System prompts**: `system_prompts(store, chat)` gives the all-chats prompt (setting
    `global_system_prompt`, unless the chat's `use_global` is 0) then the chat's own; used by
    `api_send` and both exports. `default_system_prompt` is obsolete (moved once, see `Store.__init__`).
@@ -206,7 +212,7 @@ Delete selected, backed by `POST /api/sites/<kind>/delete` and `/api/requests/de
 also deletes the ticked chats that are shown, `exDeleteIds`, via `POST /api/chats/delete`),
 layout (`wireLayout`: sidebar drag handle, Wide view), `newChat` copying the open chat's settings (setting
 `new_chat_copies`), hash routing (`#/new`, `#/chat/ID[/mID]`, `#/search?q=`, `#/settings[/section]`,
-`#/export`, `#/memories`, `#/help[/topic]`). **Help** (`#helpView` in index.html, `openHelp`) is static HTML:
+`#/export[/chatId]` (the chat header's `Export…` link preselects that chat, `#exForChat`), `#/memories`, `#/help[/topic]`, `#/mission` (static `#missionView`: vision + `table.compare`)). **Help** (`#helpView` in index.html, `openHelp`) is static HTML:
 update it with every user-visible change (smoke test checks its "remember" words against `REMEMBER_WORDS`). Home hub settings: `drawHub`/`wireHub` (`/api/hub` GET/PUT, `/api/hub/code`,
 `/api/hub/devices/delete`); when `S.remote` is set (a paired device) Settings is hidden, `#remoteLine` says
 which hub, and `WHERE.local` reads "Hub PC". Memories screen: `openMemories`, `drawMemories` (`bulkTable`; export links follow

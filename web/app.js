@@ -360,7 +360,7 @@ function drawChatList() {
 /* ============================================================================ chat view */
 
 function showView(name) {
-  for (const v of ['chatView', 'searchView', 'settingsView', 'exportView', 'memoriesView', 'helpView']) $('#' + v).hidden = v !== name;
+  for (const v of ['chatView', 'searchView', 'settingsView', 'exportView', 'memoriesView', 'helpView', 'missionView']) $('#' + v).hidden = v !== name;
   document.querySelectorAll('.sidefoot a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#/${name.replace('View', '')}`));
 }
 
@@ -405,12 +405,13 @@ function newChat() {
 function drawChatHeader() {
   const c = current();
   $('#chatTitle').textContent = S.chat ? S.chat.title : 'New chat';
-  for (const [sel, fmt] of [['#exportMd', 'md'], ['#exportJson', 'json']]) {
-    const a = $(sel);
-    a.classList.toggle('disabled', !S.chat);
-    if (S.chat) a.href = `/api/chats/${S.chat.id}/export?format=${fmt}`; else a.removeAttribute('href');
-  }
+  // Export goes through the Export screen (this chat picked), so what goes into the file is in view first.
+  $('#exportBtn').classList.toggle('disabled', !S.chat);
+  if (S.chat) $('#exportBtn').href = `#/export/${S.chat.id}`; else $('#exportBtn').removeAttribute('href');
   $('#pinBtn').disabled = $('#deleteBtn').disabled = !S.chat;
+  const support = !!(S.chat && S.chat.kind === 'support');
+  $('#deleteBtn').hidden = support;                 // Ask Hearthvault stays (clear it with Start fresh)
+  $('#supportNote').hidden = !support;
   const lastId = S.chat && S.chat.messages && S.chat.messages.length ? S.chat.messages[S.chat.messages.length - 1].id : 0;
   $('#freshBtn').disabled = !lastId || (S.chat.fresh_from || 0) >= lastId;
   $('#pinBtn').textContent = S.chat && S.chat.pinned ? 'Unpin' : 'Pin';
@@ -1660,7 +1661,7 @@ function saveSections() {
 let exportRows = [], exportShown = [];
 const exportSel = new Set();
 
-async function openExport() {
+async function openExport(chatId) {
   showView('exportView');
   await loadState();
   await loadChats();
@@ -1669,6 +1670,10 @@ async function openExport() {
     el('label', { class: 'check' }, el('input', { type: 'checkbox', value: k, checked: include.includes(k), onchange: saveExportParts }), label)));
   exportRows = S.chats.map(c => ({ ...c }));
   exportSel.clear();
+  const picked = chatId && exportRows.find(r => r.id === chatId);
+  if (picked) exportSel.add(picked.id);
+  $('#exForChat').hidden = !picked;
+  if (picked) $('#exForChat').textContent = `Exporting "${picked.title}". Check what to include below, then click Download.`;
   drawExportTable();
 }
 
@@ -1766,8 +1771,10 @@ function route() {
   else if (h === '#/settings') openSettings();
   else if ((m = h.match(/^#\/settings\/(\w+)$/))) openSettings(m[1]);
   else if (h === '#/export') openExport();
+  else if ((m = h.match(/^#\/export\/(\d+)$/))) openExport(Number(m[1]));
   else if (h === '#/memories') openMemories();
   else if ((m = h.match(/^#\/help(?:\/(\w+))?$/))) openHelp(m[1]);
+  else if (h === '#/mission') { showView('missionView'); document.title = 'Mission - Hearthvault'; $('#missionView').scrollTop = 0; }
   else newChat();
 }
 

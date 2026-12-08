@@ -104,7 +104,7 @@ details.sect > summary h2 { margin: 12px 0 8px; display: inline; }
 main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 section { min-height: 0; }
 #chatView { display: flex; flex-direction: column; height: 100%; }
-#searchView, #settingsView, #helpView { overflow-y: auto; padding: 20px 28px 60px; max-width: 1100px; }
+#searchView, #settingsView, #helpView, #missionView { overflow-y: auto; padding: 20px 28px 60px; max-width: 1100px; }
 .chathead { padding: 12px 20px 10px; border-bottom: 1px solid var(--line); }
 .titlerow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 #chatTitle { cursor: text; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px; }
@@ -288,3 +288,14 @@ body.wide #attachRow { max-width: none; }
 .warnnote { border-left: 3px solid var(--warn); background: var(--bg2); padding: 8px 12px; margin: 10px 0;
   border-radius: 0 6px 6px 0; font-size: 13.5px; line-height: 1.5; max-width: 900px; }
 .warnnote ul { margin: 4px 0 0; padding-left: 20px; }
+
+.supportnote { margin: .5rem 1rem 0; padding: .5rem .75rem; border-left: 3px solid var(--accent, #c66); background: var(--panel, rgba(127,127,127,.08)); font-size: .92em; }
+.tablewrap { overflow-x: auto; }
+table.compare { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0; }
+table.compare th, table.compare td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+table.compare thead th { background: var(--bg2); }
+table.compare tbody th { white-space: nowrap; }
+table.compare td { width: 42%; }
+.mark { font-weight: 700; display: inline-block; width: 1em; }
+td.pro .mark, .mark.pro { color: #2e8b57; }
+td.con .mark, .mark.con { color: #c0392b; }
