@@ -1,0 +1,21 @@
+name: Feature idea
+description: Suggest something new for Hearthvault.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome. **This is public:** describe what you'd like with made-up examples,
+        not real chats, names or addresses.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do?
+      description: The problem or question you have, for example "Let my phone use the home hub while I'm out".
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How might it work?
+      description: Optional. Where you'd expect to find it and what it would show.

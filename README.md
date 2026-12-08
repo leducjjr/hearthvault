@@ -281,6 +281,13 @@ python hearthvault.py [--port 8765] [--data-dir FOLDER] [--no-browser] [--versio
 
 Starting it again while it runs just opens the page. If the port is busy it tries the next nine.
 
+## Community
+
+Ask questions, share prompts that work well and compare models and hardware in
+[Discussions](https://github.com/leducjjr/hearthvault/discussions). Report problems and ideas in
+[Issues](https://github.com/leducjjr/hearthvault/issues/new/choose). Posts are public: use made-up names,
+places and details, never real chats.
+
 ## Roadmap
 
 See [docs/ROADMAP.md](docs/ROADMAP.md). Next up: a local memory database shared between your PCs,

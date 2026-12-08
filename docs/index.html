@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hearthvault: your home's own AI, private and free</title>
+<meta name="description" content="Free, open-source home AI for your household. Chat with AI models running on your own computers, share one household memory, and keep everything under your roof. Nothing is sent anywhere unless you allow it.">
+<link rel="icon" href="images/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Hearthvault">
+<meta property="og:description" content="Your home's own AI: private chats, a household memory and web search you approve, on your own computers. Free and open source.">
+<meta property="og:image" content="https://hearthvault.org/images/chat.png">
+<meta property="og:url" content="https://hearthvault.org/">
+<meta name="twitter:card" content="summary_large_image">
+<script>document.documentElement.className = "js";</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="images/logo.svg" alt="">Hearthvault</a>
+    <nav aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#compare">Compare</a>
+      <a href="#install">Install</a>
+      <a href="#news">What's new</a>
+      <a href="#community">Community</a>
+      <a href="https://github.com/leducjjr/hearthvault">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="hero">
+    <div class="wrap">
+      <div>
+        <h1>Your home's own AI.</h1>
+        <p class="lede">Chat with AI models running on your own computers. Your household's questions, files and
+          memories stay under your roof.</p>
+        <div class="actions">
+          <a class="btn primary" href="#install">Install it free</a>
+          <a class="btn plain" href="#features">See what it does</a>
+        </div>
+        <ul class="facts">
+          <li>Windows, Mac and Linux</li>
+          <li>Nothing sent without your OK</li>
+          <li>No accounts, no subscription</li>
+          <li>Free and open source</li>
+        </ul>
+      </div>
+
+      <div class="chat" aria-label="Questions and answers, shown as a chat with Hearthvault">
+        <span class="pill">Chat <span class="where">This PC</span></span>
+        <div class="msg out"><div class="b">Where do my questions go?</div></div>
+        <div class="msg in"><div class="b"><div class="who">Hearthvault</div>Nowhere. The model runs on this
+          computer, and your chats are saved in one file on it.</div></div>
+        <div class="msg out"><div class="b">Can the rest of the family use it?</div></div>
+        <div class="msg in"><div class="b"><div class="who">Hearthvault</div>Yes. Turn on the home hub and their
+          computers join it with one click, in a browser.</div></div>
+        <div class="msg out"><div class="b">What if I need something from the web?</div></div>
+        <div class="msg in"><div class="b"><div class="who">Hearthvault</div>I can search for you, but each search
+          waits for you to click Allow.</div></div>
+        <div class="msg in typing" aria-hidden="true"><div class="b"><i></i><i></i><i></i></div></div>
+      </div>
+    </div>
+  </div>
+
+  <figure class="overview wrap">
+    <img class="shot" src="images/chat.png" width="1280" height="860"
+         alt="A chat about caring for a Maine Coon cat, answered by a model running on this PC, with its speed shown under the answer">
+    <figcaption>A chat answered by a model on this PC, with its speed underneath. All screenshots use made-up demo data.</figcaption>
+  </figure>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>A private AI for the whole household</h2>
+      <p class="intro">Hearthvault is a chat page for the AI models on your own computers: Ollama, LM Studio,
+        llama.cpp and others. It runs in your browser and needs no internet connection.</p>
+
+      <div class="feature">
+        <div class="text">
+          <h3>Remember what matters to your household</h3>
+          <p>Tell it "remember that we have a cat and a dog" and it suggests a memory for you to check and save.
+            Memories belong to the household, a person or a computer, and you can read, edit, export or delete
+            every one. Nothing is saved without you.</p>
+          <p><a href="https://github.com/leducjjr/hearthvault#memories">More about memories</a></p>
+        </div>
+        <img class="shot" src="images/memories.png" width="1280" height="860" loading="lazy"
+             alt="The Memories screen with household, person and computer memories in a sortable list">
+      </div>
+
+      <div class="feature">
+        <div class="text">
+          <h3>Search the web only when you say so</h3>
+          <p>Turn on Web for a chat and the model can search and read pages, but each request waits for your
+            Allow. Private search sets itself up with one click, and every outbound request is listed in Settings.</p>
+          <p><a href="https://github.com/leducjjr/hearthvault#web-search">More about web search</a></p>
+        </div>
+        <img class="shot" src="images/web-approval.png" width="1280" height="860" loading="lazy"
+             alt="A web search waiting for the user to click Allow or Deny">
+      </div>
+
+      <div class="feature">
+        <div class="text">
+          <h3>Ask about your own documents</h3>
+          <p>Drop in a PDF, Word, Excel, PowerPoint or text file, or a picture or screenshot, and ask about it.
+            The text is read on your computer; pictures go to models that can see them.</p>
+          <p><a href="https://github.com/leducjjr/hearthvault#pictures-and-documents">More about files</a></p>
+        </div>
+        <img class="shot" src="images/attachments.png" width="1280" height="860" loading="lazy"
+             alt="A chat with a document and a picture attached to the question">
+      </div>
+
+      <div class="feature">
+        <div class="text">
+          <h3>One hub for every computer at home</h3>
+          <p>Pick one PC as the home hub. The family's other computers ask to join, you approve them at the hub,
+            and they use it from a browser. Each device is listed, and you can remove any of them.</p>
+          <p><a href="https://github.com/leducjjr/hearthvault#using-it-from-your-other-computers-home-hub">More about the home hub</a></p>
+        </div>
+        <img class="shot" src="images/settings-hub.png" width="939" height="591" loading="lazy"
+             alt="Home hub settings with the hub's address and the list of joined devices">
+      </div>
+
+      <div class="feature">
+        <div class="text">
+          <h3>Share a chat without sharing too much</h3>
+          <p>Need a bigger AI for a hard question? Export a chat to take it there. The export starts with today
+            only, leaves out what you folded away, and checks for private details first, so you can remove them
+            before the file leaves the house.</p>
+          <p><a href="https://github.com/leducjjr/hearthvault#exporting-a-chat">More about exports</a></p>
+        </div>
+        <img class="shot" src="images/export-check.png" width="1280" height="860" loading="lazy"
+             alt="The private details check listing a name, a health detail, a phone number and a gate code to remove">
+      </div>
+
+      <h3>Also included</h3>
+      <ul class="more">
+        <li><b>Ask Hearthvault</b><span>A built-in help chat that reads its own guide and code.</span></li>
+        <li><b>Models that fit</b><span>Suggestions for your graphics card, downloaded in one click.</span></li>
+        <li><b>Speed you can see</b><span>Tokens per second, time to the first word, GPU use.</span></li>
+        <li><b>Thinking, folded away</b><span>Reasoning shown apart from the answer, or switched off.</span></li>
+        <li><b>Report chats</b><span>Standing instructions per chat, then just ask.</span></li>
+        <li><b>Search every chat</b><span>Full-text search across everything you've asked.</span></li>
+        <li><b>Any backend</b><span>Ollama, LM Studio, llama.cpp, vLLM, LocalAI, Jan.</span></li>
+        <li><b>Where answers come from</b><span>Every chat shows This PC, Your network or Internet.</span></li>
+        <li><b>Light and dark</b><span>Plus a resizable chat list and a wide view for tables.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="compare">
+    <div class="wrap">
+      <h2>Hearthvault or a paid AI subscription?</h2>
+      <p class="intro">Both have a place. Many households use both: Hearthvault for private things, and a paid
+        service for hard questions that hold nothing private.</p>
+      <div class="tablewrap">
+      <table class="compare">
+        <thead><tr><th scope="col">Topic</th><th scope="col">Hearthvault</th><th scope="col">Paid subscription</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Privacy</th><td class="pro">Stays on your computers unless you allow a web search.</td>
+            <td class="con">Everything you type goes to the company's servers.</td></tr>
+          <tr><th scope="row">Cost</th><td class="pro">Free. You pay for the computer and its power.</td>
+            <td class="con">A monthly fee per person, and plans change.</td></tr>
+          <tr><th scope="row">Answer quality</th><td class="con">Smaller models: good for everyday questions, weaker on hard ones.</td>
+            <td class="pro">The largest, newest models.</td></tr>
+          <tr><th scope="row">Speed</th><td class="con">Depends on your graphics card.</td>
+            <td class="pro">Fast on any device.</td></tr>
+          <tr><th scope="row">Without the internet</th><td class="pro">Keeps working on your home network.</td>
+            <td class="con">Doesn't work.</td></tr>
+          <tr><th scope="row">Household memory</th><td class="pro">One memory you approve, read and own.</td>
+            <td class="con">Per account, kept by the company.</td></tr>
+          <tr><th scope="row">Upkeep</th><td class="con">You install it and keep the hub PC on.</td>
+            <td class="pro">Nothing to install.</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="small" style="margin-top:14px">The full comparison is on the Mission page inside the app.</p>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <p class="intro">Three steps. No account, and no administrator rights on Windows.</p>
+      <ol class="steps">
+        <li>
+          <h3>Run the installer</h3>
+          <p>Paste one line and press Enter. On Windows it installs Python if needed and offers to install
+            <a href="https://ollama.com">Ollama</a>, which runs the AI models.</p>
+          <div class="os">
+            <div class="cmd">
+              <div class="label">Windows: PowerShell <button class="copy" type="button" data-copy="w">Copy</button></div>
+              <code id="w">irm https://raw.githubusercontent.com/leducjjr/hearthvault/main/install.ps1 | iex</code>
+            </div>
+            <div class="cmd">
+              <div class="label">Mac or Linux: Terminal <button class="copy" type="button" data-copy="m">Copy</button></div>
+              <code id="m">curl -fsSL https://raw.githubusercontent.com/leducjjr/hearthvault/main/install.sh | sh</code>
+            </div>
+          </div>
+          <p class="small" style="margin-top:12px">You can <a href="https://github.com/leducjjr/hearthvault/blob/main/install.ps1">read the Windows installer</a>
+            or <a href="https://github.com/leducjjr/hearthvault/blob/main/install.sh">the Mac and Linux installer</a> first.
+            Run the same line again later to update.</p>
+        </li>
+        <li>
+          <h3>Pick a model</h3>
+          <p>Hearthvault opens in your browser. <b>Settings → Models</b> suggests models that fit your graphics
+            card and downloads the one you pick.</p>
+        </li>
+        <li>
+          <h3>Start chatting</h3>
+          <p>Click <b>New chat</b> and ask. The <b>Hearthvault</b> shortcut opens it any time, and the built-in
+            <b>Help</b> page and <b>Ask Hearthvault</b> chat answer questions about the app.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="news">
+    <div class="wrap">
+      <h2>What's new</h2>
+      <p class="intro">Recent releases. The <a href="https://github.com/leducjjr/hearthvault/blob/main/CHANGELOG.md">changelog</a> has the full list.</p>
+      <ul class="news">
+        <li><div class="ver">Version 0.9.4<span class="date">December 8, 2026</span></div>
+          <ul><li>Ask Hearthvault: a help chat that reads the app's own guide and code.</li>
+              <li>A Mission page comparing Hearthvault with a paid AI subscription.</li>
+              <li>Safer exports: today only by default, and a check for private details.</li></ul></li>
+        <li><div class="ver">Version 0.9.3<span class="date">December 7, 2026</span></div>
+          <ul><li>Excel, PowerPoint, OpenDocument, RTF and older Word files can be attached.</li></ul></li>
+        <li><div class="ver">Version 0.9.2<span class="date">December 7, 2026</span></div>
+          <ul><li>Computers ask to join the home hub without a code; you approve them at the hub.</li></ul></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="community">
+    <div class="wrap">
+      <h2>Community and help</h2>
+      <p class="intro">Ask questions, share prompts that work well, and compare notes on models and hardware in
+        <a href="https://github.com/leducjjr/hearthvault/discussions">Discussions</a>.</p>
+      <div class="channels">
+        <div><b><a href="https://github.com/leducjjr/hearthvault/discussions/categories/q-a">Questions</a></b>
+          <span>Setup help and how-to questions.</span></div>
+        <div><b><a href="https://github.com/leducjjr/hearthvault/discussions/categories/prompts">Prompts</a></b>
+          <span>Prompts and chat setups that work well, and which models they suit.</span></div>
+        <div><b><a href="https://github.com/leducjjr/hearthvault/discussions/categories/models-and-hardware">Models and hardware</a></b>
+          <span>What runs well on which graphics card.</span></div>
+      </div>
+      <div class="help" style="margin-top:40px">
+        <div><h3>Problems and ideas</h3>
+          <p>Report a problem or suggest a feature in <a href="https://github.com/leducjjr/hearthvault/issues/new/choose">Issues</a>.</p></div>
+        <div><h3>Keep it private</h3>
+          <p>Posts are public. Never include real names, addresses, codes or chats; use made-up examples.</p></div>
+        <div><h3>Your privacy</h3>
+          <p>Hearthvault never phones home, and this website uses no tracking and loads nothing from other sites.</p></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Free under the <a href="https://github.com/leducjjr/hearthvault/blob/main/LICENSE">MIT license</a>, by
+      <a href="https://github.com/leducjjr">leducjjr</a>.</p>
+    <p>Not affiliated with Ollama or any AI company.</p>
+  </div>
+</footer>
+
+<script>
+// The conversation arrives one message at a time (once, on load).
+(function () {
+  var msgs = document.querySelectorAll(".chat .msg");
+  var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  msgs.forEach(function (m, i) {
+    if (still) { m.classList.add("show"); return; }
+    setTimeout(function () { m.classList.add("show"); }, 250 + i * (m.classList.contains("in") ? 620 : 420));
+  });
+})();
+// Copy buttons.
+document.querySelectorAll(".copy").forEach(function (b) {
+  b.addEventListener("click", function () {
+    var text = document.getElementById(b.dataset.copy).textContent;
+    var done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1800); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+  });
+});
+</script>
+</body>
+</html>

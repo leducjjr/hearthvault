@@ -1,0 +1,31 @@
+title: ""
+labels: [models]
+body:
+  - type: markdown
+    attributes:
+      value: Share how a model runs on your computer, so others can pick one that fits theirs.
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      placeholder: qwen3.5:9b (Q4_K_M)
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Graphics card and memory
+      placeholder: GeForce GTX 1080 Ti 11 GB, 32 GB RAM
+    validations:
+      required: true
+  - type: input
+    id: speed
+    attributes:
+      label: Speed
+      description: Tokens per second and GPU use, shown under each answer.
+      placeholder: 38 tokens/s, 100% on GPU
+  - type: textarea
+    id: notes
+    attributes:
+      label: How well it answers
+      description: What it's good at and where it falls short. Made-up examples only.

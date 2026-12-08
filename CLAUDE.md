@@ -241,6 +241,18 @@ Playwright, using the `Demo` backend from `make_screenshots.py`; skipped without
 a browser check there for page-only bugs. `tests/searxng_test.py` installs, starts, stops and
 removes the real private search (slow; set `HEARTHVAULT_SEARXNG_ZIP` to use a local zip).
 
+## Website and community
+
+GitHub Pages serves `docs/` from `main` (`docs/index.html` + `docs/site.css`, plain HTML/CSS, no build step;
+`.nojekyll`; modelled on the export-iphone-messages site). One page: hero with a Q&A chat, feature rows using
+`docs/images` demo screenshots, a short comparison (the full one is the app's Mission page), install steps,
+recent releases, community. Font: Atkinson Hyperlegible, self-hosted in `docs/fonts` (OFL); no analytics and
+no outside requests, by design. **At each release, add it to "What's new"** (newest first, three shown).
+Custom domain **hearthvault.org** (Bluehost DNS: A records to GitHub Pages, `www` CNAME to leducjjr.github.io;
+`docs/CNAME` holds the name). Feedback: Issues with forms (`.github/ISSUE_TEMPLATE/`, blank issues off),
+Discussions (categories Q&A, Prompts, Models and hardware; forms in `.github/DISCUSSION_TEMPLATE/`, named by
+category slug), `SECURITY.md` (private reporting), `CONTRIBUTING.md`. Every channel warns that posts are public.
+
 ## Roadmap
 
 [`docs/ROADMAP.md`](docs/ROADMAP.md). Vision: Hearthvault is the household's home AI on one hub PC; other

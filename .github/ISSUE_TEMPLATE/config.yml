@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or setup help
+    url: https://github.com/leducjjr/hearthvault/discussions/categories/q-a
+    about: Ask how to install or use Hearthvault. Please don't post your own chats, names, addresses or codes.
+  - name: Share a prompt
+    url: https://github.com/leducjjr/hearthvault/discussions/categories/prompts
+    about: Share a prompt or chat setup that works well, and which model you used.
+  - name: Report a security problem privately
+    url: https://github.com/leducjjr/hearthvault/security/advisories/new
+    about: Report a vulnerability privately instead of opening a public issue.

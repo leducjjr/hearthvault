@@ -9,5 +9,9 @@ click *Set up private search*, Hearthvault downloads it from GitHub, and its Pyt
 pypi.org, into `data/searxng` on your PC and runs it there, unchanged, as a separate program. Local AI
 Chat only talks to it through its JSON search address.
 
+**Atkinson Hyperlegible** (SIL Open Font License 1.1, Braille Institute of America) is used by the
+project website only (`docs/fonts`, license in `docs/fonts/OFL.txt`), served from the same site so the
+website loads nothing from other sites. The app itself uses the computer's own fonts.
+
 If a library is added later (copied into the repo so the page still loads nothing from the
 internet), its name, version, source and license go here, and its license file goes next to it.
