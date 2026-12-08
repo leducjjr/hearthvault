@@ -182,6 +182,13 @@ class FakeAI(BaseHTTPRequestHandler):
 
         try:
             names = [t["function"]["name"] for t in body.get("tools") or []]
+            if body["messages"][0]["content"].startswith("You check text"):     # the export's private details check
+                said = body["messages"][-1]["content"]
+                hits = [w for w in ("Ben has asthma", "invented words") if w in said or w == "invented words"]
+                chunk({"choices": [{"delta": {"content": "\n".join(json.dumps({"text": h, "kind": "health"}) for h in hits)}}]})
+                chunk({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 3}})
+                self.wfile.write(b"data: [DONE]\n\n")
+                return
             if model == "rememberer" and "save_memory" in names:
                 tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
                 if not tool_msgs:            # suggest one memory per sentence after "remember that"
@@ -1517,6 +1524,52 @@ def run(tmp):
     picked = app.SupportDocs.pick("Can I attach an Excel spreadsheet?")
     check(any("xls" in body.lower() for _, body, _, _ in picked) and sum(len(b) for _, b, _, _ in picked) <= app.SUPPORT_BUDGET + 4000,
           "the excerpts follow the question and stay within the budget")
+
+    print("\nExport: only what the chats show, and the private details check")
+    st, pc = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b"})
+    c.stream(pc["id"], {"content": "Old question: our gate code is 4821, call 936-555-0142."})
+    c.req("POST", f"/api/chats/{pc['id']}/fresh", {})
+    c.req("PATCH", f"/api/chats/{pc['id']}", {"title": "Family notes"})      # (the title came from the first message)
+    c.stream(pc["id"], {"content": "Our son Ben has asthma. Email sam.rivers@example.com for 1234 Oak Hollow Lane."})
+    r, text = c.req("GET", f"/api/export?ids={pc['id']}&format=md&visible=1", raw=True)
+    check("Ben has asthma" in text and "4821" not in text and "936-555-0142" not in text and "folded away" in text,
+          "'only what the chats show' leaves out messages folded away by Start fresh")
+    r, text = c.req("GET", f"/api/export?ids={pc['id']}&format=md", raw=True)
+    check("4821" in text, "...and without it they're still exported")
+    c.req("PUT", "/api/settings", {"default_backend_id": str(ollama_id), "default_model": "tiny:1b"})
+    r, text = c.req("POST", f"/api/export/check?ids={pc['id']}&format=md&visible=1", {}, raw=True)
+    events = [json.loads(x) for x in text.splitlines() if x.strip()]
+    done = next(e["done"] for e in events if "done" in e)
+    found = {f["text"]: f for f in done["findings"]}
+    check(events[0]["start"]["model"] == "tiny:1b" and any("progress" in e for e in events), "the check streams its progress")
+    check({"sam.rivers@example.com", "1234 Oak Hollow Lane", "Ben has asthma"} <= set(found)
+          and "invented words" not in found and "4821" not in found,
+          "it finds details by pattern and by the default model (only words really in the export, not the folded part)")
+    check(found["Ben has asthma"]["source"] == "model" and "son" in found["Ben has asthma"]["before"],
+          "...each with the words around it for review")
+    r, text = c.req("POST", f"/api/export?ids={pc['id']}&format=md&visible=1",
+                    {"remove": ["Ben has asthma", "sam.rivers@example.com"]}, raw=True)
+    check("Ben has asthma" not in text and "sam.rivers@example.com" not in text and text.count("[removed]") >= 2
+          and "1234 Oak Hollow Lane" in text, "the file has the ticked details replaced with [removed], the rest kept")
+    r, text = c.req("POST", f"/api/export?ids={pc['id']}&format=json&visible=1", {"remove": ["Ben has asthma"]}, raw=True)
+    check("Ben has asthma" not in text and "[removed]" in json.loads(text)["chats"][0]["messages"][0]["content"],
+          "...in JSON exports too")
+    check(c.req("POST", f"/api/export?ids={pc['id']}", {"remove": "all"})[0] == 400, "a bad removal list is refused")
+    st, plain = c.req("POST", "/api/backends", {"name": "Cloud thing", "base_url": "https://api.example.com/v1"})
+    c.req("PUT", "/api/settings", {"default_backend_id": str(plain["id"]), "default_model": "big"})
+    seen_before = len(FakeAI.seen)
+    r, text = c.req("POST", f"/api/export/check?ids={pc['id']}&format=md", {}, raw=True)
+    done = json.loads(text.splitlines()[-1])["done"]
+    check(len(FakeAI.seen) == seen_before and any("internet" in n for n in done["notes"]) and done["findings"],
+          "a default backend on the internet is never sent the export; the pattern check still runs")
+    c.req("DELETE", f"/api/backends/{plain['id']}")
+    c.req("PUT", "/api/settings", {"default_backend_id": str(ollama_id), "default_model": ""})
+    st, empty = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b"})
+    c.stream(empty["id"], {"content": "x"})
+    c.req("POST", f"/api/chats/{empty['id']}/fresh", {})
+    st, r = c.req("GET", f"/api/export?ids={empty['id']}&visible=1")
+    check(st == 400 and "Start fresh" in r["error"], "a chat with everything folded away explains why there's nothing to export")
+    c.req("DELETE", f"/api/chats/{pc['id']}"); c.req("DELETE", f"/api/chats/{empty['id']}")
 
     print("\nAttachments: pictures and documents")
     import base64

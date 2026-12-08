@@ -4191,6 +4191,151 @@ def export_envelope(chats):
     return {"app": APP_ID, "version": VERSION, "exported": now(), "chats": chats}
 
 
+def visible_part(chat):
+    """The chat as it is shown: messages folded away by Start fresh are left out."""
+    fresh = chat.get("fresh_from") or 0
+    if not fresh:
+        return chat
+    c = dict(chat)
+    c["messages"] = [m for m in chat["messages"] if m["id"] > fresh]
+    c["fresh_from"] = 0
+    return c
+
+
+# --------------------------------------------------------------------------- private details check (exports)
+
+REMOVED = "[removed]"
+CHECK_CHUNK = 6000                 # characters the model reads at a time
+CHECK_MAX_CHUNKS = 40              # beyond this the model checks only the start (patterns still check it all)
+PRIVATE_PATTERNS = [               # (kind, pattern): quick checks that don't need a model
+    ("email address", r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"),
+    ("phone number", r"(?<![\w/.-])(?:\+?1[ .-]?)?\(?\b\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b"),
+    ("phone number", r"(?<![\w/.-])\+\d{1,3}(?:[ .-]?\d{2,4}){3,5}\b"),
+    ("ID number (like a Social Security number)", r"\b\d{3}-\d{2}-\d{4}\b"),
+    ("card or account number", r"\b(?:\d[ -]?){12,18}\d\b"),
+    ("street address", r"\b\d{1,6}(?: [A-Z][\w.'-]*){1,4} (?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Lane|Ln|Boulevard|"
+                       r"Blvd|Way|Court|Ct|Circle|Cir|Place|Pl|Parkway|Pkwy|Highway|Hwy|Trail|Trl|Terrace|Loop)\b\.?"),
+    ("code or password", r"(?i)\b(?:pass(?:word|code)|pin|gate code|door code|alarm code|lock code|wi-?fi password)\b"
+                         r"\s*(?:is|:|=)?\s*[\"']?([^\s\"',;]{3,40})"),
+    ("key or token", r"\b(?:sk|pk|ghp|gho|xox[bp]|AKIA)[-_A-Za-z0-9]{16,}\b"),
+]
+CHECK_PROMPT = (
+    "You check text that a person is about to share outside their household. List every private or sensitive detail "
+    "in it: names of private people together with personal facts, home or street addresses, phone numbers, email "
+    "addresses, dates of birth, ID, account, card or policy numbers, passwords, door, gate or alarm codes, health or "
+    "medical details, money details (income, debts, balances), legal or family matters, children's details, and "
+    "anything else a careful person would not post publicly. Ignore general knowledge and things about famous "
+    "people.\n\nAnswer ONLY with JSON lines, one per detail, copying the exact words from the text:\n"
+    '{"text": "<exact words from the text>", "kind": "<what it is, in a few words>"}\n'
+    "If there is nothing private, answer: NONE")
+
+
+def _luhn(digits):
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        d = int(ch) * (2 if i % 2 else 1)
+        total += d - 9 if d > 9 else d
+    return total % 10 == 0
+
+
+def pattern_findings(text):
+    """Private details that simple patterns can spot: [(text, kind)]."""
+    found = []
+    for kind, pat in PRIVATE_PATTERNS:
+        for m in re.finditer(pat, text):
+            hit = (m.group(1) if m.groups() else m.group(0)).strip().rstrip(".,;:!?)")
+            if kind == "card or account number":
+                digits = re.sub(r"\D", "", hit)
+                if not (13 <= len(digits) <= 19 and _luhn(digits)):
+                    continue
+            if len(hit) >= 3:
+                found.append((hit, kind))
+    return found
+
+
+def model_findings(text, ask):
+    """Asks the model about one piece of text; keeps only details that really are in it (exact words)."""
+    answer = ask([{"role": "system", "content": CHECK_PROMPT}, {"role": "user", "content": "Text to check:\n\n" + text}])
+    found = []
+    for line in answer.splitlines():
+        line = line.strip().strip(",").strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        hit = str(obj.get("text") or "").strip().strip('"').strip()
+        if not (3 <= len(hit) <= 300):
+            continue
+        at = text.find(hit)
+        if at < 0:
+            at = text.lower().find(hit.lower())
+            if at < 0:
+                continue                      # not in the text: the model made it up or reworded it
+            hit = text[at:at + len(hit)]
+        found.append((hit, str(obj.get("kind") or "private detail").strip()[:60]))
+    return found
+
+
+def split_text(text, size=CHECK_CHUNK):
+    """Pieces of about `size` characters, cut at line ends where possible."""
+    out, start = [], 0
+    while start < len(text):
+        end = min(len(text), start + size)
+        if end < len(text):
+            cut = text.rfind("\n", start + size // 2, end)
+            end = cut + 1 if cut > 0 else end
+        out.append(text[start:end])
+        start = end
+    return out
+
+
+def context_of(text, hit, chars=70):
+    at = text.find(hit)
+    if at < 0:
+        return ""
+    before = text[max(0, at - chars):at].split("\n")[-1]
+    after = text[at + len(hit):at + len(hit) + chars].split("\n")[0]
+    return ("…" if at > chars else "") + before, after + "…"
+
+
+def gather_findings(text, found, source):
+    """Merges findings by their text: [{text, kind, source, count, before, after}]."""
+    out = {}
+    for hit, kind in found:
+        key = hit.lower()
+        if key in out:
+            if source not in out[key]["source"]:
+                out[key]["source"] += "+" + source
+            continue
+        before, after = context_of(text, hit) or ("", "")
+        out[key] = {"text": hit, "kind": kind, "source": source, "count": text.count(hit), "before": before, "after": after}
+    return out
+
+
+def remove_details(value, remove):
+    """Replaces every removed detail with [removed], in text or anywhere inside exported JSON data."""
+    if not remove:
+        return value
+    if isinstance(value, str):
+        for r in remove:      # whole words only where the detail starts or ends with a letter or digit
+            pat = ("(?<!\\w)" if r[0].isalnum() else "") + re.escape(r) + ("(?!\\w)" if r[-1].isalnum() else "")
+            value = re.sub(pat, REMOVED, value, flags=re.I)
+        return value
+    if isinstance(value, list):
+        return [remove_details(v, remove) for v in value]
+    if isinstance(value, dict):
+        return {k: v if k == "data_base64" else remove_details(v, remove) for k, v in value.items()}
+    return value
+
+
+def clean_remove_list(items):
+    if not isinstance(items, list) or not all(isinstance(x, str) for x in items) or len(items) > 2000:
+        raise ValueError("The list of details to remove isn't right.")
+    return sorted({x for x in items if x.strip()}, key=len, reverse=True)   # longest first
+
+
 # --------------------------------------------------------------------------- settings transfer
 
 SETTINGS_KIND = "hearthvault-settings"
@@ -4772,6 +4917,8 @@ class Handler(BaseHTTPRequestHandler):
         ("POST", r"/api/chats/(\d+)/send", "send"),
         ("GET", r"/api/chats/(\d+)/export", "export_chat"),
         ("GET", r"/api/export", "export_all"),
+        ("POST", r"/api/export", "export_cleaned"),
+        ("POST", r"/api/export/check", "export_check"),
         ("GET", r"/api/memories", "get_memories"),
         ("POST", r"/api/memories", "add_memory"),
         ("PATCH", r"/api/memories/(\d+)", "patch_memory"),
@@ -5318,30 +5465,125 @@ class Handler(BaseHTTPRequestHandler):
     def api_settings_import(self):
         self.send_json(settings_import(self.store, self.body()))
 
-    def api_export_all(self):
-        """All chats, or the ones in ?ids=1,2,3, as one Markdown or JSON file."""
+    def export_selection(self):
+        """The chats, parts and period asked for in the query (?ids=&include=&from=&to=&visible=1)."""
         ids = (self.query.get("ids") or [""])[0]
         wanted = [int(x) for x in ids.split(",") if x.strip().isdigit()] if ids else [c["id"] for c in self.store.chats()]
         chats = [c for c in (self.store.chat(i) for i in wanted) if c]
         if ids and not chats:
-            return self.error(400, "Pick at least one chat to export.")
+            raise ValueError("Pick at least one chat to export.")
+        visible = (self.query.get("visible") or [""])[0] == "1"
+        if visible:
+            chats = [c for c in map(visible_part, chats) if c["messages"]]
+            if not chats:
+                raise ValueError("Those chats show no messages (everything was folded away by Start fresh). Untick "
+                                 "\"Only what the chat shows\" to export the folded messages.")
         include = self.export_include()
         period = self.export_period()
         if period:
             chats = [c for c in chats if any(in_period(m["created"], period) for m in c["messages"])]
             if not chats:
-                return self.error(400, "None of those chats have messages in that period.")
+                raise ValueError("None of those chats have messages in that period.")
+        return ids, chats, include, period, visible
+
+    def export_markdown(self, chats, include, period, visible):
+        body = f"# Hearthvault export\n\n- {len(chats)} chat{'' if len(chats) == 1 else 's'}, exported {now()} (Hearthvault {VERSION})\n"
+        if period:
+            body += f"- Only messages {period_text(period)}\n"
+        if visible:
+            body += "- Only what each chat shows (messages folded away by Start fresh are left out)\n"
+        return body + "".join("\n\n" + "=" * 60 + "\n\n" + chat_markdown(self.store, c, include, heading="#", period=period)
+                              for c in chats)
+
+    def api_export_all(self, remove=None):
+        """All chats, or the ones in ?ids=1,2,3, as one Markdown or JSON file. POST: the same, with the details
+        in {"remove": [...]} replaced by [removed] (after the private details check)."""
+        ids, chats, include, period, visible = self.export_selection()
         fmt = (self.query.get("format") or ["json"])[0]
-        what = "all chats" if not ids else (f"{len(chats)} chats" if len(chats) != 1 else safe_filename(chats[0]["title"]))
+        what = "all chats" if not ids else (f"{len(chats)} chats" if len(chats) != 1
+                                            else safe_filename(remove_details(chats[0]["title"], remove)))
         name = f"Hearthvault - {what} - {now()[:10]}"
         if fmt == "md":
-            body = f"# Hearthvault export\n\n- {len(chats)} chat{'' if len(chats) == 1 else 's'}, exported {now()} (Hearthvault {VERSION})\n"
-            if period:
-                body += f"- Only messages {period_text(period)}\n"
-            body += "".join("\n\n" + "=" * 60 + "\n\n" + chat_markdown(self.store, c, include, heading="#", period=period)
-                            for c in chats)
+            body = remove_details(self.export_markdown(chats, include, period, visible), remove)
             return self.send_text(body, "text/markdown; charset=utf-8", filename=name + ".md")
-        self.send_json(export_envelope([chat_json(self.store, c, include, period) for c in chats]), filename=name + ".json")
+        data = export_envelope([chat_json(self.store, c, include, period) for c in chats])
+        self.send_json(remove_details(data, remove), filename=name + ".json")
+
+    def api_export_cleaned(self):
+        self.api_export_all(clean_remove_list(self.body().get("remove") or []))
+
+    def check_model(self):
+        """The model that checks exports: the default model on the default backend (or the last one used there).
+        None (with the reason) if there is none, or if it runs on the internet, where the text would be sent."""
+        st = self.store.settings()
+        bid = st.get("default_backend_id")
+        backend = self.store.backend(int(bid)) if bid and str(bid).isdigit() else None
+        if not backend:
+            return None, None, "There is no default backend (Settings → Backends), so only the quick pattern check ran."
+        model = st.get("default_model") or next((c["model"] for c in self.store.chats()
+                                                 if c["backend_id"] == backend["id"] and c["model"]), "")
+        if not model:
+            return None, None, "There is no default model yet, so only the quick pattern check ran."
+        if where_is(backend["base_url"]) == "internet":
+            return None, None, (f"The default backend, {backend['name']}, is on the internet. Checking with it would send "
+                                "everything you're exporting there, so only the quick pattern check ran.")
+        return backend, model, ""
+
+    def api_export_check(self):
+        """Looks for private details in exactly what the export would hold. Streams JSON lines:
+        {"start": {...}}, {"progress": n, "of": total}, then {"done": {findings, ...}}."""
+        ids, chats, include, period, visible = self.export_selection()
+        text = self.export_markdown(chats, include, period, visible)
+        pictures = sum(1 for c in chats for m in kept_messages(c, include, period) for a in (m.get("attachments") or [])
+                       if a.get("kind") == "image") if "attachments" in include else 0
+        found = gather_findings(text, pattern_findings(text), "pattern")
+        backend, model, why = self.check_model()
+        pieces = split_text(text)
+        checked = pieces[:CHECK_MAX_CHUNKS]
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.common_headers()
+        self.end_headers()
+
+        def emit(obj):
+            self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
+            self.wfile.flush()
+
+        def ask(messages):
+            out = []
+            for kind, part in stream_chat(backend, model, messages, think="off"):
+                if kind == "text":
+                    out.append(part)
+            return "".join(out)
+
+        notes = [why] if why else []
+        try:
+            emit({"start": {"model": model, "backend": backend["name"] if backend else None, "pieces": len(checked),
+                            "characters": len(text)}})
+            if backend:
+                for i, piece in enumerate(checked):
+                    emit({"progress": i, "of": len(checked)})
+                    try:
+                        more = model_findings(piece, ask)
+                    except (BackendError, OSError, ValueError) as e:
+                        notes.append(f"The model couldn't check it ({e}), so only the quick pattern check ran.")
+                        break
+                    for key, f in gather_findings(text, more, "model").items():
+                        if key in found:
+                            if "model" not in found[key]["source"]:
+                                found[key]["source"] += "+model"
+                        else:
+                            found[key] = f
+                if len(pieces) > len(checked):
+                    notes.append(f"The export is long: the model checked the first {len(checked)} of {len(pieces)} parts "
+                                 "(the quick pattern check covered all of it). Export a shorter period to check it all.")
+            if pictures:
+                notes.append(f"It includes {pictures} picture{'s' if pictures != 1 else ''}, which can't be checked or "
+                             "edited. Untick \"Attached files' text and pictures\" to leave them out.")
+            emit({"done": {"findings": sorted(found.values(), key=lambda f: text.find(f["text"])), "notes": notes,
+                           "model": model, "pictures": pictures}})
+        except (BrokenPipeError, ConnectionResetError):
+            pass                                          # the page cancelled the check
 
     # ---- web search
     def api_get_websearch(self):

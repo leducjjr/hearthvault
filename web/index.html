@@ -337,6 +337,16 @@
       <ul>
         <li><b>Export…</b> at the top of a chat opens the Export screen with that chat picked, so you can see and
           change what goes into the file before you download it.</li>
+        <li>The Export screen starts at <b>today</b> each time: only today's messages go in unless you pick another
+          period or <b>Any time</b>.</li>
+        <li><b>Only what the chats show</b> (ticked at first) leaves out messages folded away by <b>Start fresh</b>.
+          A chat's title comes from its first message, so check it too.</li>
+        <li><b>Check for private details first</b> (ticked at first): <b>Check and download</b> looks through exactly what
+          the file would hold, with a quick pattern search (phone numbers, emails, addresses, codes, card and ID numbers)
+          and with the default model, then lists what it found with the words around each one. Ticked details are
+          replaced with <b>[removed]</b> in the file; untick any that are fine to share. The check runs on your own
+          computers: if the default backend is on the internet, only the pattern search runs. It can miss things, and
+          pictures can't be checked, so read the file before you share it.</li>
         <li><b>Export</b> (sidebar): pick chats, Markdown or JSON, what to include, and optionally a period. Markdown is
           easy to read and to give to another AI; JSON keeps everything, including pictures.</li>
         <li><b>Before sharing an export outside the household</b> (a public AI, email, a forum): exports can hold
@@ -394,8 +404,8 @@
   </section>
   <section id="exportView" hidden>
     <h1>Export or delete chats</h1>
-    <p class="muted">Pick the chats, choose what to include, and download one file. The Export buttons on each
-      chat use the same choices. <b>Delete selected</b> (click twice) deletes the ticked chats for good, so export
+    <p class="muted">Pick the chats, choose what to include, and download one file. <b>Export…</b> on a chat opens
+      this screen with that chat picked. <b>Delete selected</b> (click twice) deletes the ticked chats for good, so export
       them first if you want to keep them.</p>
     <div class="panel">
       <h3>Include</h3>
@@ -414,8 +424,34 @@
         <button id="exClear" type="button" class="small">Any time</button>
       </div>
       <p class="muted" id="exPeriodNote">Leave both empty for all messages. Chats with no messages in the period are skipped.</p>
+      <p class="muted small-note">The Export screen starts at <b>today</b> each time, so an export holds only today's
+        messages unless you pick another period (or <b>Any time</b>).</p>
+    </div>
+    <div class="panel">
+      <h3>Before downloading</h3>
+      <label class="check"><input id="exVisible" type="checkbox" checked> Only what the chats show: leave out messages
+        folded away by <b>Start fresh</b></label>
+      <label class="check"><input id="exCheck" type="checkbox" checked> Check for private details first (names with
+        personal facts, addresses, phone numbers, codes, health and money details), so you can review them and
+        remove any from the file</label>
+      <p class="muted small-note">The check uses a quick pattern search and the default model (Settings → Backends), on
+        your own computers; it is never sent to a backend on the internet. Long exports take a while. It can miss
+        things, so still read the file before you share it.</p>
     </div>
     <p id="exForChat" class="state-ok" hidden></p>
+    <div id="exReview" class="panel review" hidden>
+      <h3>Private details check</h3>
+      <p id="exReviewState" class="muted"></p>
+      <progress id="exReviewProgress" hidden></progress>
+      <div id="exReviewList"></div>
+      <ul id="exReviewNotes" class="muted"></ul>
+      <div class="row" id="exReviewBtns" hidden>
+        <button id="exReviewAll" type="button" class="small">Tick all</button>
+        <button id="exReviewNone" type="button" class="small">Untick all</button>
+        <button id="exReviewGo" type="button" class="primary">Download</button>
+        <button id="exReviewCancel" type="button">Cancel</button>
+      </div>
+    </div>
     <div class="warnnote" id="exPrivacy">
       <b>Before you share an export outside the household</b> (with a public AI, by email, on a forum): exports can
       hold private details, such as addresses, phone numbers, gate or door codes, health and money matters, from

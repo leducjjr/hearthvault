@@ -178,7 +178,15 @@ complete.
 3. **Export**: `EXPORT_PARTS` (thinking, web, prompts, stats, times, failed, memories, attachments; all by default; setting
    `export_include`), optional period (`from`/`to` ISO times, `parse_time`, `in_period`, `period_text`;
    chats with no messages in it are skipped), `models_used` (also in the chats list), `chat_markdown(include)` (thinking in a folded `<details>`), `chat_json(include)`,
-   `export_envelope`; `/api/export?ids=&format=md|json&include=` for selections. Settings transfer:
+   `export_envelope`; `/api/export?ids=&format=md|json&include=&from=&to=&visible=1` for selections
+   (`Handler.export_selection`; `visible=1` = `visible_part`, leaves out messages folded by Start fresh).
+   **Private details check**: `POST /api/export/check?<same query>` streams `start`/`progress`/`done` lines;
+   `pattern_findings` (`PRIVATE_PATTERNS`, Luhn for cards) plus `model_findings` (`CHECK_PROMPT`, JSON lines; only
+   hits really in the text are kept) on `split_text` pieces (`CHECK_CHUNK`, `CHECK_MAX_CHUNKS`), with `check_model`
+   (default backend/model; never one `where_is` 'internet'). `POST /api/export?<query>` with `{"remove": [...]}`
+   (`clean_remove_list`, `remove_details`: whole-word, case-insensitive, also in JSON strings and the file name)
+   gives the file. Page: `exportQuery`, `setExportToday` (each visit starts at today), `runCheck`, `#exReview`,
+   `downloadReviewed` (blob download). Settings transfer:
    `settings_export` / `settings_import` (kind `hearthvault-settings`; no keys, no chats, not
    `LOCAL_SETTINGS`; backends matched by name, default backend by name, sites added via `add_site`),
    `/api/settings/export`, `POST /api/settings/import`.

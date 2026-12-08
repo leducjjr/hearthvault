@@ -1672,6 +1672,9 @@ async function openExport(chatId) {
   exportSel.clear();
   const picked = chatId && exportRows.find(r => r.id === chatId);
   if (picked) exportSel.add(picked.id);
+  setExportToday();                                   // each visit starts at today: less to send by mistake
+  $('#exVisible').checked = $('#exCheck').checked = true;
+  closeReview();
   $('#exForChat').hidden = !picked;
   if (picked) $('#exForChat').textContent = `Exporting "${picked.title}". Check what to include below, then click Download.`;
   drawExportTable();
@@ -1709,21 +1712,129 @@ function drawExportTable() {
 function exDeleteIds() { return exportShown.filter(r => exportSel.has(r.id)).map(r => r.id); }
 function exDeleteLabel() { const n = exDeleteIds().length; return n > 1 ? `Delete ${n} chats` : 'Delete selected'; }
 
+function setExportToday() {
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  $('#exFrom').value = day + 'T00:00'; $('#exTo').value = day + 'T23:59';
+}
+
+function exportQuery() {
+  const fmt = (document.querySelector('input[name="exportFmt"]:checked') || {}).value || 'md';
+  const iso = v => v ? encodeURIComponent(new Date(v).toISOString()) : '';
+  const from = $('#exFrom').value, to = $('#exTo').value;
+  return `ids=${[...exportSel].join(',')}&format=${fmt}&include=${encodeURIComponent(exportInclude() || 'none')}` +
+    (from ? `&from=${iso(from)}` : '') + (to ? `&to=${iso(to)}` : '') + ($('#exVisible').checked ? '&visible=1' : '');
+}
+
+/* ---- private details check: review what the check found, tick what to remove, download ---- */
+let review = null;     // { query, findings, ctl }
+
+function closeReview() {
+  if (review && review.ctl) review.ctl.abort();
+  review = null;
+  $('#exReview').hidden = true;
+}
+
+function reviewRemove() { return review ? review.findings.filter(f => f.remove).map(f => f.text) : []; }
+
+function drawReviewButton() {
+  const n = reviewRemove().length;
+  $('#exReviewGo').textContent = n ? `Download with ${n} removed` : 'Download as is';
+}
+
+function findingRow(f) {
+  const box = el('input', { type: 'checkbox', checked: f.remove, 'aria-label': 'Remove ' + f.text,
+    onchange: e => { f.remove = e.target.checked; drawReviewButton(); } });
+  return el('label', { class: 'finding' }, box,
+    el('span', { class: 'fkind' }, f.kind + (f.count > 1 ? ` (${f.count} times)` : '') + (f.source.includes('model') ? '' : ' · pattern')),
+    el('span', { class: 'fctx' }, f.before, el('mark', {}, f.text), f.after));
+}
+
+async function runCheck() {
+  closeReview();
+  const query = exportQuery(), ctl = new AbortController();
+  review = { query, findings: [], ctl };
+  $('#exReview').hidden = false;
+  $('#exReviewList').replaceChildren(); $('#exReviewNotes').replaceChildren(); $('#exReviewBtns').hidden = true;
+  $('#exReviewState').textContent = 'Checking…';
+  const bar = $('#exReviewProgress'); bar.hidden = false; bar.removeAttribute('value');
+  $('#exReview').scrollIntoView({ block: 'nearest' });
+  try {
+    const r = await fetch('/api/export/check?' + query, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                                          body: '{}', signal: ctl.signal });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = '', done = null, model = null;
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        if (!line.trim()) continue;
+        const ev = JSON.parse(line);
+        if (ev.start) { model = ev.start.model; $('#exReviewState').textContent = model ? `Checking with ${model}…` : 'Checking…'; }
+        if (ev.progress !== undefined) { bar.max = ev.of; bar.value = ev.progress;
+          $('#exReviewState').textContent = `Checking with ${model}: part ${ev.progress + 1} of ${ev.of}…`; }
+        if (ev.done) done = ev.done;
+      }
+    }
+    if (!done) throw new Error('The check stopped before it finished.');
+    if (!review || review.query !== query) return;
+    bar.hidden = true;
+    review.findings = done.findings.map(f => ({ ...f, remove: true }));
+    const n = review.findings.length;
+    $('#exReviewState').textContent = n
+      ? `Found ${n} possible private detail${n === 1 ? '' : 's'}${done.model ? ` (pattern check and ${done.model})` : ' (pattern check)'}. ` +
+        'Ticked ones are replaced with [removed] in the file; untick any that are fine to share.'
+      : `Nothing private found${done.model ? ` by the pattern check or ${done.model}` : ' by the pattern check'}. It can miss things, so read the file before you share it.`;
+    $('#exReviewList').replaceChildren(...review.findings.map(findingRow));
+    $('#exReviewNotes').replaceChildren(...done.notes.map(t => el('li', {}, t)));
+    $('#exReviewAll').hidden = $('#exReviewNone').hidden = !n;
+    $('#exReviewBtns').hidden = false;
+    drawReviewButton();
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    bar.hidden = true;
+    $('#exReviewState').textContent = 'The check failed: ' + e.message;
+    $('#exReviewBtns').hidden = false; $('#exReviewAll').hidden = $('#exReviewNone').hidden = true;
+    review.findings = []; drawReviewButton();
+  }
+}
+
+async function downloadReviewed() {
+  if (!review) return;
+  try {
+    const r = await fetch('/api/export?' + review.query, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                                          body: JSON.stringify({ remove: reviewRemove() }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const cd = r.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/);
+    const name = m ? decodeURIComponent(m[1]) : 'Hearthvault export';
+    const url = URL.createObjectURL(await r.blob());
+    const a = el('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    const n = reviewRemove().length;
+    toast(n ? `Downloaded with ${n} detail${n === 1 ? '' : 's'} removed. Read it through before you share it.` : 'Downloaded.');
+    closeReview();
+  } catch (e) { toast(e.message, true); }
+}
+
 function updateExportLink() {
   const a = $('#exDownload');
-  const fmt = (document.querySelector('input[name="exportFmt"]:checked') || {}).value || 'md';
+  if (review && review.query !== exportQuery()) closeReview();       // the choices changed: check again
   $('#exCount').textContent = `${exportSel.size} of ${exportRows.length} chats selected`;
   a.classList.toggle('disabled', !exportSel.size);
   $('#exDelete').disabled = !exDeleteIds().length;
   if (!$('#exDelete').dataset.armed) $('#exDelete').textContent = exDeleteLabel();
-  const iso = v => v ? encodeURIComponent(new Date(v).toISOString()) : '';
   const from = $('#exFrom').value, to = $('#exTo').value;
   $('#exPeriodNote').textContent = from || to
     ? `Only messages ${from ? 'from ' + new Date(from).toLocaleString() : ''}${from && to ? ' ' : ''}${to ? 'to ' + new Date(to).toLocaleString() : ''}. Chats with no messages in the period are skipped.`
     : 'Leave both empty for all messages. Chats with no messages in the period are skipped.';
-  if (exportSel.size) a.href = `/api/export?ids=${[...exportSel].join(',')}&format=${fmt}&include=${encodeURIComponent(exportInclude() || 'none')}` +
-    (from ? `&from=${iso(from)}` : '') + (to ? `&to=${iso(to)}` : '');
+  if (exportSel.size) a.href = '/api/export?' + exportQuery();
   else a.removeAttribute('href');
+  a.textContent = $('#exCheck').checked ? 'Check and download' : 'Download';
 }
 
 /* ---- resizable layout ---- */
@@ -1828,11 +1939,19 @@ function wire() {
   document.querySelectorAll('input[name="exportFmt"]').forEach(i => i.addEventListener('change', updateExportLink));
   ['#exFrom', '#exTo'].forEach(sel => $(sel).addEventListener('change', updateExportLink));
   $('#exClear').addEventListener('click', () => { $('#exFrom').value = ''; $('#exTo').value = ''; updateExportLink(); });
-  $('#exToday').addEventListener('click', () => {
-    const d = new Date(), pad = n => String(n).padStart(2, '0');
-    const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    $('#exFrom').value = day + 'T00:00'; $('#exTo').value = day + 'T23:59'; updateExportLink();
+  $('#exToday').addEventListener('click', () => { setExportToday(); updateExportLink(); });
+  ['#exVisible', '#exCheck'].forEach(sel => $(sel).addEventListener('change', updateExportLink));
+  $('#exDownload').addEventListener('click', e => {
+    if (!$('#exCheck').checked || !exportSel.size) return;       // no check: the link downloads as before
+    e.preventDefault();
+    runCheck();
   });
+  $('#exReviewGo').addEventListener('click', downloadReviewed);
+  $('#exReviewCancel').addEventListener('click', closeReview);
+  $('#exReviewAll').addEventListener('click', () => { review.findings.forEach(f => { f.remove = true; });
+    $('#exReviewList').replaceChildren(...review.findings.map(findingRow)); drawReviewButton(); });
+  $('#exReviewNone').addEventListener('click', () => { review.findings.forEach(f => { f.remove = false; });
+    $('#exReviewList').replaceChildren(...review.findings.map(findingRow)); drawReviewButton(); });
   $('#newChat').addEventListener('click', () => { location.hash = '#/new'; newChat(); });
   $('#chatFilter').addEventListener('input', drawChatList);
   $('#chatFilter').addEventListener('keydown', e => {

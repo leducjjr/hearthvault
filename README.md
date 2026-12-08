@@ -239,7 +239,16 @@ In the Ollama app's **Settings**:
 **Export** (sidebar) lets you pick chats, choose Markdown or JSON, and choose what to include: the model's
 thinking, web activity, system prompts, speed and token counts, dates, stopped or failed replies, and
 the text of attached files and the pictures (all included unless you untick them). The **Export…** button on a chat
-opens the same screen with that chat picked, so you can check what goes into the file first. **From** and **To** keep only the messages from a period (chats with nothing in it are left
+opens the same screen with that chat picked, so you can check what goes into the file first.
+
+To make it harder to share too much by accident, the Export screen starts at **today** each time, leaves out messages
+folded away by **Start fresh** (**Only what the chats show**), and runs a **private details check** before downloading:
+a quick pattern search plus the default model look through exactly what the file would hold and list possible private
+details (names with personal facts, addresses, phone numbers, codes, health and money details) with the words around
+each. Ticked ones become `[removed]` in the file. The check never sends anything to a backend on the internet, and it
+can miss things, so read the file before sharing it.
+
+![The private details check on the Export screen](docs/images/export-check.png) **From** and **To** keep only the messages from a period (chats with nothing in it are left
 out), and each export lists the models that answered in each chat. **Settings → Your data → Download all
 chats** saves one JSON file with everything, as a backup.
 

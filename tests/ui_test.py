@@ -449,6 +449,32 @@ def main():
             check(not page.is_hidden("#exForChat") and "Exporting" in page.inner_text("#exForChat")
                   and "ids=" + str(chat_id) in (page.get_attribute("#exDownload", "href") or ""),
                   "a chat's Export button opens the Export screen with that chat picked, choices in view")
+            # Export: today by default, only what the chats show, private details check and removal
+            from make_screenshots import add_private_chat
+            pid = add_private_chat(store)
+            page.goto(f"http://127.0.0.1:{port}/#/export/{pid}")
+            page.wait_for_function("document.querySelectorAll('#exportTable tbody input:checked').length === 1")
+            today = page.evaluate("(() => { const d = new Date(), p = n => String(n).padStart(2, '0'); "
+                                  "return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })()")
+            check(page.input_value("#exFrom") == today + "T00:00" and page.is_checked("#exVisible") and page.is_checked("#exCheck")
+                  and "visible=1" in page.get_attribute("#exDownload", "href"),
+                  "the Export screen starts at today, with 'only what the chats show' and the check ticked")
+            page.click("#exDownload")
+            page.wait_for_selector("#exReviewBtns:not([hidden])", timeout=20000)
+            found = page.locator("#exReviewList mark").all_inner_texts()
+            check({"Mia Rivers", "allergic to penicillin", "555-201-3344", "4821"} <= set(found),
+                  "Check and download lists what the pattern check and the model found, for review")
+            page.locator("#exReviewList .finding").nth(found.index("4821")).locator("input").uncheck()
+            check(page.inner_text("#exReviewGo") == f"Download with {len(found) - 1} removed", "unticking one keeps it in the file")
+            with page.expect_download() as dl:
+                page.click("#exReviewGo")
+            body = Path(dl.value.path()).read_text("utf-8")
+            check("allergic to penicillin" not in body and "Mia Rivers" not in body and "[removed]" in body and "4821" in body,
+                  "the downloaded file has the ticked details removed and the unticked one kept")
+            check(page.is_hidden("#exReview"), "...and the review closes")
+            page.uncheck("#exCheck")
+            check(page.inner_text("#exDownload") == "Download", "with the check unticked, Download downloads straight away")
+            store.delete_chat(pid)
             # Ask Hearthvault: pinned, explained, no Delete button
             sup_id = next(c["id"] for c in store.chats() if c.get("kind") == "support")
             page.goto(f"http://127.0.0.1:{port}/#/chat/{sup_id}")

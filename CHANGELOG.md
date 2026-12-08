@@ -4,7 +4,7 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
-Version 0.9.4: **Ask Hearthvault, Mission, and a safer Export button**.
+Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
 
 - **Ask Hearthvault**: a chat pinned at the top of the list that answers questions about Hearthvault itself. With
   each question it sends the model the matching parts of the Help page, README, changelog, roadmap and source code
@@ -12,6 +12,12 @@ Version 0.9.4: **Ask Hearthvault, Mission, and a safer Export button**.
   Start fresh, then Delete them. The installers now also copy README.md, CHANGELOG.md and docs/ROADMAP.md.
 - **Mission** (sidebar): the vision, and a side-by-side comparison of Hearthvault with a paid AI subscription
   (privacy, cost, quality, speed, offline use, memory, data ownership, upkeep and more).
+- Exports are safer by default: the Export screen starts at **today**; **Only what the chats show** (ticked) leaves
+  out messages folded away by Start fresh; and **Check for private details first** (ticked) makes Download a
+  **Check and download** that looks through exactly what the file would hold (a pattern search plus the default
+  model; never a backend on the internet), lists what it finds with the words around it, and replaces the ticked
+  details with [removed] in the file (Markdown and JSON).
+- The Export and Memories screens scroll when they're longer than the window.
 - A chat's **Export…** button (replacing Export .md / .json) opens the Export screen with that chat picked, so what
   goes into the file is in view before downloading.
 - Warnings about private details next to every export: the Export screen (what to untick and check before sharing

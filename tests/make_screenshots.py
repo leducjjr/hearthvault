@@ -110,6 +110,14 @@ class Demo(BaseHTTPRequestHandler):
             self.wfile.write(("data: " + json.dumps(obj) + "\n\n").encode())
             self.wfile.flush()
 
+        if body["messages"][0]["content"].startswith("You check text"):   # the export's private details check
+            said = body["messages"][-1]["content"]
+            hits = [(t, k) for t, k in CHECK_HITS if t in said]
+            send({"choices": [{"delta": {"content": "\n".join(json.dumps({"text": t, "kind": k}) for t, k in hits) or "NONE"}}]})
+            send({"choices": [], "usage": {"prompt_tokens": 900, "completion_tokens": 40}})
+            self.wfile.write(b"data: [DONE]\n\n")
+            return
+
         if body.get("tools"):           # web search on: search, then read the first result, then answer
             tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
             if len(tool_msgs) < 2:
@@ -140,6 +148,23 @@ def free_port():
     p = s.getsockname()[1]
     s.close()
     return p
+
+
+# A made-up chat with private details, for the export check (screenshot and browser test).
+PRIVATE_CHAT = ("Clinic visit notes", [
+    ("user", "Made-up example: Mia Rivers has her check-up at the Hillside clinic on Friday. She is allergic to "
+             "penicillin. Call me at 555-201-3344 if anything changes; the gate code is 4821."),
+    ("assistant", "Noted. Bring her insurance card and a list of medicines. Since Mia is allergic to penicillin, "
+                  "remind the clinic when you check in.")])
+CHECK_HITS = [("Mia Rivers", "a person's full name"), ("allergic to penicillin", "health detail"),
+              ("Hillside clinic", "where someone gets medical care")]
+
+
+def add_private_chat(store):
+    cid = store.create_chat({"title": PRIVATE_CHAT[0], "backend_id": 1, "model": "qwen3.5:9b"})
+    for role, text in PRIVATE_CHAT[1]:
+        store.add_message(cid, role, text)
+    return cid
 
 
 def main():
@@ -255,6 +280,14 @@ def main():
                 page.wait_for_selector("#missionView:not([hidden])")
                 page.evaluate("document.getElementById('mission-compare').scrollIntoView()")
                 page.screenshot(path=str(OUT / "mission.png"))
+                # the private details check on the Export screen
+                cid = add_private_chat(store)
+                page.goto(url + f"#/export/{cid}")
+                page.wait_for_function("document.querySelectorAll('#exportTable tbody input:checked').length === 1")
+                page.click("#exDownload")
+                page.wait_for_selector("#exReviewBtns:not([hidden])")
+                page.evaluate("document.getElementById('exReview').scrollIntoView()")
+                page.screenshot(path=str(OUT / "export-check.png"))
                 # pictures and documents waiting to go with a message
                 page.goto(url + "#/new")
                 page.wait_for_function("document.querySelector('#status').textContent.includes('models available')")
