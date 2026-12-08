@@ -676,11 +676,12 @@ function memoryCard(t, approvalId) {
   const edits = () => ({ text: text.value.trim(), scope: scope.value, about: about.value.trim(), always: always.checked ? 1 : 0 });
   const save = el('button', { type: 'button', class: 'primary', onclick: () => decide(card, approvalId, true, false, false, edits()) }, 'Save memory');
   const skip = el('button', { type: 'button', onclick: () => decide(card, approvalId, false) }, 'Skip');
-  card.append(el('div', { class: 'what' }, el('b', {}, 'Save this to the household memory?'), text,
+  card.append(...[el('div', { class: 'what' }, el('b', {}, 'Save this to the household memory?'), text,
     el('div', { class: 'memopts' }, el('label', { class: 'inline' }, 'About ', scope), about,
       el('label', { class: 'check' }, always, ' Always use it'))),
   t.from_web ? el('div', { class: 'warn' }, 'This reply read web pages: make sure this comes from you, not from a page.') : null,
-  el('div', { class: 'row' }, save, skip, el('span', { class: 'muted' }, 'Nothing is saved until you choose. You can edit it first.')));
+  el('div', { class: 'row' }, save, skip, el('span', { class: 'muted' }, 'Nothing is saved until you choose. You can edit it first.'))]
+    .filter(Boolean));     // (append would write a skipped part out as the word "null")
   setTimeout(() => text.focus(), 50);
   return card;
 }
@@ -696,10 +697,10 @@ function fillToolState(card, t, working) {
     const m = t.memory || {};
     card.className = 'tool memory ' + t.status;
     const label = { done: 'Saved to memory:', denied: 'Not saved:', timeout: 'Not saved (no answer in time):', error: 'Not saved:' }[t.status] || 'Memory:';
-    card.replaceChildren(el('div', { class: 'what' }, el('b', {}, label + ' '), m.text || '',
+    card.replaceChildren(...[el('div', { class: 'what' }, el('b', {}, label + ' '), m.text || '',
       m.scope && m.scope !== 'household' ? el('span', { class: 'scopetag' }, ' ' + memoryScopeText(m)) : null),
       t.error ? el('div', { class: 'state' }, t.error) : null,
-      t.status === 'done' ? el('div', { class: 'state' }, el('a', { href: '#/memories' }, 'See all memories')) : null);
+      t.status === 'done' ? el('div', { class: 'state' }, el('a', { href: '#/memories' }, 'See all memories')) : null].filter(Boolean));
     return;
   }
   card.querySelectorAll('.row, .state, details').forEach(n => n.remove());

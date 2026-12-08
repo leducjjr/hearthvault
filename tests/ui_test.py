@@ -391,6 +391,11 @@ def main():
             check(card.locator("textarea").input_value() == "Our dog is a Labrador." and card.locator("button", has_text="Save memory").count() == 1
                   and "web pages" in card.inner_text(), "a suggested memory shows as an editable card with Save and Skip")
             page.evaluate("document.querySelector('.tool.memory.pending').remove()")
+            page.evaluate("document.body.append(toolCard({name: 'save_memory', memory: {text: 'Plain card.', scope: 'household', about: null}}, 'b0123456789abcdef'))")
+            page.evaluate("document.body.append(toolCard({name: 'save_memory', status: 'done', memory: {text: 'Saved card.', scope: 'person', about: 'Sam'}}))")
+            check("null" not in page.inner_text(".tool.memory.pending") and "null" not in page.inner_text(".tool.memory.done"),
+                  "memory cards never show the word null (a model that sends no name, a card with no error)")
+            page.evaluate("document.querySelectorAll('.tool.memory').forEach(n => n.remove())")
             # Memory switch on a chat, and Remember… on your messages
             page.goto(f"http://127.0.0.1:{port}/#/chat/2")
             page.wait_for_selector(".msg.user")

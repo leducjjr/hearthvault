@@ -308,3 +308,4 @@ td.con .mark, .mark.con { color: #c0392b; }
 .finding .fctx { overflow-wrap: anywhere; }
 .finding mark { background: #ffe58a; color: #222; padding: 0 2px; border-radius: 3px; }
 @media (max-width: 700px) { .finding { grid-template-columns: auto 1fr; } .finding .fctx { grid-column: 2; } }
+.memopts label.inline { white-space: nowrap; }
