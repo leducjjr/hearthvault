@@ -484,7 +484,9 @@ def main():
             page.fill("#input", "Where do I click save in the app?")
             page.keyboard.press("Enter")
             page.wait_for_selector(".note button", timeout=15000)
-            page.click(".note button")
+            page.wait_for_selector(".msg.assistant .foot button:has-text('Ask Hearthvault this')", timeout=15000)
+            check(True, "...and the button stays under the finished answer")
+            page.click(".msg.assistant .foot button:has-text('Ask Hearthvault this')")
             page.wait_for_selector("#supportNote:not([hidden])")
             check(page.input_value("#input") == "Where do I click save in the app?",
                   "'Ask Hearthvault this' opens Ask Hearthvault with the question typed in")

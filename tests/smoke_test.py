@@ -1555,6 +1555,15 @@ def run(tmp):
     check("asked about the Hearthvault app itself" not in sys_text and "Don't guess how Hearthvault itself works" in sys_text,
           "...other questions don't (but every chat is told not to guess about the app)")
     c.req("DELETE", f"/api/chats/{ordinary['id']}")
+    check(app.help_budget(4096, 300, app.SUPPORT_BUDGET) < 6000 and app.help_budget(16384, 300, app.SUPPORT_BUDGET) == app.SUPPORT_BUDGET
+          and app.help_budget(4096, 50000, 5000) == 2500,
+          "help excerpts are sized to what the model can read at once (Ollama's 4k default gets fewer)")
+    for q in ("First question about the hub?", "Second question about memories?", "Third question about exports?"):
+        c.stream(sid, {"content": q})
+    sent = FakeAI.seen[-1]["messages"]
+    check([m["role"] for m in sent] == ["system", "user", "assistant", "user"] and "Third question" in sent[-1]["content"]
+          and "First question" not in str(sent[1:]),
+          "Ask Hearthvault sends only the last exchange with a new question (room for the help)")
     picked = app.SupportDocs.pick("Can I attach an Excel spreadsheet?")
     check(any("xls" in body.lower() for _, body, _, _ in picked) and sum(len(b) for _, b, _, _ in picked) <= app.SUPPORT_BUDGET + 4000,
           "the excerpts follow the question and stay within the budget")

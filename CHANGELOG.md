@@ -38,6 +38,10 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
   Help excerpts, so the model has facts instead of guessing, plus a note with an **Ask Hearthvault this** button that
   opens Ask Hearthvault with the question typed in. Every chat is also told not to guess about the app's buttons and
   settings.
+- The **Ask Hearthvault this** button also stays under the finished answer (it used to scroll away with the note).
+- Ask Hearthvault fits its help to what the model can read at once: with Ollama's 4k default it sends fewer
+  excerpts (and says so, suggesting a larger context length), and it sends only the last exchange with each new
+  question, so the help isn't cut off.
 - Help and README: why the same question gets a different answer, and how to compare models fairly.
 - Help: "Do I need Hearthvault on every computer?" under Home hub.
 - The running version is shown beside the name at the top of the sidebar.

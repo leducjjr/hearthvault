@@ -768,6 +768,11 @@ function messageEl(m) {
   foot.append(el('button', { type: 'button', 'data-copymsg': m.id, title: 'Copy the text' }, 'Copy'));
   if (mine && m.content) foot.append(el('button', { type: 'button', title: 'Save something from this message to the household memory (you can edit it first)',
     onclick: () => { S.memPrefill = m.content; location.hash = '#/memories'; } }, 'Remember…'));
+  if (!mine && m.id && (m.content || '').startsWith('*Questions about Hearthvault itself')) {
+    const msgs = (S.chat && S.chat.messages) || [];
+    const q = msgs.slice(0, msgs.findIndex(x => x.id === m.id)).reverse().find(x => x.role === 'user');
+    if (q) foot.append(askHearthvaultButton(q.content));     // stays under the answer, to click once it's done
+  }
   if (!mine && m.content && m.id) foot.append(el('button', { type: 'button', 'data-useprompt': m.id,
     title: "Put this answer (or the first block of text in a box within it) into this chat's own system prompt, for you to review and save" }, "Use as this chat's prompt"));
   return el('div', { class: `msg ${m.role}`, id: m.id ? 'm' + m.id : null }, who, body, foot);

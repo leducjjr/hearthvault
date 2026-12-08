@@ -4094,14 +4094,43 @@ def asks_about_app(question):
     return bool(question and APP_QUESTION.search(question))
 
 
-def app_help_note(question):
-    picked = [s for s in SupportDocs.pick(question, APP_HELP_BUDGET) if s[0] in ("Help page", "README.md")]
+MODEL_CONTEXT = {}          # (backend id, model) -> context length in tokens, as Ollama last reported it
+SMALL_CONTEXT = 4096        # Ollama's usual default when the model isn't loaded and nothing was learned yet
+
+
+def model_context(backend, model):
+    """How many tokens the model reads at once: learned after earlier replies, else asked of Ollama ('ollama ps'),
+    else Ollama's usual default. None for other backends (they don't say)."""
+    key = (backend["id"], model)
+    if key in MODEL_CONTEXT:
+        return MODEL_CONTEXT[key]
+    if backend.get("kind") != "ollama":
+        return None
+    loaded = ollama_loaded(backend, model) or {}
+    ctx = loaded.get("context_length")
+    if isinstance(ctx, int) and ctx > 0:
+        MODEL_CONTEXT[key] = ctx
+        return ctx
+    return SMALL_CONTEXT
+
+
+def help_budget(context, history_chars, most):
+    """Characters of help excerpts that fit: the model's context less room for its answer (thinking included), the
+    rule text and the conversation, at about 3.2 characters a token. At least 2,500, at most `most`."""
+    if not context:
+        return most
+    room = (context - 2000) * 3.2 - 1200 - history_chars
+    return int(max(2500, min(most, room)))
+
+
+def app_help_note(question, budget=APP_HELP_BUDGET):
+    picked = [s for s in SupportDocs.pick(question, budget) if s[0] in ("Help page", "README.md")]
     excerpts = "\n\n".join(f"--- From {src} ---\n{body}" for src, body, _, _ in picked)
     return APP_HELP_NOTE.format(excerpts=excerpts or "(No excerpts matched this question.)")
 
 
-def support_note(question):
-    excerpts = "\n\n".join(f"--- From {src} ---\n{body}" for src, body, _, _ in SupportDocs.pick(question))
+def support_note(question, budget=SUPPORT_BUDGET):
+    excerpts = "\n\n".join(f"--- From {src} ---\n{body}" for src, body, _, _ in SupportDocs.pick(question, budget))
     return SUPPORT_NOTE.format(version=VERSION, excerpts=excerpts or "(No excerpts matched this question.)")
 
 
@@ -4143,15 +4172,15 @@ APP_NOTE = (
     "date and time it was sent; use them for anything about today, now or dates, and don't repeat them back unasked.")
 
 
-def system_message(store, chat, use_web, memories=(), machine="", offer_memory=False, question=""):
+def system_message(store, chat, use_web, memories=(), machine="", offer_memory=False, question="", budget=None):
     """Everything the model should know before the conversation, as ONE system message: many model
     templates (Ollama's Qwen template among them) only use the first system message. It always starts with
     APP_NOTE, so small models don't claim to save or store things."""
     parts = [APP_NOTE]
     if chat.get("kind") == "support":       # Ask Hearthvault: its own help, documents and code, for this question
-        parts.append(support_note(question))
+        parts.append(support_note(question, budget or SUPPORT_BUDGET))
     elif asks_about_app(question):           # a question about the app in an ordinary chat: give it the Help too
-        parts.append(app_help_note(question))
+        parts.append(app_help_note(question, min(budget or APP_HELP_BUDGET, APP_HELP_BUDGET)))
     for label, text in system_prompts(store, chat):
         parts.append(text.strip() if label == "all chats" else CHAT_PROMPT_INTRO + "\n\n" + text.strip())
     if use_web:
@@ -6012,11 +6041,19 @@ class Handler(BaseHTTPRequestHandler):
         users = [m for m in chat["messages"] if m["role"] == "user"]
         asked = " ".join(m["content"] for m in users[-2:]) if chat.get("kind") == "support" else (
             users[-1]["content"] if users else "")
-        system_text = system_message(self.store, chat, use_web, recalled, machine, offer_memory, asked)
-        if system_text:
-            history.append({"role": "system", "content": system_text})
         kept = [m for m in chat["messages"]
                 if m["status"] != "error" and m["role"] in ("user", "assistant") and m["id"] > chat["fresh_from"]]
+        support = chat.get("kind") == "support"
+        if support:                # Ask Hearthvault: questions stand on their own, so only the last exchange goes along
+            kept = kept[-3:] if len(kept) >= 3 and kept[-1]["role"] == "user" else kept[-1:]
+        budget = None
+        context = None
+        if support or asks_about_app(asked):
+            context = model_context(backend, chat["model"])
+            budget = help_budget(context, sum(len(m["content"]) for m in kept), SUPPORT_BUDGET if support else APP_HELP_BUDGET)
+        system_text = system_message(self.store, chat, use_web, recalled, machine, offer_memory, asked, budget)
+        if system_text:
+            history.append({"role": "system", "content": system_text})
         sent_atts = self.store.attachments_for([m["id"] for m in kept if m.get("attachments")], with_text=True)
         has_images = any(a["kind"] == "image" for v in sent_atts.values() for a in v)
         images_ok = has_images and model_reads_images(backend, chat["model"]) is not False
@@ -6056,6 +6093,11 @@ class Handler(BaseHTTPRequestHandler):
         send_event({"type": "start", "chat": {k: chat[k] for k in ("id", "title")}, "user_message": user_msg})
 
         texts, thinking, tools_done, notes = [], [], [], []
+        if support and context and context < 8192:
+            notes.append(f"This model reads only {context:,} tokens at once, so Ask Hearthvault could send it only a little "
+                         "of its help. For better answers, raise the context length in Ollama's settings (16k suits an 8 to "
+                         "12 GB graphics card) or pick a model on a bigger backend.")
+            send_event({"type": "note", "text": notes[-1]})
         if chat.get("kind") != "support" and asks_about_app(asked):
             notes.append("Questions about Hearthvault itself get better answers in Ask Hearthvault, pinned at the "
                          "top of the chat list, or on the Help page.")
@@ -6331,6 +6373,8 @@ class Handler(BaseHTTPRequestHandler):
         loaded = ollama_loaded(backend, chat["model"]) if status != "error" else None
         gpu = ollama_gpu_percent(backend, chat["model"], loaded or {})
         context = (loaded or {}).get("context_length")
+        if isinstance(context, int) and context > 0:
+            MODEL_CONTEXT[(backend["id"], chat["model"])] = context
         if isinstance(context, int) and context > 0 and largest_prompt >= context * 0.97:
             notes.append(f"The conversation{' and its attached files' if sent_atts else ''} filled all "
                          f"{context:,} tokens the model can read at once, so it didn't see all of it. Start fresh, "

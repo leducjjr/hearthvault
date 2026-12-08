@@ -178,7 +178,10 @@ complete.
    and `app.js` from the program folder, picked by `memory_words` overlap weighted by rarity. That's why `$Files`/`FILES`
    in the installers include README.md, CHANGELOG.md and docs/ROADMAP.md. In ordinary chats, `asks_about_app`
    (`APP_QUESTION`) adds `app_help_note` (Help/README excerpts, `APP_HELP_BUDGET`) to the system message and a `note`
-   event with `ask_hearthvault` (the page's `askHearthvaultButton`, `S.prefill` in `openChat`).
+   event with `ask_hearthvault` (the page's `askHearthvaultButton`, `S.prefill` in `openChat`; saved answers that start
+   with the note get the button in their footer). Excerpts are sized by `help_budget(model_context(...))`
+   (`MODEL_CONTEXT` learned from `ollama ps`, else `SMALL_CONTEXT` 4096 for Ollama); Ask Hearthvault sends only the
+   last exchange plus the new question.
 2c. **System prompts**: `system_prompts(store, chat)` gives the all-chats prompt (setting
    `global_system_prompt`, unless the chat's `use_global` is 0) then the chat's own; used by
    `api_send` and both exports. `default_system_prompt` is obsolete (moved once, see `Store.__init__`).
