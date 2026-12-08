@@ -251,7 +251,11 @@ no outside requests, by design. **At each release, add it to "What's new"** (new
 Custom domain **hearthvault.org** (Bluehost DNS: A records to GitHub Pages, `www` CNAME to leducjjr.github.io;
 `docs/CNAME` holds the name). Feedback: Issues with forms (`.github/ISSUE_TEMPLATE/`, blank issues off),
 Discussions (categories Q&A, Prompts, Models and hardware; forms in `.github/DISCUSSION_TEMPLATE/`, named by
-category slug), `SECURITY.md` (private reporting), `CONTRIBUTING.md`. Every channel warns that posts are public.
+category slug), `SECURITY.md` (private reporting), `CONTRIBUTING.md`. Every channel warns that posts are public. **The `// Copy buttons`
+script in `docs/index.html` is the master copy** for the owner's sites: exportiphonemessages.org
+(`leducjjr/export-iphone-messages`) uses it word for word. Change it here first, then tell the owner so the other
+repo's session copies the block again (clipboard API on secure pages, else `execCommand('copy')` on the selected
+command, else leave it selected and say Press Ctrl+C / ⌘C).
 
 ## Roadmap
 
