@@ -4,6 +4,9 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+- PDF reading: pages from Word and InDesign PDFs that came out empty or garbled are now read (fonts written
+  with two-byte character maps, and the font being restored after a nested drawing). Small-capital headings
+  read as written, and justified text no longer splits words ("cu rrently").
 - The model picker's list starts each entry with the model's name (Edge showed only the size and type).
 - Settings → Home hub lists the PC's name address first (for example `http://office-pc:8780`): it keeps
   working when the router gives the PC a different IP address. A device paired at one address isn't paired

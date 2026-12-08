@@ -277,6 +277,28 @@ def make_pdf(lines, compress=False, encrypt=False):
     return bytes(out)
 
 
+def make_raw_pdf(content, fonts):
+    """A one-page PDF from a content stream and font objects ({"F1": b"<< ... >>", ...}; a font may use
+    "STREAM:" + bytes for a ToUnicode map, given as (dict, cmap bytes))."""
+    objs, names = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", None], {}
+    for name, font in fonts.items():
+        if isinstance(font, tuple):        # (font dict with %d for its map, ToUnicode map)
+            objs.append(b"<< /Length %d >>\nstream\n" % len(font[1]) + font[1] + b"\nendstream")
+            objs.append(font[0] % (len(objs)))
+        else:
+            objs.append(font)
+        names[name] = len(objs)
+    objs.append(b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream")
+    fonts_ref = b" ".join(b"/%s %d 0 R" % (n.encode(), i) for n, i in names.items())
+    objs[2] = (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << %s >> >> /Contents %d 0 R >>"
+               % (fonts_ref, len(objs)))
+    out = bytearray(b"%PDF-1.4\n")
+    for i, o in enumerate(objs, 1):
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\n%%%%EOF\n" % (len(objs) + 1)
+    return bytes(out)
+
+
 def make_docx(paragraphs):
     import io
     import zipfile
@@ -1347,6 +1369,24 @@ def run(tmp):
             check(False, f"a {what} PDF is explained, not read as nonsense")
         except app.DocumentError as e:
             check(any(w in str(e) for w in ("scanned", "locked", "damaged")), f"a {what} PDF is explained, not read as nonsense")
+    helv = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    shifted = b"<< /Type /Font /Subtype /Type1 /BaseFont /Odd /Encoding << /Differences [65 /Z] >> >>"
+    text, _ = app.pdf_text(make_raw_pdf(b"BT /F1 12 Tf 72 700 Td (Before) Tj ET q BT /F2 12 Tf 72 680 Td (A) Tj ET Q "
+                                        b"BT 72 660 Td (After A) Tj ET", {"F1": helv, "F2": shifted}))
+    check(text.split("\n")[1:] == ["Before", "Z", "After A"], "the PDF reader puts the font back after Q, as PDF does")
+    cmap = (b"begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 3 beginbfchar <0041> <0048> <0042> <0069> "
+            b"<0043> <0021> endbfchar endcmap")
+    text, _ = app.pdf_text(make_raw_pdf(b"BT /F1 12 Tf 72 700 Td (ABC) Tj ET",
+                                        {"F1": (b"<< /Type /Font /Subtype /TrueType /BaseFont /Arial /ToUnicode %d 0 R >>", cmap)}))
+    check(text.endswith("Hi!"), "a simple font's two-byte character map is read as one-byte codes (Word and InDesign PDFs)")
+    text, _ = app.pdf_text(make_raw_pdf(b"BT /F1 12 Tf 72 700 Td /Span <</ActualText <FEFF004E00610074007500720065>>> BDC "
+                                        b"(NATURE) Tj EMC ( of things) Tj ET", {"F1": helv}))
+    check(text.endswith("Nature of things"), "a span's own text (ActualText) is used in place of its glyphs (small caps)")
+    even = b"<< /Type /Font /Subtype /Type1 /BaseFont /Even /FirstChar 32 /LastChar 126 /Widths [%s] >>" % b" ".join([b"500"] * 95)
+    text, _ = app.pdf_text(make_raw_pdf(b"BT /F1 12 Tf 3 Tc 72 700 Td (cu) Tj 18 0 Td (rrently) Tj ET", {"F1": even}))
+    check(text.endswith("currently"), "letter spacing (Tc) doesn't split words in justified text")
+    text, _ = app.pdf_text(make_raw_pdf(b"BT /F1 12 Tf 72 700 Td (Keep) Tj 1 0 0 1 x y Tm (going) Tj ET", {"F1": helv}))
+    check("Keep" in text and "going" in text, "one odd instruction doesn't lose the rest of the page")
     check(app.docx_text(make_docx(["First paragraph", "Second &amp; last"])) == "First paragraph\nSecond & last",
           "Word (.docx) files are read paragraph by paragraph")
     check(app.plain_text("caf\u00e9".encode("utf-16")) == "caf\u00e9" and app.plain_text("caf\u00e9".encode("cp1252")) == "caf\u00e9",

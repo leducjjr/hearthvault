@@ -2171,7 +2171,6 @@ class _Pdf:
         fonts = self.get(resources, "Font") or {}
         xobjects = self.get(resources, "XObject") or {}
         lex, stack = _Lexer(data), []
-        font = None
         while True:
             save = lex.pos
             t = lex.token()
@@ -2179,58 +2178,76 @@ class _Pdf:
                 break
             if isinstance(t, _Kw):
                 op = str(t)
-                if op == "BI":                       # inline picture: skip its bytes
-                    m = re.compile(rb"\sID\s").search(data, lex.pos)
-                    e = re.compile(rb"\sEI(?=[\s/]|$)").search(data, m.end() if m else lex.pos)
-                    lex.pos = e.end() if e else len(data)
-                elif op in ("true", "false", "null"):
-                    stack.append(None)
-                    continue
-                elif op == "BT":
-                    w.begin_text()
-                elif op == "Tf" and len(stack) >= 2:
-                    font_ref = fonts.get(str(stack[-2])) if isinstance(fonts, dict) else None
-                    font = self.font_decoder(font_ref) if font_ref is not None else None
-                    w.font_size = abs(stack[-1]) if isinstance(stack[-1], (int, float)) else w.font_size
-                elif op == "Tm" and len(stack) >= 6:
-                    w.set_matrix([x if isinstance(x, (int, float)) else 0 for x in stack[-6:]])
-                elif op in ("Td", "TD") and len(stack) >= 2:
-                    tx, ty = (x if isinstance(x, (int, float)) else 0 for x in stack[-2:])
-                    if op == "TD":
-                        w.leading = -ty
-                    w.move(tx, ty)
-                elif op == "TL" and stack:
-                    w.leading = stack[-1] if isinstance(stack[-1], (int, float)) else w.leading
-                elif op == "T*":
-                    w.move(0, -w.leading)
-                elif op in ("Tj", "'", '"') and stack:
-                    if op != "Tj":
+                try:
+                    if op == "BI":                       # inline picture: skip its bytes
+                        m = re.compile(rb"\sID\s").search(data, lex.pos)
+                        e = re.compile(rb"\sEI(?=[\s/]|$)").search(data, m.end() if m else lex.pos)
+                        lex.pos = e.end() if e else len(data)
+                    elif op in ("true", "false", "null"):
+                        stack.append(None)
+                        continue
+                    elif op == "BT":
+                        w.begin_text()
+                    elif op == "Tf" and len(stack) >= 2:
+                        font_ref = fonts.get(str(stack[-2])) if isinstance(fonts, dict) else None
+                        w.font = self.font_decoder(font_ref) if font_ref is not None else None
+                        w.font_size = abs(stack[-1]) if isinstance(stack[-1], (int, float)) else w.font_size
+                    elif op == "Tm" and len(stack) >= 6:
+                        w.set_matrix([x if isinstance(x, (int, float)) else 0 for x in stack[-6:]])
+                    elif op in ("Td", "TD") and len(stack) >= 2:
+                        tx, ty = (x if isinstance(x, (int, float)) else 0 for x in stack[-2:])
+                        if op == "TD":
+                            w.leading = -ty
+                        w.move(tx, ty)
+                    elif op == "TL" and stack:
+                        w.leading = stack[-1] if isinstance(stack[-1], (int, float)) else w.leading
+                    elif op == "T*":
                         w.move(0, -w.leading)
-                    if isinstance(stack[-1], bytes):
-                        w.write(*(font or _PLAIN_FONT).decode(stack[-1]))
-                elif op == "TJ" and stack and isinstance(stack[-1], list):
-                    for item in stack[-1]:
-                        if isinstance(item, bytes):
-                            w.write(*(font or _PLAIN_FONT).decode(item))
-                        elif isinstance(item, (int, float)):
-                            w.advance(-item)
-                elif op == "Tz" and stack and isinstance(stack[-1], (int, float)):
-                    w.hscale = stack[-1] / 100
-                elif op == "q":
-                    w.push()
-                elif op == "Q":
-                    w.pop()
-                elif op == "cm" and len(stack) >= 6:
-                    w.concat([x if isinstance(x, (int, float)) else 0 for x in stack[-6:]])
-                elif op == "Do" and stack and isinstance(xobjects, dict):
-                    xo = self.resolve(xobjects.get(str(stack[-1])))
-                    if isinstance(xo, _Stream) and xo.dict.get("Subtype") == "Form":
+                    elif op in ("Tj", "'", '"') and stack:
+                        if op != "Tj":
+                            w.move(0, -w.leading)
+                        if op == '"' and len(stack) >= 3:
+                            w.word_space, w.char_space = (x if isinstance(x, (int, float)) else 0 for x in stack[-3:-1])
+                        if isinstance(stack[-1], bytes):
+                            w.write(*(w.font or _PLAIN_FONT).decode(stack[-1]))
+                    elif op == "TJ" and stack and isinstance(stack[-1], list):
+                        for item in stack[-1]:
+                            if isinstance(item, bytes):
+                                w.write(*(w.font or _PLAIN_FONT).decode(item))
+                            elif isinstance(item, (int, float)):
+                                w.advance(-item)
+                    elif op == "BDC" and stack:
+                        props = stack[-1]
+                        if isinstance(props, _Name):
+                            props = self.resolve((self.get(resources, "Properties") or {}).get(str(props)))
+                        w.begin_mark(props)
+                    elif op == "BMC":
+                        w.begin_mark(None)
+                    elif op == "EMC":
+                        w.end_mark()
+                    elif op in ("Tc", "Tw") and stack and isinstance(stack[-1], (int, float)):
+                        setattr(w, "char_space" if op == "Tc" else "word_space", stack[-1])
+                    elif op == "Tz" and stack and isinstance(stack[-1], (int, float)):
+                        w.hscale = stack[-1] / 100
+                    elif op == "q":
                         w.push()
-                        matrix = self.get(xo, "Matrix")
-                        if isinstance(matrix, list) and len(matrix) == 6:
-                            w.concat([x if isinstance(x, (int, float)) else 0 for x in matrix])
-                        self.run_content(self.decode(xo), self.get(xo, "Resources") or resources, w, depth + 1)
+                    elif op == "Q":
                         w.pop()
+                    elif op == "cm" and len(stack) >= 6:
+                        w.concat([x if isinstance(x, (int, float)) else 0 for x in stack[-6:]])
+                    elif op == "Do" and stack and isinstance(xobjects, dict):
+                        xo = self.resolve(xobjects.get(str(stack[-1])))
+                        if isinstance(xo, _Stream) and xo.dict.get("Subtype") == "Form":
+                            w.push()
+                            matrix = self.get(xo, "Matrix")
+                            if isinstance(matrix, list) and len(matrix) == 6:
+                                w.concat([x if isinstance(x, (int, float)) else 0 for x in matrix])
+                            self.run_content(self.decode(xo), self.get(xo, "Resources") or resources, w, depth + 1)
+                            w.pop()
+                except DocumentError:
+                    raise
+                except (ValueError, TypeError, IndexError, KeyError, AttributeError, ZeroDivisionError, OverflowError):
+                    pass        # one odd instruction: skip it and keep the rest of the page
                 stack = []
             else:
                 lex.pos = save
@@ -2248,6 +2265,10 @@ class _TextWriter:
     def __init__(self):
         self.lines, self.line = [], []
         self.font_size, self.leading, self.hscale = 10.0, 0.0, 1.0
+        self.font = None
+        self.char_space = self.word_space = 0.0     # Tc and Tw
+        self.marks = []             # marked content: True where a span gives its own text (ActualText)
+        self.actual = None          # that text, written in place of the span's first glyphs
         self.tm = [1, 0, 0, 1, 0, 0]
         self.lm = [1, 0, 0, 1, 0, 0]
         self.ctm = [1, 0, 0, 1, 0, 0]
@@ -2261,12 +2282,14 @@ class _TextWriter:
         A, B, C, D, E, F = n
         return [a * A + b * C, a * B + b * D, c * A + d * C, c * B + d * D, e * A + f * C + E, e * B + f * D + F]
 
-    def push(self):
-        self.saved.append(list(self.ctm))
+    def push(self):         # q: the font is part of what Q puts back
+        self.saved.append((list(self.ctm), self.font, self.font_size, self.hscale, self.leading,
+                           self.char_space, self.word_space))
 
     def pop(self):
         if self.saved:
-            self.ctm = self.saved.pop()
+            (self.ctm, self.font, self.font_size, self.hscale, self.leading,
+             self.char_space, self.word_space) = self.saved.pop()
 
     def concat(self, m):
         self.ctm = self.mul(m, self.ctm)
@@ -2292,11 +2315,27 @@ class _TextWriter:
         if self.line and not self.line[-1].endswith((" ", "\n")):
             self.line.append(" ")
 
-    def advance(self, units):
-        """Moves along the line by a width in thousandths of the font size."""
-        self.tm = self.mul([1, 0, 0, 1, units / 1000 * self.font_size * self.hscale, 0], self.tm)
+    def advance(self, units, extra=0.0):
+        """Moves along the line by a width in thousandths of the font size (plus spacing in text units)."""
+        self.tm = self.mul([1, 0, 0, 1, (units / 1000 * self.font_size + extra) * self.hscale, 0], self.tm)
+
+    def begin_mark(self, props):
+        actual = props.get("ActualText") if isinstance(props, dict) else None
+        if isinstance(actual, bytes) and not any(self.marks):
+            self.actual = actual.decode("utf-16", "replace") if actual[:2] in (b"\xfe\xff", b"\xff\xfe") \
+                else actual.decode("latin-1")
+            self.marks.append(True)
+        else:
+            self.marks.append(False)
+
+    def end_mark(self):
+        if self.marks and self.marks.pop():
+            self.actual = None
 
     def write(self, text, width):
+        glyphs, spaces = len(text), text.count(" ")
+        if any(self.marks):         # inside a span with its own text: say that once, skip the glyphs
+            text, self.actual = (self.actual or ""), ""
         x, y, size = self.where()
         if text:
             if self.last_y is not None and abs(y - self.last_y) > max(1.0, size * 0.4):
@@ -2305,7 +2344,7 @@ class _TextWriter:
                 self.space()
             self.line.append(text)
             self.last_y = y
-        self.advance(width)
+        self.advance(width, glyphs * self.char_space + spaces * self.word_space)
         if text:
             self.x_end = self.where()[0]
 
@@ -2484,6 +2523,11 @@ class _FontDecoder:
                 else:
                     items.append(t)
         self.lengths = sorted(set(self.lengths)) or ([2] if self.two_byte else [1])
+        if not self.two_byte:
+            # A simple font's codes are always one byte, even when its map is written with two-byte numbers.
+            self.lengths = [1]
+            self.cmap = {bytes([int.from_bytes(k, "big")]): v for k, v in self.cmap.items()
+                         if int.from_bytes(k, "big") < 256}
 
     def decode(self, raw):
         """(text, width in thousandths of the font size) of a string's bytes."""
@@ -2513,6 +2557,8 @@ class _FontDecoder:
     def _simple(self, b):
         if b in self.diffs:
             return self.diffs[b]
+        if b > 255:         # a two-byte code the font's map doesn't cover
+            return ""
         return bytes([b]).decode(self.codec, "replace").replace("�", "")
 
 
