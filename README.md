@@ -285,6 +285,22 @@ and only after you click Allow) are listed in **Settings → Outbound requests**
 Private search lives in `data\searxng` (Settings shows the folder) and can be removed there with one
 click.
 
+## What Hearthvault sends, and when
+
+Hearthvault sends nothing about you to us: no accounts, analytics, crash reports or automatic update checks.
+Only these leave the PC, and each starts with something you do:
+
+- **Your messages**, to the backend you pick (Ollama on this PC never leaves it; an internet backend shows an
+  orange **Internet** badge).
+- **Web searches and page reads**, only in chats with Web on and after you click Allow (or straight away for
+  your trusted sites). Private search passes the words to search engines, without your name, chats or memories.
+- **Model downloads** from the Ollama library, when you click Download.
+- **Private search setup** (SearXNG from GitHub, its parts from pypi.org), when you click Install.
+- **Home hub** traffic inside your home network, if you turn the hub on and pair devices.
+
+All of these except your chats with a backend are listed in **Settings → Outbound requests**, including
+declined ones ("not sent").
+
 ## Command-line options
 
 ```

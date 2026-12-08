@@ -414,6 +414,28 @@
           <b>Settings → Outbound requests</b>.</li>
         <li>Nothing is saved to memory without you. API keys never reach the page or exports.</li>
       </ul>
+      <h3 id="help-sends">What Hearthvault sends, and when</h3>
+      <p>Hearthvault sends nothing about you to us. It has no accounts, analytics, crash reports or automatic
+        update checks. These are the only things that leave this PC, and each one starts with something you do:</p>
+      <ul>
+        <li><b>Your messages, to the backend you pick.</b> Ollama on this PC never leaves it. A backend on another
+          computer gets the chat over your home network; a backend on the internet (orange <b>Internet</b> badge)
+          gets it over the internet, under that service's own rules.</li>
+        <li><b>Web searches</b>, only in chats with Web on and only after you click Allow. Private search passes the
+          words to search engines such as DuckDuckGo or Bing, without your name, chats or memories.
+          <b>Test search</b> in Settings sends the words you type there.</li>
+        <li><b>Web pages read</b>, after you click Allow, or straight away for sites you put on your trusted list.
+          Only the page address is asked for; nothing from your chat goes with it.</li>
+        <li><b>Model downloads</b>, when you click Download in Settings → Models (Ollama fetches them from its
+          library).</li>
+        <li><b>Private search setup</b>, when you click Install: the SearXNG program from GitHub and its parts from
+          pypi.org.</li>
+        <li><b>Home hub</b>, if you turn it on: other computers in your home talk to this one, and only after you
+          pair them. A linked PC connects to the hub only when you click.</li>
+      </ul>
+      <p>Everything in this list except your chats with a backend is recorded in <b>Settings → Outbound
+        requests</b>, with the time, where it went and whether it worked. Requests you declined are listed too, as
+        "not sent". The code is open: anyone can check these claims in <code>hearthvault.py</code>.</p>
     </article>
 
     <article class="help" id="help-trouble">

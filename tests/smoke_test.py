@@ -1566,6 +1566,8 @@ def run(tmp):
 
     print("\nHelp page")
     page_html = (Path(app.__file__).parent / "web" / "index.html").read_text("utf-8")
+    check('id="help-sends"' in page_html and "phones home" not in page_html
+          and "Outbound requests" in page_html, "Help explains what Hearthvault sends")
     words = re.findall(r"<code>([^<]+)</code>", page_html.split('class="helpwords"')[1].split("</p>")[0])
     check(len(words) >= 8 and all(app.REMEMBER_WORDS.search(w.replace("&#39;", "'")) for w in words),
           "every 'remember' phrase listed in Help really makes a chat offer to save a memory")
