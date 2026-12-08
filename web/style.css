@@ -67,6 +67,8 @@ label.check input { width: auto; margin: 0; }
 /* Sidebar */
 #side { background: var(--bg2); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 12px; gap: 10px; min-height: 0; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; }
+.brandver { font-size: 12px; font-weight: 400; color: var(--muted); text-decoration: none; align-self: flex-end; margin-bottom: 2px; }
+.brandver:hover { color: var(--accent); text-decoration: underline; }
 #chatList { flex: 1; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
 .group { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 4px 4px; }
 .chatitem { display: block; padding: 7px 10px; border-radius: 8px; color: var(--fg); text-decoration: none;

@@ -314,6 +314,9 @@ async function loadState() {
   }
   document.documentElement.dataset.theme = S.settings.theme || 'auto';
   $('#aboutLine').textContent = `Hearthvault ${st.version}. MIT license.`;
+  const ver = $('#brandVersion');                   // the running version, beside the name
+  ver.textContent = st.version; ver.hidden = false;
+  ver.title = `Hearthvault ${st.version}${S.remote ? ' on the hub' : ''}. Click for Help.`;
   showUpdateState(st);
 }
 

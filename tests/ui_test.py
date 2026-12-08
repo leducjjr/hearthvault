@@ -475,6 +475,7 @@ def main():
             page.uncheck("#exCheck")
             check(page.inner_text("#exDownload") == "Download", "with the check unticked, Download downloads straight away")
             store.delete_chat(pid)
+            check(page.inner_text("#brandVersion") == app.VERSION, "the sidebar shows the running version")
             # Ask Hearthvault: pinned, explained, no Delete button
             sup_id = next(c["id"] for c in store.chats() if c.get("kind") == "support")
             page.goto(f"http://127.0.0.1:{port}/#/chat/{sup_id}")
