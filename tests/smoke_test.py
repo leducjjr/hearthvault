@@ -1601,6 +1601,7 @@ def run(tmp):
           and "search the Help page" in ev[-1]["message"]["content"],
           "a question about the app gets the Help excerpts and a note pointing to the Help search")
     check(sum(1 for m in FakeAI.seen[-1]["messages"] if m["role"] == "system") == 1, "...and still only one system message")
+    check(app.asks_about_app("How do i get help in this system?"), "'in this system' counts as a question about the app")
     c.stream(ordinary["id"], {"content": "What is the capital of France?"})
     sys_text = FakeAI.seen[-1]["messages"][0]["content"]
     check("asked about the Hearthvault app itself" not in sys_text and "Don't guess how Hearthvault itself works" in sys_text,

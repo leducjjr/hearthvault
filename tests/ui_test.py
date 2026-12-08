@@ -499,6 +499,10 @@ def main():
             page.fill("#helpSearch", "switch to LM Studio")
             first = page.inner_text("#helpResults .helphit >> nth=0")
             check("Backends" in first or "LM Studio" in first, "Help search finds how to switch to LM Studio")
+            page.fill("#helpSearch", "same question different answer")
+            hit = page.inner_text("#helpResults .helphit >> nth=0")
+            check("Why the same question" in hit and hit.count("Why the same question") == 1,
+                  "a result under a heading doesn't repeat the heading in its text")
             page.fill("#helpSearch", "pair the laptop with a code")
             check("Home hub" in page.inner_text("#helpResults"), "...and how to pair a device")
             page.click("#helpResults .helphit >> nth=0")

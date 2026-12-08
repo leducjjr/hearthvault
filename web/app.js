@@ -1579,7 +1579,7 @@ function loadHelpSections() {
     for (const node of art.children) {
       if (node.tagName === 'H2') continue;
       if (node.tagName === 'H3') {
-        cur = { title: topic + ' › ' + node.textContent.trim(), at: node, text: node.textContent + ' ' };
+        cur = { title: topic + ' › ' + node.textContent.trim(), at: node, text: '' };
         parts.push(cur);
       } else cur.text += node.textContent + ' ';
     }

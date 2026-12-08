@@ -4147,7 +4147,7 @@ class HelpDocs:
 
 
 APP_QUESTION = re.compile(
-    r"(?i)\b(?:hearthvault|this app|the app|this program|in the app)\b"
+    r"(?i)\b(?:hearthvault|this app|the app|this program|in the app|this system|this tool)\b"
     r"|\b(?:where|how)\s+(?:do|can|would|should|to)\s+(?:i|you|we)?\s*\b.*\b(?:click|button|settings?|export|pair|join|"
     r"home hub|backends?|memor(?:y|ies)|install|update|start fresh|regenerate|system prompt|web search)\b")
 APP_HELP_NOTE = ("The user asked about the Hearthvault app itself. Answer only from these excerpts of its own Help and "
