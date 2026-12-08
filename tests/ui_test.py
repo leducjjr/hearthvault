@@ -499,6 +499,22 @@ def main():
             page.fill("#helpSearch", "switch to LM Studio")
             first = page.inner_text("#helpResults .helphit >> nth=0")
             check("Backends" in first or "LM Studio" in first, "Help search finds how to switch to LM Studio")
+            # a search result from before Start fresh: the folded messages open and show it
+            fc = store.create_chat({"backend_id": store.backends()[0]["id"], "model": "qwen3.5:9b", "title": "Folded"})
+            fc = fc["id"] if isinstance(fc, dict) else fc
+            old_mid = store.add_message(fc, "user", "Where is the spare key kept?")
+            store.add_message(fc, "assistant", "Under the blue pot.")
+            store.start_fresh(fc)
+            store.add_message(fc, "user", "Something newer")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/{fc}/m{old_mid}")
+            page.wait_for_selector(f"#m{old_mid}", state="visible")
+            check(page.evaluate("document.querySelector('details.earlier').open"),
+                  "a search result from before Start fresh opens the earlier messages and shows it")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/{fc}/m999999")
+            page.wait_for_selector("#toast:not([hidden])")
+            check("no longer in this chat" in page.inner_text("#toast"), "...and a deleted one says so")
+            store.delete_chat(fc)
+            page.goto(f"http://127.0.0.1:{port}/#/help")
             page.fill("#helpSearch", "same question different answer")
             hit = page.inner_text("#helpResults .helphit >> nth=0")
             check("Why the same question" in hit and hit.count("Why the same question") == 1,

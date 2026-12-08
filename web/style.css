@@ -147,6 +147,8 @@ label.inline input { width: auto; display: inline-block; margin: 0; }
 .dl .bad { color: var(--danger); }
 details.earlier { margin: 4px 0 8px; border: 1px dashed var(--line); border-radius: 8px; padding: 6px 10px; }
 details.earlier > summary { cursor: pointer; color: var(--muted); font-size: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+details.earlier > summary::before { content: "▸"; display: inline-block; transition: transform .15s; }
+details.earlier[open] > summary::before { transform: rotate(90deg); }
 .freshline { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin: 10px 0; }
 .freshline::before, .freshline::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .small-note { font-size: 13px; margin: 4px 0 10px; }

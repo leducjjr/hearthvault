@@ -379,7 +379,11 @@ async function openChat(id, focusMsg) {
   await drawPickers();
   if (focusMsg) {
     const m = document.getElementById('m' + focusMsg);
-    if (m) { m.scrollIntoView({ block: 'center' }); m.classList.add('flash'); }
+    if (m) {
+      const fold = m.closest('details.earlier');
+      if (fold) fold.open = true;          // a message from before Start fresh: show the earlier messages
+      m.scrollIntoView({ block: 'center' }); m.classList.add('flash');
+    } else toast('That message is no longer in this chat (it was deleted).', true);
   }
   $('#input').focus();
 }
@@ -801,7 +805,7 @@ function drawMessages() {
         } catch (err) { toast(err.message, true); }
       }); } }, 'Delete them');
     box.append(el('details', { class: 'earlier' },
-      el('summary', {}, `Earlier messages (${earlier.length}): not sent to the model`, undo, del),
+      el('summary', { title: 'Click to show or hide them' }, `Earlier messages (${earlier.length}): not sent to the model`, undo, del),
       ...earlier.map(messageEl)));
     box.append(el('div', { class: 'freshline' }, 'Fresh start'));
     if (!later.length) {
