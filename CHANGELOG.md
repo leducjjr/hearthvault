@@ -4,6 +4,9 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+- A new chat with no model picked starts with the default model (Settings → Defaults for new chats; on a paired
+  device, the hub's), else the model of the most recent chat on that backend, else the first one. Newly paired
+  devices no longer start with an empty Model box.
 - The "waiting to join" page now shows with Hearthvault's look and logo (it was plain, unstyled text).
 - Settings → Home hub: a ticked device no longer unticks itself after a few seconds (the section's regular
   refresh redrew the list; now it leaves the list alone unless the devices change).

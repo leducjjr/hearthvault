@@ -454,8 +454,18 @@ async function drawPickers() {
   if (S.modelErr[b.id]) setStatus(S.modelErr[b.id], true);
   else setStatus(`${b.name}: ${models.length} ${models.length === 1 ? 'model' : 'models'} available` +
     (models.length ? '' : '. Download one first, for example in PowerShell: ollama pull qwen3.5:9b'));
-  if (!c.model && models.length === 1) await setModel(models[0].id);
+  if (!c.model && models.length) await setModel(startingModel(b.id, models));
   showModelInfo();
+}
+
+// The model a chat starts with when none is set: the default model (Settings, Defaults for new chats; on a paired
+// device, the hub's), else the model of the most recent chat on this backend, else the first one.
+function startingModel(backendId, models) {
+  const have = id => id && models.some(m => m.id === id);
+  if (have(S.settings.default_model)) return S.settings.default_model;
+  const recent = (S.chats || []).filter(ch => ch.backend_id === backendId && have(ch.model))
+    .sort((x, y) => (y.updated || '').localeCompare(x.updated || ''))[0];
+  return recent ? recent.model : models[0].id;
 }
 
 function showModelInfo() {

@@ -290,6 +290,8 @@ def main():
             page.click("#hubJoins button.primary")
             other.wait_for_selector("#remoteLine:not([hidden])", timeout=15000)
             check(True, "after Approve, the waiting device opens Hearthvault by itself")
+            other.wait_for_function("document.querySelector('#modelInp').value !== ''", timeout=10000)
+            check(True, "a newly paired device's first chat starts with a model already picked: " + other.input_value("#modelInp"))
             check(f"(Hearthvault {app.VERSION})" in other.inner_text("#remoteLine"), "a paired device shows the hub's version")
             other.wait_for_function("document.querySelector('#backendInp').value !== ''")
             check("hub PC" in other.input_value("#backendInp") and "this PC" not in other.input_value("#backendInp"),
