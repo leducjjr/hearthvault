@@ -316,6 +316,16 @@ def main():
             page.goto(f"http://127.0.0.1:{port}/#/memories")
             page.wait_for_selector("#memTable table")
             check("This computer is called" in page.inner_text("#memMachine"), "the Memories screen names this computer")
+            page.click("#memPcBtn")
+            page.wait_for_function("document.querySelector('#memTable').innerText.includes('GB RAM')")
+            check("PC details" in page.inner_text("#memTable") and "Details of" in page.inner_text("#toast"),
+                  "Fill in this PC's details adds this computer's details to the list")
+            page.evaluate("""async () => { const r = await fetch('/api/memories'); const d = await r.json();
+                const ids = d.memories.filter(m => m.uid.startsWith('pc-')).map(m => m.id);
+                await fetch('/api/memories/delete', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                  body: JSON.stringify({ids})}); }""")
+            page.reload()
+            page.wait_for_selector("#memTable table")
             page.fill("#memText", "We live in Springfield.")
             page.check("#memAlways")
             page.click("#memSave")

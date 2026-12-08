@@ -124,7 +124,9 @@ complete.
    `recall_memories` (all `always` ones, then the top `MEMORY_RECALL` by simple stemmed-word overlap
    weighted by rarity; machine memories only for this machine or when the question names it),
    `memory_block`, `MEMORY_TOOL` / `MEMORY_NOTE` / `REMEMBER_WORDS`, `memories_markdown`, `memories_json`
-   (kind `hearthvault-memories`). Routes `/api/memories` (GET, POST), `/api/memories/<id>` (PATCH),
+   (kind `hearthvault-memories`). `computer_memories` (`os_description`, `cpu_description`, `drive_sizes`,
+   `ollama_version`, `detect_hardware`) makes the standard PC-detail memories with fixed uids `pc-<name>-hardware|role|drives`,
+   saved by `Store.set_memory` (source `system`) via `POST /api/memories/computer`. Routes `/api/memories` (GET, POST), `/api/memories/<id>` (PATCH),
    `/api/memories/delete`, `/api/memories/export?ids=&format=json|md`, `/api/memories/import`.
    `NO_TOOL_MODELS` remembers models that refused tools; `api_send` only accepts calls for tools it offered.
 2b. **Web search**: `TOOLS`, `WEB_NOTE` (today's date, use sparingly, untrusted data, cite

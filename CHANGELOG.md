@@ -4,6 +4,9 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+- **Memories → Fill in this PC's details**: adds standard memories about the computer (system version,
+  processor, RAM, graphics card and its memory, role and Ollama version, drives), the same way on every PC.
+  Clicking it again updates them instead of adding copies. On a paired device it fills in the hub PC's details.
 - PDF reading: pages from Word and InDesign PDFs that came out empty or garbled are now read (fonts written
   with two-byte character maps, and the font being restored after a nested drawing). Small-capital headings
   read as written, and justified text no longer splits words ("cu rrently").

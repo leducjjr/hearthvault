@@ -1352,6 +1352,22 @@ def run(tmp):
     st, r = c.req("POST", "/api/settings/import", exported)
     check(st == 200 and r["backends_added"] == 0, "the page can import a settings file")
 
+    print("\nThis PC's details as memories")
+    st, r = c.req("POST", "/api/memories/computer", {})
+    name = r["computer"]
+    texts = {m["uid"].rsplit("-", 1)[1]: m for m in r["memories"]}
+    check(st == 200 and r["added"] == len(r["memories"]) >= 2 and texts["hardware"]["text"].startswith(name + ": ")
+          and "GB RAM" in texts["hardware"]["text"], "Fill in this PC's details adds standard memories about this computer")
+    check(all(m["scope"] == "machine" and m["about"] == name for m in r["memories"]) and texts["hardware"]["always"] == 1
+          and texts.get("drives", {"always": 0})["always"] == 0, "...about this computer, the hardware one always used")
+    st, r2 = c.req("POST", "/api/memories/computer", {})
+    check(r2["added"] == 0 and r2["unchanged"] == len(r["memories"]), "doing it again updates them instead of adding copies")
+    st, mems = c.req("GET", "/api/memories")
+    mine = [m for m in mems["memories"] if m["uid"].startswith("pc-")]
+    check(len(mine) == len(r["memories"]) and all(m["source"] == "system" for m in mine), "...and they're marked as PC details")
+    c.req("POST", "/api/memories/delete", {"ids": [m["id"] for m in mine]})
+    check(app.os_description() and app.cpu_description(), "the system and processor are described")
+
     print("\nAttachments: pictures and documents")
     import base64
     b64 = lambda b: base64.b64encode(b).decode()

@@ -28,6 +28,7 @@ from html import escape as html_escape, unescape as html_unescape
 import json
 import math
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -478,6 +479,23 @@ class Store:
                 (secrets.token_hex(12), m["text"], m["scope"], m["about"], m["always"], source, chat_id, t, t, machine, machine))
             return cur.lastrowid
 
+    def set_memory(self, uid, data, machine, source="system"):
+        """Adds or replaces the memory with this uid (used for the computer details, so running it again updates
+        them instead of adding copies). Returns "added", "updated" or "unchanged"."""
+        m = clean_memory(data, machine)
+        t = now()
+        with self.connect() as c:
+            old = c.execute("SELECT * FROM memories WHERE uid=?", (uid,)).fetchone()
+            if old and (old["text"], old["scope"], old["about"], old["always"]) == (m["text"], m["scope"], m["about"], m["always"]):
+                return "unchanged"
+            if old:
+                c.execute("UPDATE memories SET text=?, scope=?, about=?, always=?, updated=?, updated_on=? WHERE uid=?",
+                          (m["text"], m["scope"], m["about"], m["always"], t, machine, uid))
+                return "updated"
+            c.execute("INSERT INTO memories(uid, text, scope, about, always, source, created, updated, created_on, updated_on) "
+                      "VALUES(?,?,?,?,?,?,?,?,?,?)", (uid, m["text"], m["scope"], m["about"], m["always"], source, t, t, machine, machine))
+            return "added"
+
     def update_memory(self, mem_id, data, machine):
         old = self.memory(mem_id)
         if not old:
@@ -519,7 +537,7 @@ class Store:
                         "INSERT INTO memories(uid, text, scope, about, always, source, created, updated, created_on, updated_on) "
                         "VALUES(?,?,?,?,?,?,?,?,?,?)",
                         (uid, m["text"], m["scope"], m["about"], m["always"],
-                         item.get("source") if item.get("source") in ("you", "chat") else "import", created, updated,
+                         item.get("source") if item.get("source") in ("you", "chat", "system") else "import", created, updated,
                          str(item.get("created_on") or ""), str(item.get("updated_on") or "")))
                     done["added"] += 1
         return done
@@ -888,6 +906,106 @@ def detect_hardware():
         hw["gpus"] = [{"name": "Apple silicon (shared memory)", "memory": int(hw["ram"] * 2 / 3)}]
     _hardware.update(hw)
     return _hardware
+
+
+def _windows_value(key, name):
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as k:
+        return winreg.QueryValueEx(k, name)[0]
+
+
+def os_description():
+    """'Windows 11 Home 24H2 (build 26100)', 'macOS 15.1' or the Linux distribution's name."""
+    if sys.platform == "win32":
+        try:
+            key = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+            name, build = str(_windows_value(key, "ProductName")), str(_windows_value(key, "CurrentBuild"))
+            if build.isdigit() and int(build) >= 22000:     # Windows 11 still calls itself Windows 10 here
+                name = name.replace("Windows 10", "Windows 11")
+            try:
+                name += " " + str(_windows_value(key, "DisplayVersion"))
+            except OSError:
+                pass
+            return f"{name} (build {build})"
+        except (OSError, ImportError):
+            return "Windows " + platform.release()
+    if sys.platform == "darwin":
+        return "macOS " + (platform.mac_ver()[0] or platform.release())
+    try:
+        for line in Path("/etc/os-release").read_text().splitlines():
+            if line.startswith("PRETTY_NAME="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return f"{platform.system()} {platform.release()}"
+
+
+def cpu_description():
+    name = ""
+    try:
+        if sys.platform == "win32":
+            name = str(_windows_value(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString"))
+        elif sys.platform == "darwin":
+            name = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+                                  timeout=5).stdout
+        else:
+            name = next((line.split(":", 1)[1] for line in Path("/proc/cpuinfo").read_text().splitlines()
+                         if line.startswith("model name")), "")
+    except (OSError, ImportError, subprocess.SubprocessError):
+        pass
+    name = " ".join((name or platform.processor() or "an unknown processor").split())
+    return f"{name} ({os.cpu_count()} threads)" if os.cpu_count() else name
+
+
+def drive_sizes():
+    """[('C:', bytes), ...] for this PC's fixed drives (Windows), or the main disk elsewhere."""
+    if sys.platform == "win32":
+        import ctypes
+        out, mask = [], ctypes.windll.kernel32.GetLogicalDrives()
+        for i in range(26):
+            if mask & (1 << i):
+                root = f"{chr(65 + i)}:\\"
+                if ctypes.windll.kernel32.GetDriveTypeW(root) == 3:        # a fixed drive
+                    total = ctypes.c_ulonglong(0)
+                    if ctypes.windll.kernel32.GetDiskFreeSpaceExW(root, None, ctypes.byref(total), None):
+                        out.append((root[:2], total.value))
+        return out
+    return [("/", shutil.disk_usage("/").total)]
+
+
+def ollama_version(store):
+    """The version of Ollama on this PC (the first Ollama backend at this PC's address), or ''."""
+    for b in store.backends(with_keys=True):
+        if b["kind"] == "ollama" and where_is(b["base_url"]) == "local":
+            try:
+                with open_url(ollama_root(b["base_url"]) + "/api/version", api_key=b["api_key"], timeout=5) as r:
+                    return str(json.loads(r.read().decode("utf-8")).get("version") or "")
+            except (BackendError, ValueError):
+                return ""
+    return ""
+
+
+def computer_memories(store):
+    """Standard memories describing this PC: what it can run and what it's for. Their uids are fixed per
+    computer, so filling them in again later updates them."""
+    name = machine_name(store)
+    hw = detect_hardware()
+    gpus = [f"{g['name']} with {round(g['memory'] / GB)} GB graphics memory" if g.get("memory") else g["name"]
+            for g in hw["gpus"]] or ["no separate graphics card found"]
+    parts = [os_description(), cpu_description()]
+    if hw["ram"]:
+        parts.append(f"{round(hw['ram'] / GB)} GB RAM")
+    hardware = f"{name}: {', '.join(parts + gpus)}."
+    version = ollama_version(store)
+    hub = store.settings().get("hub_enabled") == "1"
+    role = (f"{name} is the household's Hearthvault home hub (other computers use it in a browser)" if hub
+            else f"{name} runs Hearthvault") + (f" and Ollama {version} for local AI models." if version else ".")
+    drives = ", ".join(f"{d} {round(size / GB):,} GB" for d, size in drive_sizes())
+    key = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "pc"
+    out = [(f"pc-{key}-hardware", hardware, 1), (f"pc-{key}-role", role, 1)]
+    if drives:
+        out.append((f"pc-{key}-drives", f"{name} drives: {drives}.", 0))
+    return name, [{"uid": u, "text": t, "scope": "machine", "about": name, "always": a} for u, t, a in out]
 
 
 def model_fit(size_gb, hw):
@@ -3523,6 +3641,7 @@ class Handler(BaseHTTPRequestHandler):
         ("POST", r"/api/attachments", "post_attachment"),
         ("GET", r"/api/attachments/(\d+)", "get_attachment"),
         ("DELETE", r"/api/attachments/(\d+)", "delete_attachment"),
+        ("POST", r"/api/memories/computer", "computer_memories"),
         ("GET", r"/api/hub", "get_hub"),
         ("PUT", r"/api/hub", "put_hub"),
         ("POST", r"/api/hub/code", "hub_code"),
@@ -3777,6 +3896,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self.store.delete_attachment(aid):
             return self.error(400, "That attachment was already sent with a message, so it stays with the chat.")
         self.send_json({"deleted": aid})
+
+    def api_computer_memories(self):
+        """Fills in (or brings up to date) the standard memories about the PC Hearthvault runs on."""
+        name, mems = computer_memories(self.store)
+        results = [self.store.set_memory(m["uid"], m, self.machine()) for m in mems]
+        self.send_json({"computer": name, "memories": mems, "added": results.count("added"),
+                        "updated": results.count("updated"), "unchanged": results.count("unchanged")})
 
     def api_get_hub(self):
         self.send_json(self.hub.status())

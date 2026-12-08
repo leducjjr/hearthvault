@@ -306,6 +306,9 @@ async function loadState() {
     $('#remoteLine').hidden = false;
     $('#remoteLine').textContent = `${S.remote.device}, using the home hub on ${S.remote.hub} (Hearthvault ${st.version})`;
     WHERE.local = ['Hub PC', `Runs on the hub PC (${S.remote.hub})`];
+    $('#memPcBtn').textContent = `Fill in the hub PC's details`;     // a browser can't read its own computer's details
+    $('#memPcBtn').title = `Adds standard memories about ${S.remote.hub}, the hub PC (a browser can't read this ` +
+      `computer's details; run Hearthvault on this computer and use the button there).`;
     // "Ollama (this PC)" means the hub here: show it that way (only the name shown; the hub keeps its own).
     S.backends.forEach(b => { b.name = b.name.replace(/\bthis PC\b/i, 'hub PC'); });
   }
@@ -1384,7 +1387,7 @@ async function openMemories() {
 }
 
 function memSourceText(r) {
-  const how = { you: 'You', chat: 'A chat', import: 'Imported' }[r.source] || r.source;
+  const how = { you: 'You', chat: 'A chat', import: 'Imported', system: 'PC details' }[r.source] || r.source;
   return r.created_on ? `${how}, on ${r.created_on}` : how;
 }
 
@@ -1468,6 +1471,15 @@ function wireMemories() {
     } catch (err) { toast(err.message, true); }
   });
   $('#memImportBtn').addEventListener('click', () => $('#memImportFile').click());
+  $('#memPcBtn').addEventListener('click', async () => {
+    try {
+      const r = await api('POST', '/api/memories/computer');
+      const done = [r.added && `${r.added} added`, r.updated && `${r.updated} updated`, r.unchanged && `${r.unchanged} already up to date`]
+        .filter(Boolean).join(', ');
+      toast(`Details of ${r.computer}: ${done}. Click again after changing its hardware or software.`);
+      await drawMemories();
+    } catch (err) { toast(err.message, true); }
+  });
   $('#memImportFile').addEventListener('change', async e => {
     const file = e.target.files[0];
     e.target.value = '';

@@ -156,6 +156,11 @@ is saved without you. Each memory is about the household, one computer (used on 
 name it) or one person, and records the computer that created it. **Export** makes a file to import on
 another PC, or a readable list to give to a public AI.
 
+**Fill in this PC's details** adds the same standard memories on every computer: its Windows (or other system)
+version, processor, RAM, graphics card and graphics memory (always used), its role and Ollama version (always
+used), and its drives. Click it again after changing hardware or updating to bring them up to date. Serial
+numbers, keys and network addresses are never included.
+
 ![The Memories screen](docs/images/memories.png)
 
 ### Using it from your other computers (home hub)
