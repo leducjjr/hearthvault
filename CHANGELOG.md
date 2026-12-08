@@ -4,6 +4,7 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+- The "waiting to join" page now shows with Hearthvault's look and logo (it was plain, unstyled text).
 - Settings → Home hub: a ticked device no longer unticks itself after a few seconds (the section's regular
   refresh redrew the list; now it leaves the list alone unless the devices change).
 - The hub can't join or link to itself: **Find hubs** on the hub PC leaves the hub out, and its **Link to a home

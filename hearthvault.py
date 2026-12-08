@@ -4023,10 +4023,10 @@ class Handler(BaseHTTPRequestHandler):
                         return pc_routes[url.path]()
                     except ValueError as e:
                         return self.error(400, str(e))
-                if self.command == "GET" and not url.path.startswith("/api/") and self.cookie(JOIN_COOKIE):
-                    return self.join_page()
                 if self.command == "GET" and url.path in ("/style.css", "/logo.svg"):
                     return self.static(url.path)
+                if self.command == "GET" and not url.path.startswith("/api/") and self.cookie(JOIN_COOKIE):
+                    return self.join_page()     # (after the page's style and logo, which it loads too)
                 if self.command == "GET" and not url.path.startswith("/api/"):
                     return self.pair_page()
                 return self.error(401, "This device isn't paired with the hub (or was removed). Reload the page to pair it.")
