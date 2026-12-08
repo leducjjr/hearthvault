@@ -646,7 +646,7 @@ def run(tmp):
     c.stream(bad["id"], {"content": "again"})
     check([m["role"] for m in FakeAI.seen[-1]["messages"]] == ["system", "user", "user"], "failed replies are left out of the history")
     first = FakeAI.seen[-1]["messages"][0]["content"]
-    check(first == app.APP_NOTE and "Never say that you" in first,
+    check(first == app.APP_NOTE and "Don't claim that anything was saved" in first and "user saved a memory" in first,
           "every chat's one system message starts by saying what the model can't do (save, store, send)")
     st, nomodel = c.req("POST", "/api/chats", {"backend_id": plain_id, "model": ""})
     check(c.req("POST", f"/api/chats/{nomodel['id']}/send", {"content": "x"})[0] == 400, "a chat without a model asks for one")
@@ -1226,7 +1226,7 @@ def run(tmp):
           and dog[0]["source"] == "chat" and dog[0]["chat_id"] == rchat["id"], "an approved memory is saved as you edited it")
     check(not any("jazz" in m["text"] for m in mm["memories"]), "a skipped memory is not saved")
     saved = json.loads(events[-1]["message"]["tools"])
-    check([t["status"] for t in saved] == ["done", "denied"] and "Saved to the household memory" in events[-1]["message"]["content"],
+    check([t["status"] for t in saved] == ["done", "denied"] and "now in the household memory" in events[-1]["message"]["content"],
           "the model is told what was saved and what wasn't")
     r, text = c.req("GET", f"/api/chats/{rchat['id']}/export?format=md", raw=True)
     check("Memories suggested:" in text and "Saved: Our dog" in text and "Web activity" not in text,

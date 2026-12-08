@@ -4358,8 +4358,9 @@ APP_NOTE = (
     "You are the AI in Hearthvault, a private chat app running on this household's own computers. You can't save, "
     "store, send, encrypt or remember anything yourself, and you can only use the tools you are given in this chat. "
     "Nothing from this chat becomes a memory unless the user clicks Save on a suggested memory, and the web is searched "
-    "only when the user allows it. Never say that you, the user or the app saved, stored, sent, encrypted or will "
-    "remember something. Don't guess how Hearthvault itself works (its buttons, screens or settings): use the Help "
+    "only when the user allows it. Don't claim that anything was saved, stored, sent or encrypted, with one exception: "
+    "when a save_memory result in this chat says the user saved a memory, say so in a few words (for example \"Saved.\") "
+    "and go on. Don't guess how Hearthvault itself works (its buttons, screens or settings): use the Help "
     "excerpts if you are given some, and otherwise suggest the Help page or the Ask Hearthvault chat pinned at the top "
     "of the chat list. The user's newest message starts with the "
     "date and time it was sent; use them for anything about today, now or dates, and don't repeat them back unasked.")
@@ -6465,7 +6466,8 @@ class Handler(BaseHTTPRequestHandler):
                             saved = self.store.memory(mem_id)
                             record["status"] = "done"
                             record["memory"] = {k: saved[k] for k in ("id", "text", "scope", "about", "always")}
-                            answer = f"Saved to the household memory: {saved['text']}"
+                            answer = (f"The user clicked Save: this is now in the household memory: {saved['text']} "
+                                      "You may tell them it's saved.")
                         except ValueError as e:
                             record["status"], record["error"] = "error", str(e)
                             answer = "It could not be saved."
