@@ -1339,9 +1339,21 @@ async function drawHub(status) {
     h.running ? `On. ${h.devices.length} paired device${h.devices.length === 1 ? '' : 's'}. This PC is called ${h.hub_name}.` :
     'Off: only this PC can use Hearthvault.';
   $('#hubStatus').className = h.error ? 'state-bad' : h.running ? 'state-ok' : 'muted';
+  if (h.running && h.discovery_error) $('#hubStatus').textContent += ' ' + h.discovery_error;
   $('#hubAddresses').replaceChildren(...(h.running ? [el('p', {}, 'On another computer on your home network, open one of these in the browser: ',
     ...h.addresses.flatMap((a, i) => [i ? ' or ' : '', el('code', {}, a)]))] : []));
   $('#hubCode').disabled = !h.running;
+  const joins = h.joins || [];
+  $('#hubJoins').replaceChildren(...(joins.length ? [el('div', { class: 'joins' },
+    el('h3', {}, `Waiting to join (${joins.length})`),
+    el('p', { class: 'muted' }, 'Approve only when the device shows the same number. Requests expire after an hour.'),
+    ...joins.map(j => el('div', { class: 'join' },
+      el('span', { class: 'num', title: 'The number the device shows' }, j.number),
+      el('b', {}, j.name),
+      el('span', { class: 'muted' }, `${j.kind === 'pc' ? 'Hearthvault on a PC' + (j.version ? ' (' + j.version + ')' : '') : 'Browser'}` +
+        ` · from ${j.ip} · ${when(j.asked)}`),
+      el('button', { type: 'button', class: 'primary', onclick: () => decideJoin(j, true) }, 'Approve'),
+      el('button', { type: 'button', onclick: () => decideJoin(j, false) }, 'Deny'))))] : []));
   $('#hubCodeBox').replaceChildren(...(h.code ? [el('span', { class: 'code' }, h.code.code),
     el('span', { class: 'muted' }, ` Type this on the other device within ${Math.ceil(h.code.seconds / 60)} min. It works once.`)] : []));
   $('#hubDevices').replaceChildren(bulkTable({
@@ -1356,7 +1368,16 @@ async function drawHub(status) {
     ],
   }, { noun: 'device', deleteIds: async ids => { drawHub(await api('POST', '/api/hub/devices/delete', { ids })); } }));
   clearTimeout(hubPoll);
-  if (h.code && !$('#settingsView').hidden) hubPoll = setTimeout(() => drawHub(), 4000);   // shows the device once it pairs
+  // while the hub runs, keep the requests to join (and a device that just paired) up to date
+  if (h.running && !$('#settingsView').hidden) hubPoll = setTimeout(() => drawHub(), 4000);
+}
+
+async function decideJoin(j, approve) {
+  try {
+    const h = await api('POST', `/api/hub/joins/${j.id}`, { approve });
+    toast(approve ? `${j.name} can now use this hub.` : `${j.name}'s request was denied.`);
+    drawHub(h);
+  } catch (e) { toast(e.message, true); drawHub(); }
 }
 
 function wireHub() {
@@ -1380,8 +1401,17 @@ async function drawLink(state) {
   S.link = st.link;
   const link = st.link;
   setCount('link', link ? 'linked' : 'not linked');
-  $('#linkOff').hidden = !!link;
+  const pending = st.pending;
+  $('#linkOff').hidden = !!link || !!pending;
+  $('#linkWait').hidden = !pending;
   $('#linkOn').hidden = !link;
+  if (pending) {
+    $('#linkWaitText').textContent = `Asked ${pending.hub} to let this PC (${st.computer}) join. Someone at the hub PC ` +
+      'approves it in Settings, Home hub, when it shows this number:';
+    $('#linkNumber').textContent = pending.number;
+    clearTimeout(linkPoll);
+    if (!$('#settingsView').hidden) linkPoll = setTimeout(checkJoin, 4000);
+  }
   $('#memSendPc').hidden = !link;
   if (link) {
     $('#linkStatus').textContent = `Linked to ${link.hub_name || 'the hub'} at ${link.url} since ${when(link.linked)}. ` +
@@ -1390,6 +1420,22 @@ async function drawLink(state) {
       link.last_sent ? `Details last sent ${when(link.last_sent)}.` : 'Nothing sent yet.';
     $('#linkLast').className = link.last_error ? 'state-bad' : 'muted';
   }
+}
+
+let linkPoll = null;
+async function checkJoin() {
+  try {
+    const st = await api('POST', '/api/link/join/check');
+    if (st.state === 'approved') toast(`Joined ${st.link.hub_name || 'the hub'}. You can now send this PC's details there.`);
+    else if (st.state === 'denied') toast('The hub denied the request.', true);
+    else if (st.state === 'expired') toast('The request expired (or the hub was restarted). Ask again.', true);
+    drawLink(st);
+  } catch (e) { toast(e.message, true); clearTimeout(linkPoll); linkPoll = setTimeout(checkJoin, 10000); }
+}
+
+async function askToJoin(url) {
+  try { drawLink(await api('POST', '/api/link/join', { url })); drawRequests(); }
+  catch (e) { toast(e.message, true); drawRequests(); }
 }
 
 async function sendPcDetails() {
@@ -1414,6 +1460,24 @@ function wireLink() {
     } catch (e) { toast(e.message, true); drawRequests(); }
   });
   $('#linkSendDetails').addEventListener('click', sendPcDetails);
+  $('#linkAsk').addEventListener('click', () => askToJoin($('#linkUrl').value));
+  $('#linkCancel').addEventListener('click', async () => {
+    clearTimeout(linkPoll);
+    try { drawLink(await api('POST', '/api/link/join/cancel')); } catch (e) { toast(e.message, true); }
+  });
+  $('#linkFind').addEventListener('click', async () => {
+    $('#linkFind').disabled = true;
+    $('#linkFound').textContent = 'Looking…';
+    try {
+      const r = await api('GET', '/api/link/discover');
+      $('#linkFound').textContent = r.hubs.length ? '' : 'No hub answered. Is Home hub on there? Some routers keep ' +
+        'Wi-Fi and wired computers apart: then type the address instead.';
+      $('#linkHubs').replaceChildren(...r.hubs.map(h => el('div', { class: 'foundhub' },
+        el('b', {}, h.hub), el('code', {}, h.url), el('span', { class: 'muted' }, h.version ? 'Hearthvault ' + h.version : ''),
+        el('button', { type: 'button', class: 'primary', onclick: () => askToJoin(h.url) }, 'Ask to join'))));
+    } catch (e) { toast(e.message, true); $('#linkFound').textContent = ''; }
+    $('#linkFind').disabled = false;
+  });
   $('#memSendPc').addEventListener('click', sendPcDetails);
   $('#linkUnlink').addEventListener('click', () => confirmClick($('#linkUnlink'), 'Unlink', async () => {
     try { drawLink(await api('DELETE', '/api/link')); toast('Unlinked. The hub keeps what was already sent.'); }

@@ -52,7 +52,7 @@ from pathlib import Path
 APP_ID = "hearthvault"
 APP_NAME = "Hearthvault"
 OLD_APP_IDS = ("local-ai-chat",)      # the name before 0.6.0: its exports and settings files still import
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -1071,6 +1071,51 @@ def hub_address(text):
         raise ValueError(f"{parts.hostname} isn't on your home network, so this PC won't link to it.")
     host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
     return f"http://{host}:{port}"
+
+
+def discover_hubs(wait=1.5, targets=None):
+    """Asks the home network whether a Hearthvault hub is there (a broadcast; only the hub answers, with its
+    name, address and version). Returns [{hub, url, version}]."""
+    targets = set(targets or ["255.255.255.255"])
+    for ip in ([] if len(targets) == 1 and "255.255.255.255" not in targets else lan_addresses()):
+        if ip.count(".") == 3:
+            targets.add(ip.rsplit(".", 1)[0] + ".255")       # most home networks are x.x.x.0/24
+    found = {}
+    try:
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        u.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        u.settimeout(0.3)
+        for t in targets:
+            try:
+                u.sendto(DISCOVERY_ASK, (t, DISCOVERY_PORT))
+            except OSError:
+                pass
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            try:
+                data, addr = u.recvfrom(2048)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                info = json.loads(data.decode("utf-8"))
+            except ValueError:
+                continue
+            if info.get("app") != APP_ID or not home_address(addr[0]) or not isinstance(info.get("port"), int):
+                continue
+            host = str(info.get("host") or "").lower()
+            try:        # the name keeps working when the router hands out new addresses; use it when it resolves here
+                by_name = host and socket.gethostbyname(host) == addr[0]
+            except OSError:
+                by_name = False
+            url = f"http://{host if by_name else addr[0]}:{info['port']}"
+            found[addr[0]] = {"hub": str(info.get("hub") or host or addr[0])[:60], "url": url,
+                              "version": str(info.get("version") or "")[:20]}
+        u.close()
+    except OSError:
+        pass
+    return sorted(found.values(), key=lambda h: h["hub"].lower())
 
 
 def hub_call(store, method, url, body, token="", what="hub"):
@@ -3396,6 +3441,11 @@ HOME_NETWORKS = [ipaddress.ip_network(n) for n in (
     "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10",
     "::1/128", "fc00::/7", "fe80::/10")]
 PAIR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"      # no 0/O or 1/I/L to misread
+DISCOVERY_PORT = 8781              # the hub answers "is there a Hearthvault hub here?" on this UDP port
+DISCOVERY_ASK = b"HEARTHVAULT-DISCOVER 1"
+JOIN_MINUTES = 60                  # an unanswered request to join expires after this long
+JOIN_MAX, JOIN_MAX_PER_ADDRESS = 20, 3
+JOIN_COOKIE = "hv_join"
 PAIR_MINUTES = 10
 PAIR_TRIES = 5
 DEVICE_COOKIE = "hv_device"
@@ -3404,7 +3454,8 @@ DEVICE_COOKIE = "hv_device"
 REMOTE_DENIED = {"shutdown", "put_settings", "post_backend", "put_backend", "delete_backend", "pull_model",
                  "delete_model", "settings_import", "websearch_setup", "websearch_start", "websearch_stop",
                  "websearch_remove", "delete_requests", "get_hub", "put_hub", "hub_code", "hub_devices_delete",
-                 "get_link", "make_link", "delete_link", "link_details"}
+                 "get_link", "make_link", "delete_link", "link_details", "link_discover", "link_join",
+                 "link_join_check", "link_join_cancel", "hub_join_decide"}
 
 
 def home_address(ip):
@@ -3456,6 +3507,8 @@ class HubManager:
         self.store, self.base = store, handler_cls
         self.httpd, self.error, self.code = None, "", None
         self.lock = threading.Lock()
+        self.udp, self.discovery_error = None, ""
+        self.joins = {}         # waiting requests to join: id -> {...}
 
     def running_port(self):
         return self.httpd.server_address[1] if self.httpd else None
@@ -3470,6 +3523,7 @@ class HubManager:
         httpd.daemon_threads = True
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.httpd, self.error = httpd, ""
+        self.start_discovery(port)
         return True
 
     def stop(self):
@@ -3477,6 +3531,106 @@ class HubManager:
             self.httpd.shutdown()
             self.httpd.server_close()
             self.httpd = None
+        if self.udp:
+            try:
+                self.udp.close()
+            except OSError:
+                pass
+            self.udp = None
+        with self.lock:
+            self.joins.clear()
+
+    def start_discovery(self, port):
+        """Answers other machines on the home network that ask whether a Hearthvault hub is here. The answer is
+        only the hub's name, port and version; nothing else listens or is sent."""
+        try:
+            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            u.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            u.bind(("0.0.0.0", DISCOVERY_PORT))
+        except OSError as e:
+            self.discovery_error = (f"Other PCs can't find this hub by themselves (port {DISCOVERY_PORT} is busy: "
+                                    f"{e.strerror or e}); they can still link with its address and a code.")
+            return
+        self.udp, self.discovery_error = u, ""
+
+        def serve():
+            while self.udp is u:
+                try:
+                    data, addr = u.recvfrom(256)
+                except OSError:
+                    return
+                if data.strip() == DISCOVERY_ASK and home_address(addr[0]):
+                    answer = {"app": APP_ID, "hub": machine_name(self.store), "host": socket.gethostname(),
+                              "port": port, "version": VERSION}
+                    try:
+                        u.sendto(json.dumps(answer).encode("utf-8"), addr)
+                    except OSError:
+                        pass
+        threading.Thread(target=serve, daemon=True).start()
+
+    # ---- requests to join (instead of a code): the device asks, someone at the hub approves
+
+    def _tidy_joins(self):
+        cutoff = time.monotonic() - JOIN_MINUTES * 60
+        for k in [k for k, j in self.joins.items() if j["at"] < cutoff and j["state"] == "waiting"
+                  or j["state"] != "waiting" and j["decided"] < time.monotonic() - 600]:
+            del self.joins[k]
+
+    def ask_to_join(self, name, ip, kind="browser", version=""):
+        """A device asks to join. Returns (its secret for checking back, the number to compare)."""
+        name = " ".join((name or "").split())[:60]
+        if not name:
+            raise ValueError("Give this device a name, for example Laptop.")
+        if not self.httpd:
+            raise ValueError("The home hub is off.")
+        with self.lock:
+            self._tidy_joins()
+            waiting = [j for j in self.joins.values() if j["state"] == "waiting"]
+            if len(waiting) >= JOIN_MAX or sum(j["ip"] == ip for j in waiting) >= JOIN_MAX_PER_ADDRESS:
+                raise ValueError("Too many requests are waiting. Ask someone at the hub PC to approve or deny them first.")
+            secret = secrets.token_urlsafe(24)
+            number = f"{secrets.randbelow(10000):04d}"
+            self.joins[token_hash(secret)] = {"id": secrets.token_hex(6), "name": name, "ip": ip, "kind": kind,
+                                              "version": version[:20], "number": number, "asked": now(),
+                                              "at": time.monotonic(), "state": "waiting", "token": None, "decided": 0}
+        return secret, number
+
+    def join_status(self, secret):
+        """What became of a request: (state, the device's key once approved, the number, the name). The key is
+        handed out once."""
+        with self.lock:
+            self._tidy_joins()
+            j = self.joins.get(token_hash(secret or ""))
+            if not j:
+                return "expired", None, "", ""
+            token = j["token"]
+            if j["state"] != "waiting":
+                del self.joins[token_hash(secret)]
+            return j["state"], token, j["number"], j["name"]
+
+    def cancel_join(self, secret):
+        with self.lock:
+            self.joins.pop(token_hash(secret or ""), None)
+
+    def waiting_joins(self):
+        with self.lock:
+            self._tidy_joins()
+            return [{k: j[k] for k in ("id", "name", "ip", "kind", "version", "number", "asked")}
+                    for j in self.joins.values() if j["state"] == "waiting"]
+
+    def decide_join(self, jid, approve):
+        with self.lock:
+            j = next((j for j in self.joins.values() if j["id"] == jid and j["state"] == "waiting"), None)
+            if not j:
+                raise ValueError("That request is gone (it was answered, or it expired).")
+            j["decided"] = time.monotonic()
+            if approve:
+                j["token"] = secrets.token_urlsafe(32)
+                self.store.add_device(j["name"], token_hash(j["token"]), j["ip"], j["kind"], j["version"])
+                j["state"] = "approved"
+            else:
+                j["state"] = "denied"
+            return j["name"]
 
     def apply_settings(self):
         st = self.store.settings()
@@ -3532,7 +3686,9 @@ class HubManager:
                 # the PC's name first: it keeps working when the router gives the PC a new address
                 "error": self.error, "addresses": [f"http://{h.lower()}:{port}" for h in names] +
                                                   [f"http://{h}:{port}" for h in lan_addresses()],
-                "code": self.code_status(), "devices": self.store.devices(), "hub_name": machine_name(self.store)}
+                "code": self.code_status(), "devices": self.store.devices(), "hub_name": machine_name(self.store),
+                "joins": self.waiting_joins() if self.httpd else [], "discovery": bool(self.udp),
+                "discovery_error": self.discovery_error}
 
 
 PAIR_PAGE = """<!doctype html>
@@ -3540,15 +3696,36 @@ PAIR_PAGE = """<!doctype html>
 <title>Pair with Hearthvault</title><link rel="stylesheet" href="/style.css"></head>
 <body class="pairpage"><main class="pairbox">
 <h1><img src="/logo.svg" alt="" width="28" height="28"> Hearthvault on {hub}</h1>
-<p>This device isn't paired with the household's Hearthvault yet. On the hub PC ({hub}), open
-<b>Settings</b>, <b>Home hub</b>, and click <b>Add a device</b>. Then type the code it shows here.</p>
+<p>This device isn't paired with the household's Hearthvault yet. Ask to join, and someone at the hub PC
+({hub}) approves it in <b>Settings</b>, <b>Home hub</b>.</p>
 {error}
+<form method="post" action="/api/join" class="panel">
+<label>A name for this device <input name="name" required maxlength="60" placeholder="For example: Laptop" value="{name}"></label>
+<div class="row"><button type="submit" class="primary">Ask to join</button></div>
+</form>
+<details class="pairalt"><summary>Have a pairing code instead?</summary>
+<p class="muted">On the hub PC, <b>Settings</b>, <b>Home hub</b>, <b>Add a device</b> shows one.</p>
 <form method="post" action="/api/pair" class="panel">
 <label>A name for this device <input name="name" required maxlength="60" placeholder="For example: Laptop" value="{name}"></label>
 <label>Pairing code <input name="code" required maxlength="12" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX"></label>
-<div class="row"><button type="submit" class="primary">Pair this device</button></div>
-</form>
+<div class="row"><button type="submit">Pair this device</button></div>
+</form></details>
 <p class="muted">Only devices you pair can use it. You can remove a device at any time on the hub PC.</p>
+</main></body></html>
+"""
+
+
+JOIN_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="4"><title>Waiting to join Hearthvault</title><link rel="stylesheet" href="/style.css"></head>
+<body class="pairpage"><main class="pairbox">
+<h1><img src="/logo.svg" alt="" width="28" height="28"> Hearthvault on {hub}</h1>
+<p>"{name}" asked to join. Someone at the hub PC ({hub}) can approve it in <b>Settings</b>, <b>Home hub</b>.</p>
+<p>Check that the hub shows this number next to the request:</p>
+<p class="joinnumber">{number}</p>
+<p class="muted">This page checks every few seconds and opens Hearthvault once you're approved. The request
+expires after an hour.</p>
+<form method="post" action="/api/join/cancel"><button type="submit">Cancel the request</button></form>
 </main></body></html>
 """
 
@@ -3595,7 +3772,7 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if self.command in ("POST", "PUT", "PATCH"):
             ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
-            if self.remote and self.path == "/api/pair":       # the pairing page is a plain form (no scripts)
+            if self.remote and self.path in ("/api/pair", "/api/join", "/api/join/cancel"):   # plain forms (no scripts)
                 return ctype == "application/x-www-form-urlencoded" and bool(origin)
             return ctype == "application/json"
         return True
@@ -3641,6 +3818,61 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.common_headers()
         self.end_headers()
+
+    def cookie(self, name):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == name and v:
+                return v
+        return None
+
+    def form(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        f = urllib.parse.parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+        return {k: v[0] for k, v in f.items()}
+
+    def redirect_home(self, cookies=()):
+        self.send_response(303)
+        self.send_header("Location", "/")
+        for c in cookies:
+            self.send_header("Set-Cookie", c)
+        self.send_header("Content-Length", "0")
+        self.common_headers()
+        self.end_headers()
+
+    def api_join(self):
+        """A browser asks to join (no code): it waits on JOIN_PAGE until someone at the hub answers."""
+        name = self.form().get("name", "")
+        try:
+            secret, _ = self.hub.ask_to_join(name, self.client_address[0])
+        except ValueError as e:
+            return self.pair_page(str(e), name, 400)
+        self.redirect_home([f"{JOIN_COOKIE}={secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age={JOIN_MINUTES * 60}"])
+
+    def api_join_cancel(self):
+        self.hub.cancel_join(self.cookie(JOIN_COOKIE))
+        self.redirect_home([f"{JOIN_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"])
+
+    def join_page(self):
+        state, token, number, name = self.hub.join_status(self.cookie(JOIN_COOKIE))
+        clear = f"{JOIN_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
+        if state == "approved":
+            return self.redirect_home([clear, f"{DEVICE_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000"])
+        if state != "waiting":
+            self.send_response(200)
+            body = PAIR_PAGE.format(hub=html_escape(machine_name(self.store)), name=html_escape(name), error=(
+                '<p class="state-bad">The request to join was denied.</p>' if state == "denied" else
+                '<p class="state-bad">The request to join expired (or the hub was restarted). Ask again.</p>')).encode("utf-8")
+            self.send_header("Set-Cookie", clear)
+        else:
+            self.send_response(200)
+            body = JOIN_PAGE.format(hub=html_escape(machine_name(self.store)), name=html_escape(name),
+                                    number=html_escape(number)).encode("utf-8")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.common_headers(CSP.replace("form-action 'none'", "form-action 'self'"), referrer="same-origin")
+        self.end_headers()
+        self.wfile.write(body)
 
     # ---- responses
     def common_headers(self, csp=CSP, referrer="no-referrer"):
@@ -3750,6 +3982,11 @@ class Handler(BaseHTTPRequestHandler):
         ("POST", r"/api/link", "make_link"),
         ("DELETE", r"/api/link", "delete_link"),
         ("POST", r"/api/link/details", "link_details"),
+        ("GET", r"/api/link/discover", "link_discover"),
+        ("POST", r"/api/link/join", "link_join"),
+        ("POST", r"/api/link/join/check", "link_join_check"),
+        ("POST", r"/api/link/join/cancel", "link_join_cancel"),
+        ("POST", r"/api/hub/joins/([0-9a-f]+)", "hub_join_decide"),
         ("GET", r"/api/hub", "get_hub"),
         ("PUT", r"/api/hub", "put_hub"),
         ("POST", r"/api/hub/code", "hub_code"),
@@ -3771,11 +4008,19 @@ class Handler(BaseHTTPRequestHandler):
             if not self.device:
                 if url.path == "/api/pair" and self.command == "POST":
                     return self.api_pair()
-                if url.path == "/api/pc/pair" and self.command == "POST":
+                if url.path == "/api/join" and self.command == "POST":
+                    return self.api_join()
+                if url.path == "/api/join/cancel" and self.command == "POST":
+                    return self.api_join_cancel()
+                pc_routes = {"/api/pc/pair": self.api_pc_pair, "/api/pc/join": self.api_pc_join,
+                             "/api/pc/join/status": self.api_pc_join_status, "/api/pc/join/cancel": self.api_pc_join_cancel}
+                if url.path in pc_routes and self.command == "POST":
                     try:
-                        return self.api_pc_pair()
+                        return pc_routes[url.path]()
                     except ValueError as e:
                         return self.error(400, str(e))
+                if self.command == "GET" and not url.path.startswith("/api/") and self.cookie(JOIN_COOKIE):
+                    return self.join_page()
                 if self.command == "GET" and url.path in ("/style.css", "/logo.svg"):
                     return self.static(url.path)
                 if self.command == "GET" and not url.path.startswith("/api/"):
@@ -4026,6 +4271,25 @@ class Handler(BaseHTTPRequestHandler):
                               version=str(data.get("version") or "")[:20])
         self.send_json({"token": token, "hub": machine_name(self.store), "version": VERSION})
 
+    def api_pc_join(self):
+        data = self.body(limit=10_000)
+        secret, number = self.hub.ask_to_join(data.get("computer"), self.client_address[0], kind="pc",
+                                              version=str(data.get("version") or ""))
+        self.send_json({"secret": secret, "number": number, "hub": machine_name(self.store)})
+
+    def api_pc_join_status(self):
+        state, token, number, _ = self.hub.join_status(self.body(limit=10_000).get("secret"))
+        self.send_json({"state": state, "token": token, "hub": machine_name(self.store), "version": VERSION})
+
+    def api_pc_join_cancel(self):
+        self.hub.cancel_join(self.body(limit=10_000).get("secret"))
+        self.send_json({"cancelled": True})
+
+    def api_hub_join_decide(self, jid):
+        approve = bool(self.body().get("approve"))
+        name = self.hub.decide_join(jid, approve)
+        self.send_json({**self.hub.status(), "decided": name, "approved": approve})
+
     def linked_pc(self):
         if not (self.remote and self.device and self.device.get("kind") == "pc"):
             raise PermissionError("Only another PC's Hearthvault, linked to this hub, can do that.")
@@ -4060,10 +4324,48 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- this PC's side: link it to a hub, send things there
 
+    pending_join = {}      # this PC's request to join a hub, while it waits: url, secret, number, hub
+
     def link_state(self):
         link = self.store.hub_link()
+        p = Handler.pending_join
         return {"link": link, "computer": machine_name(self.store),
-                "is_hub": self.store.settings().get("hub_enabled") == "1"}
+                "is_hub": self.store.settings().get("hub_enabled") == "1",
+                "pending": {k: p[k] for k in ("url", "number", "hub")} if p and not link else None}
+
+    def api_link_discover(self):
+        self.send_json({"hubs": discover_hubs()})
+
+    def api_link_join(self):
+        url = hub_address(self.body().get("url"))
+        answer = hub_call(self.store, "POST", url + "/api/pc/join",
+                          {"computer": machine_name(self.store), "version": VERSION}, what="ask to join the hub")
+        Handler.pending_join = {"url": url, "secret": answer["secret"], "number": answer["number"],
+                                "hub": answer.get("hub") or url}
+        self.send_json(self.link_state())
+
+    def api_link_join_check(self):
+        p = Handler.pending_join
+        if not p:
+            return self.send_json({**self.link_state(), "state": "none"})
+        answer = hub_call(self.store, "POST", p["url"] + "/api/pc/join/status", {"secret": p["secret"]},
+                          what="check the request to join")
+        state = answer.get("state")
+        if state == "approved" and answer.get("token"):
+            self.store.set_hub_link(p["url"], answer["token"], str(answer.get("hub") or ""), str(answer.get("version") or ""))
+        if state != "waiting":
+            Handler.pending_join = {}
+        self.send_json({**self.link_state(), "state": state})
+
+    def api_link_join_cancel(self):
+        p = Handler.pending_join
+        if p:
+            try:
+                hub_call(self.store, "POST", p["url"] + "/api/pc/join/cancel", {"secret": p["secret"]}, what="cancel")
+            except BackendError:
+                pass
+            Handler.pending_join = {}
+        self.send_json(self.link_state())
 
     def api_get_link(self):
         self.send_json(self.link_state())

@@ -29,7 +29,13 @@ complete.
   hub's `/api/pc/*` routes (`pc_details` only accepts that PC's own `pc-<name>-hardware|role|drives` memories).
   The PC side keeps its link in table `hub_link` (token never sent to the page), `hub_address` (plain http, must
   resolve to a `home_address`), `hub_call` (no proxy, logged as kind `hub`); routes `/api/link*` are in
-  `REMOTE_DENIED`. Only the PC starts connections, only on a click. `lan_addresses`/`pick_home_addresses` list
+  `REMOTE_DENIED`. Only the PC starts connections, only on a click. **Joining without a code**: `HubManager`
+  answers `DISCOVERY_ASK` on UDP `DISCOVERY_PORT` (8781, home addresses only, reply = name/host/port/version;
+  `discover_hubs` on the PC side, on a click); `ask_to_join`/`join_status`/`decide_join` keep waiting requests in
+  memory (`JOIN_MINUTES`, `JOIN_MAX`, `JOIN_MAX_PER_ADDRESS`, a 4-digit number shown on both sides). Browsers:
+  form `POST /api/join` sets `hv_join`, `JOIN_PAGE` (meta refresh) hands over `hv_device` once approved. PCs:
+  `/api/pc/join[/status|/cancel]`; PC side `/api/link/join[/check|/cancel]` (`Handler.pending_join`). The hub
+  approves with `POST /api/hub/joins/<id>` (local only). `lan_addresses`/`pick_home_addresses` list
   192.168 (else 172.16-31) addresses only, so VPN addresses don't confuse the address list. No TLS yet (stdlib can't make certificates). The page's CSP (`CSP` in `hearthvault.py`) allows only `'self'`: no CDNs,
   fonts, analytics or remote images (Markdown pictures render as links). Don't loosen it.
 - **Other sites must not be able to drive the app:** `allowed_host` (DNS rebinding) and

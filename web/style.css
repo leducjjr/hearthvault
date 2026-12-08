@@ -264,3 +264,13 @@ body.wide #attachRow { max-width: none; }
 .atts a.doc { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 8px;
   padding: 4px 10px; background: var(--bg2); text-decoration: none; color: var(--fg); font-size: 13.5px; }
 #chatView.dropping #messages { outline: 2px dashed var(--accent); outline-offset: -6px; }
+
+/* joining the hub */
+.joinnumber { font-size: 34px; font-weight: 700; letter-spacing: 6px; margin: 6px 0 12px; font-variant-numeric: tabular-nums; }
+.joins { border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin: 12px 0; }
+.joins .join { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px 0; }
+.joins .join + .join { border-top: 1px solid var(--line); }
+.joins .num { font-size: 22px; font-weight: 700; letter-spacing: 3px; font-variant-numeric: tabular-nums; }
+.pairalt { margin-top: 12px; }
+.pairalt summary { cursor: pointer; color: var(--muted); }
+.foundhub { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 6px 0; }

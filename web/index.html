@@ -206,6 +206,7 @@
         right tools could read it. For use away from home, connect through a VPN into your home (planned next), which
         encrypts everything.</p>
     </div>
+    <div id="hubJoins"></div>
     <h3>Paired devices</h3>
     <div id="hubDevices"></div>
     </details>
@@ -217,13 +218,28 @@
       never reaches into it.</p>
     <div class="panel" id="linkPanel">
       <div id="linkOff">
-        <p class="muted">On the hub PC, open <b>Settings → Home hub</b> and click <b>Add a device</b>. Then type the hub's
-          address and the code it shows here.</p>
+        <div class="row">
+          <button type="button" id="linkFind" class="primary">Find hubs on my network</button>
+          <span class="muted" id="linkFound"></span>
+        </div>
+        <div id="linkHubs"></div>
+        <details class="pairalt"><summary>Type the hub's address instead</summary>
+        <p class="muted">The address is in the hub's <b>Settings → Home hub</b>. Ask to join, or type a code from its
+          <b>Add a device</b>.</p>
         <div class="row">
           <label class="inline">Hub address <input id="linkUrl" placeholder="http://office-pc:8780" autocomplete="off" spellcheck="false"></label>
-          <label class="inline">Pairing code <input id="linkCode" placeholder="XXXX-XXXX" autocomplete="off" spellcheck="false" size="10"></label>
-          <button type="button" id="linkBtn" class="primary">Link this PC</button>
+          <button type="button" id="linkAsk">Ask to join</button>
         </div>
+        <div class="row">
+          <label class="inline">Pairing code <input id="linkCode" placeholder="XXXX-XXXX" autocomplete="off" spellcheck="false" size="10"></label>
+          <button type="button" id="linkBtn">Link with the code</button>
+        </div>
+        </details>
+      </div>
+      <div id="linkWait" hidden>
+        <p id="linkWaitText"></p>
+        <p class="joinnumber" id="linkNumber"></p>
+        <div class="row"><button type="button" id="linkCancel">Cancel the request</button></div>
       </div>
       <div id="linkOn" hidden>
         <p id="linkStatus" class="state-ok"></p>

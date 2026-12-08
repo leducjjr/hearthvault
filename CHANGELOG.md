@@ -4,6 +4,17 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.9.2: **ask to join, approve at the hub**.
+
+- The pairing page has **Ask to join**: type a name, and the device waits with a 4-digit number. On the hub,
+  **Settings → Home hub** lists waiting requests with the same number: **Approve** or **Deny** them all in one
+  sitting, and each waiting device opens Hearthvault by itself. Pairing codes still work ("Have a pairing code
+  instead?").
+- **Settings → Link to a home hub → Find hubs on my network**: a PC's own Hearthvault finds the hub without typing
+  its address, then **Ask to join** works the same way.
+- While Home hub is on, the hub answers "is a Hearthvault hub here?" on the home network (UDP port 8781) with its
+  name, port and version, and nothing else. Requests expire after an hour; one address can have at most three
+  waiting.
 Version 0.9.1: **link a PC's own Hearthvault to the home hub**.
 
 - **Settings → Link to a home hub** (on a PC that runs its own Hearthvault): type the hub's address and a code

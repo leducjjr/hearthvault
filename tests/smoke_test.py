@@ -1281,6 +1281,63 @@ def run(tmp):
     c.req("POST", "/api/hub/devices/delete", {"ids": [laptop["id"]]})
     check(hreq("GET", "/api/chats", headers=dev)[0].status == 401, "a removed device can't use it any more")
 
+    print("\nFinding the hub, and asking to join it")
+    found = app.discover_hubs(wait=1.0, targets=["127.0.0.1"])
+    check(any(f["url"].endswith(f":{hub_port}") and f["version"] == app.VERSION for f in found),
+          "the hub answers PCs that look for it on the home network")
+    r, text = hreq("POST", "/api/join", {"name": "Kitchen tablet"}, origin, form=True)
+    join_cookie = (r.getheader("Set-Cookie") or "").split(";")[0]
+    check(r.status == 303 and join_cookie.startswith("hv_join=") and "HttpOnly" in r.getheader("Set-Cookie"),
+          "a browser can ask to join without a code")
+    r, page_html = hreq("GET", "/", headers={"Cookie": join_cookie})
+    number = re.search(r'class="joinnumber">(\d{4})<', page_html).group(1)
+    check("Waiting to join" in page_html and 'http-equiv="refresh"' in page_html, "...and waits on a page that shows its number")
+    check(hreq("GET", "/api/chats", headers={"Cookie": join_cookie})[0].status == 401, "...without any access while it waits")
+    st, h = c.req("GET", "/api/hub")
+    req1 = next(j for j in h["joins"] if j["name"] == "Kitchen tablet")
+    check(req1["number"] == number and req1["kind"] == "browser" and "secret" not in req1 and "token" not in req1,
+          "the hub lists the request with the same number (and nothing secret)")
+    st, h = c.req("POST", f"/api/hub/joins/{req1['id']}", {"approve": True})
+    check(st == 200 and not h["joins"] and any(d["name"] == "Kitchen tablet" for d in h["devices"]), "approving it pairs the device")
+    r, _ = hreq("GET", "/", headers={"Cookie": join_cookie})
+    tablet = {"Cookie": (r.getheader("Set-Cookie") or "")}
+    cookies = r.msg.get_all("Set-Cookie")
+    dev_cookie = next(x.split(";")[0] for x in cookies if x.startswith("hv_device="))
+    check(r.status == 303 and hreq("GET", "/api/chats", headers={"Cookie": dev_cookie})[0].status == 200,
+          "...and the waiting page opens Hearthvault on its next check")
+    check(hreq("GET", "/", headers={"Cookie": join_cookie})[1].count("Ask to join") >= 1, "the approval is handed out only once")
+    r, _ = hreq("POST", "/api/join", {"name": "Stranger"}, origin, form=True)
+    strange = (r.getheader("Set-Cookie") or "").split(";")[0]
+    sid = next(j for j in c.req("GET", "/api/hub")[1]["joins"] if j["name"] == "Stranger")["id"]
+    check(hreq("POST", f"/api/hub/joins/{sid}", {"approve": True}, {"Cookie": dev_cookie, **origin})[0].status == 403,
+          "a paired device can't approve requests (only someone at the hub PC)")
+    c.req("POST", f"/api/hub/joins/{sid}", {"approve": False})
+    check("denied" in hreq("GET", "/", headers={"Cookie": strange})[1], "a denied device is told so")
+    for i in range(4):
+        r, text = hreq("POST", "/api/join", {"name": f"Flood {i}"}, origin, form=True)
+    check(r.status == 400 and "Too many" in text, "one address can't flood the hub with requests")
+    for j in c.req("GET", "/api/hub")[1]["joins"]:
+        c.req("POST", f"/api/hub/joins/{j['id']}", {"approve": False})
+
+    st, ln = c.req("POST", "/api/link/join", {"url": f"127.0.0.1:{hub_port}"})
+    check(st == 200 and ln["pending"] and len(ln["pending"]["number"]) == 4 and "secret" not in ln["pending"],
+          "a PC's own Hearthvault asks to join (its secret stays out of the page)")
+    st, ln2 = c.req("POST", "/api/link/join/check", {})
+    check(ln2["state"] == "waiting" and ln2["link"] is None, "...and waits")
+    pcreq = next(j for j in c.req("GET", "/api/hub")[1]["joins"] if j["kind"] == "pc")
+    check(pcreq["number"] == ln["pending"]["number"] and pcreq["name"] == ln["computer"], "the hub shows the PC's request and number")
+    c.req("POST", f"/api/hub/joins/{pcreq['id']}", {"approve": True})
+    st, ln3 = c.req("POST", "/api/link/join/check", {})
+    check(ln3["state"] == "approved" and ln3["link"] and ln3["pending"] is None, "once approved, the PC is linked")
+    st, sent = c.req("POST", "/api/link/details", {})
+    check(st == 200 and sent["added"] + sent["updated"] + sent["unchanged"] >= 2, "...and can send its details")
+    c.req("DELETE", "/api/link")
+    for d in c.req("GET", "/api/hub")[1]["devices"]:
+        if d["name"] == "Kitchen tablet":
+            c.req("POST", "/api/hub/devices/delete", {"ids": [d["id"]]})
+    with sqlite3.connect(str(Path(tmp) / "chats.db")) as db:
+        db.execute("DELETE FROM memories WHERE uid LIKE 'pc-%'")
+
     print("\nLink a PC's own Hearthvault to the hub")
     # (this app links to its own hub listener: the PC side and the hub side are the same program)
     st, ln = c.req("GET", "/api/link")

@@ -57,6 +57,7 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
 
 ## Done
 
+- v0.9.2: ask to join (no code), approve at the hub; PCs find the hub on the home network (UDP 8781).
 - v0.9.1: link a PC's own Hearthvault to the hub (PC link, step 1) and send its details to the hub's memories.
 - v0.9.0: pictures and documents: attach, paste, drop or screenshot; pictures to models that read them;
   text, code, PDF and Word files read for the model; PDFs found on the web are read too.
