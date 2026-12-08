@@ -123,6 +123,7 @@
       <a id="memExportJson" class="button" download>Export (.json)</a>
       <a id="memExportMd" class="button" download title="Grouped and easy to read: to keep, or to give to a public AI">Export for reading or a public AI (.md)</a>
       <button type="button" id="memImportBtn">Import…</button>
+      <button type="button" id="memSendPc" hidden>Send this PC's details to the hub</button>
       <button type="button" id="memPcBtn" title="Adds standard memories about this computer: Windows (or other system) version, processor, RAM, graphics card and memory, drives, and its role. Click again after changing hardware to bring them up to date.">Fill in this PC's details</button>
       <input type="file" id="memImportFile" accept=".json,application/json" hidden>
       <span class="muted" id="memExportNote"></span>
@@ -207,6 +208,32 @@
     </div>
     <h3>Paired devices</h3>
     <div id="hubDevices"></div>
+    </details>
+    <details class="sect" id="sec-link" data-sect="link" open>
+      <summary><h2>Link to a home hub <span class="count" id="count-link"></span></h2></summary>
+    <p class="muted">For a PC that runs its own Hearthvault and has a home hub on the same network: link them, and
+      this PC can send things to the hub when you click, starting with its details (Windows version, processor,
+      RAM, graphics card) for the hub's memories. Your chats stay on this PC. Only this PC starts a connection; the hub
+      never reaches into it.</p>
+    <div class="panel" id="linkPanel">
+      <div id="linkOff">
+        <p class="muted">On the hub PC, open <b>Settings → Home hub</b> and click <b>Add a device</b>. Then type the hub's
+          address and the code it shows here.</p>
+        <div class="row">
+          <label class="inline">Hub address <input id="linkUrl" placeholder="http://office-pc:8780" autocomplete="off" spellcheck="false"></label>
+          <label class="inline">Pairing code <input id="linkCode" placeholder="XXXX-XXXX" autocomplete="off" spellcheck="false" size="10"></label>
+          <button type="button" id="linkBtn" class="primary">Link this PC</button>
+        </div>
+      </div>
+      <div id="linkOn" hidden>
+        <p id="linkStatus" class="state-ok"></p>
+        <div class="row">
+          <button type="button" id="linkSendDetails" class="primary">Send this PC's details to the hub</button>
+          <button type="button" id="linkUnlink">Unlink</button>
+        </div>
+        <p id="linkLast" class="muted"></p>
+      </div>
+    </div>
     </details>
     <details class="sect" id="sec-models" data-sect="models" open>
       <summary><h2>Models <span class="count" id="count-models"></span></h2></summary>

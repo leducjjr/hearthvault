@@ -1280,6 +1280,54 @@ def run(tmp):
     check(laptop["last_ip"] == "127.0.0.1" and "token_hash" not in laptop, "the hub lists paired devices (without their secrets)")
     c.req("POST", "/api/hub/devices/delete", {"ids": [laptop["id"]]})
     check(hreq("GET", "/api/chats", headers=dev)[0].status == 401, "a removed device can't use it any more")
+
+    print("\nLink a PC's own Hearthvault to the hub")
+    # (this app links to its own hub listener: the PC side and the hub side are the same program)
+    st, ln = c.req("GET", "/api/link")
+    check(st == 200 and ln["link"] is None, "a PC starts unlinked")
+    for bad in ("", "https://office-pc:8780", "8.8.8.8:8780", "http://user:pw@127.0.0.1:1"):
+        st, err = c.req("POST", "/api/link", {"url": bad, "code": "AAAA-AAAA"})
+        check(st == 400, f"a hub address that isn't plain http on the home network is refused ({bad or 'empty'})")
+    hub_url = f"127.0.0.1:{hub_port}"
+    st, err = c.req("POST", "/api/link", {"url": hub_url, "code": "AAAA-AAAA"})
+    check(st == 502 and "no pairing code waiting" in err["error"], "linking needs a code from the hub's Add a device")
+    st, code = c.req("POST", "/api/hub/code", {})
+    st, ln = c.req("POST", "/api/link", {"url": hub_url, "code": code["code"]["code"]})
+    check(st == 200 and ln["link"]["url"] == f"http://127.0.0.1:{hub_port}" and ln["link"]["hub_name"] and "token" not in ln["link"],
+          "a PC links with the hub's code (and its key never reaches the page)")
+    st, h = c.req("GET", "/api/hub")
+    pc = next(d for d in h["devices"] if d["kind"] == "pc")
+    check(pc["name"] == ln["computer"] and pc["version"] == app.VERSION, "the hub lists the PC by its computer name and version")
+    with sqlite3.connect(str(Path(tmp) / "chats.db")) as db:
+        token = db.execute("SELECT token FROM hub_link").fetchone()[0]
+    bearer = {"Authorization": "Bearer " + token}
+    check(hreq("GET", "/api/chats", headers=bearer)[0].status == 200, "the linked PC is a paired device on the hub")
+    check(hreq("GET", "/api/link", headers=bearer)[0].status == 403 and hreq("POST", "/api/link/details", {}, bearer)[0].status == 403,
+          "a linked PC can't use the hub's own link settings")
+    st, sent = c.req("POST", "/api/link/details", {})
+    check(st == 200 and sent["added"] >= 2 and sent["link"]["last_sent"], "Send this PC's details puts them in the hub's memories")
+    st, mems = c.req("GET", "/api/memories")
+    pcmems = [m for m in mems["memories"] if m["uid"].startswith("pc-") and m["about"] == ln["computer"]]
+    check(len(pcmems) == sent["added"] and all(m["created_on"] == ln["computer"] and m["source"] == "system" for m in pcmems),
+          "...as memories about that PC, recorded as coming from it")
+    st, sent = c.req("POST", "/api/link/details", {})
+    check(sent["added"] == 0 and sent["unchanged"] == len(pcmems), "sending again updates them, no copies")
+    foreign = [{"uid": "pc-otherpc-hardware", "text": "Other PC: lots of RAM", "about": "Other PC", "scope": "machine"}]
+    r, text = hreq("POST", "/api/pc/details", {"memories": foreign}, bearer)
+    check(r.status == 400, "a linked PC can only send details about itself")
+    r, text = hreq("POST", "/api/pc/details", {"memories": [{**pcmems[0], "uid": "pc-x-secret"}]}, bearer)
+    check(r.status == 400, "...and only the standard details")
+    check(hreq("POST", "/api/pc/details", {"memories": pcmems}, dev)[0].status in (401, 403),
+          "a browser device can't send PC details")
+    check(c.req("POST", "/api/pc/details", {"memories": pcmems})[0] == 403, "...nor can the page on the hub itself")
+    st, reqs = c.req("GET", "/api/requests")
+    check(any(q["kind"] == "hub" and q["status"] == "sent" for q in (reqs if isinstance(reqs, list) else reqs["requests"])), "requests to the hub are logged")
+    st, ln = c.req("DELETE", "/api/link")
+    check(ln["link"] is None and not any(d["kind"] == "pc" for d in c.req("GET", "/api/hub")[1]["devices"]),
+          "Unlink forgets the key here and removes the PC from the hub")
+    check(hreq("GET", "/api/chats", headers=bearer)[0].status == 401, "...so the old key no longer works")
+    c.req("POST", "/api/memories/delete", {"ids": [m["id"] for m in pcmems]})
+
     st, h = c.req("PUT", "/api/hub", {"enabled": False})
     try:
         hreq("GET", "/")

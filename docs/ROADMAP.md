@@ -38,6 +38,14 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
 4. **Side-by-side comparison.** One prompt sent to two or more models (or backends) at once, with
    their speed and answers next to each other.
 
+## Planned: the PC link (peer-to-peer between a PC's Hearthvault and the hub)
+
+- Step 2: memories both ways (household memories to each PC, a PC's own to the hub) and settings from the hub
+  (trusted and do-not-use sites, the all-chats prompt).
+- Step 3: send chats from a PC to the hub; use the hub's models from a PC's own Hearthvault (the hub answers
+  for its backends).
+- A computers list on the hub (versions, last report).
+
 ## Ideas
 
 - HTTPS on the home network (also lets paired devices take screenshots).
@@ -49,6 +57,7 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
 
 ## Done
 
+- v0.9.1: link a PC's own Hearthvault to the hub (PC link, step 1) and send its details to the hub's memories.
 - v0.9.0: pictures and documents: attach, paste, drop or screenshot; pictures to models that read them;
   text, code, PDF and Word files read for the model; PDFs found on the web are read too.
 - v0.8.0: home hub: other computers use this PC's Hearthvault after pairing with a one-time code.

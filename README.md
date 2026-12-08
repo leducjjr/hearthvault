@@ -176,6 +176,11 @@ computer now uses the hub's chats, memories and models in its browser. Remove a 
 Only paired devices on your home network can use it, and they can't change the hub's settings. Traffic on
 your home network isn't encrypted yet; for use away from home, a VPN into your home (planned) will carry it.
 
+**Linking another PC's own Hearthvault:** a PC that runs Hearthvault itself (a laptop that travels, say) can be
+linked to the hub in its **Settings → Link to a home hub**: type the hub's address and a code from the hub's
+**Add a device**. Then **Send this PC's details to the hub** puts that PC's details in the hub's memories. Its
+chats stay on the PC. Only the PC starts a connection, only when you click; the hub never reaches into it.
+
 ### Starting fresh in a long chat
 
 Every question normally sends the whole chat to the model, so long chats get slow. **Start fresh** at the

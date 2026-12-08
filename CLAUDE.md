@@ -23,7 +23,13 @@ complete.
   pairing codes are one-time, 10 minutes, `PAIR_TRIES` wrong tries cancel them; the device cookie
   (`hv_device`, HttpOnly, SameSite=Strict) holds a secret whose sha256 is in `devices`; `REMOTE_DENIED`
   route names are refused for devices (hub admin, backends, settings, web search setup, shutdown).
-  `Handler.machine()` is the device's name for memories. `lan_addresses`/`pick_home_addresses` list
+  `Handler.machine()` is the device's name for memories. **PC link**: another PC's own Hearthvault pairs with
+  the same code through `POST /api/pc/pair` (JSON; device `kind='pc'`, its computer name, `version`) and then
+  sends `Authorization: Bearer <token>` (never a cookie, so browsers can't use it); `linked_pc()` gates the
+  hub's `/api/pc/*` routes (`pc_details` only accepts that PC's own `pc-<name>-hardware|role|drives` memories).
+  The PC side keeps its link in table `hub_link` (token never sent to the page), `hub_address` (plain http, must
+  resolve to a `home_address`), `hub_call` (no proxy, logged as kind `hub`); routes `/api/link*` are in
+  `REMOTE_DENIED`. Only the PC starts connections, only on a click. `lan_addresses`/`pick_home_addresses` list
   192.168 (else 172.16-31) addresses only, so VPN addresses don't confuse the address list. No TLS yet (stdlib can't make certificates). The page's CSP (`CSP` in `hearthvault.py`) allows only `'self'`: no CDNs,
   fonts, analytics or remote images (Markdown pictures render as links). Don't loosen it.
 - **Other sites must not be able to drive the app:** `allowed_host` (DNS rebinding) and

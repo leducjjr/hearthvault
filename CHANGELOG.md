@@ -4,6 +4,16 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.9.1: **link a PC's own Hearthvault to the home hub**.
+
+- **Settings → Link to a home hub** (on a PC that runs its own Hearthvault): type the hub's address and a code
+  from the hub's **Add a device**, and the two are linked. The PC appears in the hub's device list as
+  "Hearthvault on a PC", under its real computer name and with its version.
+- **Send this PC's details to the hub** (in that section and on the Memories screen): the PC's standard details
+  go into the hub's memories as memories about that computer. Sending again updates them.
+- Only the PC starts a connection, only when you click, and each one is listed under Outbound requests. The PC's
+  key stays in its database and never reaches the page. A linked PC can only send details about itself.
+  **Unlink** forgets the key and removes the PC from the hub's list.
 - **Memories → Fill in this PC's details**: adds standard memories about the computer (system version,
   processor, RAM, graphics card and its memory, role and Ollama version, drives), the same way on every PC.
   Clicking it again updates them instead of adding copies. On a paired device it fills in the hub PC's details.

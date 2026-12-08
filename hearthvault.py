@@ -52,7 +52,7 @@ from pathlib import Path
 APP_ID = "hearthvault"
 APP_NAME = "Hearthvault"
 OLD_APP_IDS = ("local-ai-chat",)      # the name before 0.6.0: its exports and settings files still import
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -154,6 +154,15 @@ CREATE TABLE IF NOT EXISTS devices(
     created TEXT,
     last_seen TEXT,
     last_ip TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS hub_link(            -- this PC's link to a home hub (one row at most)
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    url TEXT NOT NULL,                        -- the hub's address, e.g. http://office-pc:8780
+    token TEXT NOT NULL,                      -- this PC's secret for the hub (never sent to the page)
+    hub_name TEXT NOT NULL DEFAULT '',
+    hub_version TEXT NOT NULL DEFAULT '',
+    linked TEXT,
+    last_sent TEXT,
+    last_error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS attachments(
     id INTEGER PRIMARY KEY,
     message_id INTEGER REFERENCES messages(id) ON DELETE CASCADE,   -- NULL until the message is sent
@@ -187,6 +196,8 @@ MIGRATIONS = [
     ("chats", "fresh_from", "INTEGER NOT NULL DEFAULT 0"),   # messages up to this id aren't sent to the model
     ("chats", "memory", "INTEGER NOT NULL DEFAULT 1"),       # use saved memories and offer to save new ones
     ("messages", "memories", "TEXT NOT NULL DEFAULT ''"),    # JSON: the memories sent with this reply's question
+    ("devices", "kind", "TEXT NOT NULL DEFAULT 'browser'"),  # browser | pc (another PC's Hearthvault, linked)
+    ("devices", "version", "TEXT NOT NULL DEFAULT ''"),      # a linked PC's Hearthvault version
 ]
 
 DEFAULT_SETTINGS = {
@@ -544,23 +555,54 @@ class Store:
 
     # ---- paired devices (home hub)
 
-    def add_device(self, name, token_hash, ip):
+    def add_device(self, name, token_hash, ip, kind="browser", version=""):
         t = now()
         with self.connect() as c:
-            return c.execute("INSERT INTO devices(name, token_hash, created, last_seen, last_ip) VALUES(?,?,?,?,?)",
-                             (name, token_hash, t, t, ip)).lastrowid
+            if kind == "pc":        # a PC linked again replaces its old link
+                c.execute("DELETE FROM devices WHERE kind='pc' AND lower(name)=lower(?)", (name,))
+            return c.execute("INSERT INTO devices(name, token_hash, created, last_seen, last_ip, kind, version) "
+                             "VALUES(?,?,?,?,?,?,?)", (name, token_hash, t, t, ip, kind, version)).lastrowid
 
     def devices(self):
         with self.connect() as c:
-            return [{k: r[k] for k in ("id", "name", "created", "last_seen", "last_ip")}
+            return [{k: r[k] for k in ("id", "name", "created", "last_seen", "last_ip", "kind", "version")}
                     for r in c.execute("SELECT * FROM devices ORDER BY last_seen DESC")]
 
-    def device_for(self, token_hash, ip):
+    def device_for(self, token_hash, ip, version=None):
         with self.connect() as c:
-            r = c.execute("SELECT id, name FROM devices WHERE token_hash=?", (token_hash,)).fetchone()
+            r = c.execute("SELECT id, name, kind FROM devices WHERE token_hash=?", (token_hash,)).fetchone()
             if r:
                 c.execute("UPDATE devices SET last_seen=?, last_ip=? WHERE id=?", (now(), ip, r["id"]))
+                if version:
+                    c.execute("UPDATE devices SET version=? WHERE id=?", (version[:20], r["id"]))
         return dict(r) if r else None
+
+    # ---- this PC's link to a home hub
+
+    def hub_link(self, with_token=False):
+        with self.connect() as c:
+            r = c.execute("SELECT * FROM hub_link WHERE id=1").fetchone()
+        if not r:
+            return None
+        link = dict(r)
+        if not with_token:
+            link.pop("token")
+        return link
+
+    def set_hub_link(self, url, token, hub_name, hub_version):
+        with self.connect() as c:
+            c.execute("INSERT OR REPLACE INTO hub_link(id, url, token, hub_name, hub_version, linked) VALUES(1,?,?,?,?,?)",
+                      (url, token, hub_name, hub_version, now()))
+
+    def update_hub_link(self, **fields):
+        fields = {k: v for k, v in fields.items() if k in ("hub_name", "hub_version", "last_sent", "last_error")}
+        if fields:
+            with self.connect() as c:
+                c.execute(f"UPDATE hub_link SET {', '.join(k + '=?' for k in fields)} WHERE id=1", list(fields.values()))
+
+    def clear_hub_link(self):
+        with self.connect() as c:
+            c.execute("DELETE FROM hub_link")
 
     def delete_devices(self, ids):
         with self.connect() as c:
@@ -1006,6 +1048,60 @@ def computer_memories(store):
     if drives:
         out.append((f"pc-{key}-drives", f"{name} drives: {drives}.", 0))
     return name, [{"uid": u, "text": t, "scope": "machine", "about": name, "always": a} for u, t, a in out]
+
+
+def hub_address(text):
+    """A home hub's address as typed ('office-pc:8780', 'http://192.168.1.20:8780/') -> 'http://office-pc:8780'.
+    It must be on the home network: the link carries a key, and there is no HTTPS yet."""
+    text = str(text or "").strip()
+    if not text:
+        raise ValueError("Type the hub's address, as its Settings, Home hub shows it (for example http://office-pc:8780).")
+    if "://" not in text:
+        text = "http://" + text
+    parts = urllib.parse.urlsplit(text)
+    if parts.scheme != "http" or not parts.hostname or parts.username or parts.password:
+        raise ValueError("Type the address the hub shows, for example http://office-pc:8780.")
+    port = parts.port or 8780
+    try:
+        ips = {i[4][0] for i in socket.getaddrinfo(parts.hostname, port, proto=socket.IPPROTO_TCP)}
+    except socket.gaierror:
+        raise ValueError(f"Can't find a computer called {parts.hostname} on your network. Check the name, or use the "
+                         "address with numbers that the hub shows.") from None
+    if not ips or not all(home_address(ip.split("%")[0]) for ip in ips):
+        raise ValueError(f"{parts.hostname} isn't on your home network, so this PC won't link to it.")
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    return f"http://{host}:{port}"
+
+
+def hub_call(store, method, url, body, token="", what="hub"):
+    """A request from this PC to its home hub (logged under Outbound requests). Returns the JSON answer."""
+    started = time.monotonic()
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method=method, headers={
+        "Content-Type": "application/json", "Accept": "application/json", "User-Agent": f"{APP_ID}/{VERSION}",
+        "X-Hearthvault-Version": VERSION, **({"Authorization": "Bearer " + token} if token else {})})
+    target = url.split("/api/")[0]
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=20) as r:
+            answer = json.loads(r.read(2_000_000).decode("utf-8"))
+        store.log_request("hub", target, what, status="sent", duration_ms=int((time.monotonic() - started) * 1000))
+        return answer
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read(100_000).decode("utf-8")).get("error") or ""
+        except (ValueError, OSError):
+            detail = ""
+        if e.code == 401 and token:
+            detail = "The hub doesn't know this PC any more (it was removed there). Unlink it, then link it again."
+        elif e.code == 404:
+            detail = "The hub doesn't offer this yet: update Hearthvault on the hub PC."
+        message = detail or f"The hub refused ({e.code})."
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+        reason = getattr(e, "reason", e)
+        message = (f"Can't reach the hub at {target} ({reason}). Is the hub PC on, with Home hub turned on in its "
+                   "Settings?")
+    store.log_request("hub", target, what, status="failed", detail=message,
+                      duration_ms=int((time.monotonic() - started) * 1000))
+    raise BackendError(message)
 
 
 def model_fit(size_gb, hw):
@@ -3307,7 +3403,8 @@ DEVICE_COOKIE = "hv_device"
 # or the program.
 REMOTE_DENIED = {"shutdown", "put_settings", "post_backend", "put_backend", "delete_backend", "pull_model",
                  "delete_model", "settings_import", "websearch_setup", "websearch_start", "websearch_stop",
-                 "websearch_remove", "delete_requests", "get_hub", "put_hub", "hub_code", "hub_devices_delete"}
+                 "websearch_remove", "delete_requests", "get_hub", "put_hub", "hub_code", "hub_devices_delete",
+                 "get_link", "make_link", "delete_link", "link_details"}
 
 
 def home_address(ip):
@@ -3405,7 +3502,7 @@ class HubManager:
                 return None
             return {"code": c["code"][:4] + "-" + c["code"][4:], "seconds": int(c["expires"] - time.monotonic())}
 
-    def pair(self, code, name, ip):
+    def pair(self, code, name, ip, kind="browser", version=""):
         """Checks a pairing code; returns the new device's secret, or raises ValueError with what's wrong."""
         typed = re.sub(r"[^A-Z0-9]", "", (code or "").upper())
         name = " ".join((name or "").split())[:60]
@@ -3424,7 +3521,7 @@ class HubManager:
                 raise ValueError("That code isn't right. Check it on the hub PC and type it again.")
             self.code = None          # one code pairs one device
         token = secrets.token_urlsafe(32)
-        self.store.add_device(name, token_hash(token), ip)
+        self.store.add_device(name, token_hash(token), ip, kind, version)
         return token
 
     def status(self):
@@ -3504,6 +3601,11 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def paired_device(self):
+        auth = self.headers.get("Authorization") or ""
+        if auth.startswith("Bearer "):          # another PC's Hearthvault (a browser can't send this to us)
+            d = self.store.device_for(token_hash(auth[7:].strip()), self.client_address[0],
+                                      self.headers.get("X-Hearthvault-Version"))
+            return d if d and d["kind"] == "pc" else None
         for part in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = part.strip().partition("=")
             if k == DEVICE_COOKIE and v:
@@ -3642,6 +3744,12 @@ class Handler(BaseHTTPRequestHandler):
         ("GET", r"/api/attachments/(\d+)", "get_attachment"),
         ("DELETE", r"/api/attachments/(\d+)", "delete_attachment"),
         ("POST", r"/api/memories/computer", "computer_memories"),
+        ("POST", r"/api/pc/details", "pc_details"),          # hub: a linked PC sends its details
+        ("POST", r"/api/pc/unlink", "pc_unlink"),            # hub: a linked PC removes its own link
+        ("GET", r"/api/link", "get_link"),                   # this PC: its link to a hub
+        ("POST", r"/api/link", "make_link"),
+        ("DELETE", r"/api/link", "delete_link"),
+        ("POST", r"/api/link/details", "link_details"),
         ("GET", r"/api/hub", "get_hub"),
         ("PUT", r"/api/hub", "put_hub"),
         ("POST", r"/api/hub/code", "hub_code"),
@@ -3663,6 +3771,11 @@ class Handler(BaseHTTPRequestHandler):
             if not self.device:
                 if url.path == "/api/pair" and self.command == "POST":
                     return self.api_pair()
+                if url.path == "/api/pc/pair" and self.command == "POST":
+                    try:
+                        return self.api_pc_pair()
+                    except ValueError as e:
+                        return self.error(400, str(e))
                 if self.command == "GET" and url.path in ("/style.css", "/logo.svg"):
                     return self.static(url.path)
                 if self.command == "GET" and not url.path.startswith("/api/"):
@@ -3903,6 +4016,95 @@ class Handler(BaseHTTPRequestHandler):
         results = [self.store.set_memory(m["uid"], m, self.machine()) for m in mems]
         self.send_json({"computer": name, "memories": mems, "added": results.count("added"),
                         "updated": results.count("updated"), "unchanged": results.count("unchanged")})
+
+    # ---- the hub side of the PC link: another PC's Hearthvault pairs, then sends what you ask it to
+
+    def api_pc_pair(self):
+        data = self.body(limit=10_000)
+        name = " ".join(str(data.get("computer") or "").split())[:60]
+        token = self.hub.pair(data.get("code"), name, self.client_address[0], kind="pc",
+                              version=str(data.get("version") or "")[:20])
+        self.send_json({"token": token, "hub": machine_name(self.store), "version": VERSION})
+
+    def linked_pc(self):
+        if not (self.remote and self.device and self.device.get("kind") == "pc"):
+            raise PermissionError("Only another PC's Hearthvault, linked to this hub, can do that.")
+        return self.device
+
+    def api_pc_details(self):
+        try:
+            pc = self.linked_pc()
+        except PermissionError as e:
+            return self.error(403, str(e))
+        mems = self.body().get("memories")
+        if not isinstance(mems, list) or not mems or len(mems) > 10:
+            raise ValueError("No computer details were sent.")
+        key = re.sub(r"[^a-z0-9]+", "-", pc["name"].lower()).strip("-") or "pc"
+        results = []
+        for m in mems:      # a PC may only describe itself, with the standard details
+            if not isinstance(m, dict) or not re.fullmatch(rf"pc-{re.escape(key)}-(hardware|role|drives)", str(m.get("uid"))):
+                raise ValueError("Those aren't this PC's standard details.")
+            if str(m.get("about", "")).lower() != pc["name"].lower():
+                raise ValueError(f"A PC linked as {pc['name']} can only send details about itself.")
+            results.append(self.store.set_memory(m["uid"], {**m, "scope": "machine", "about": pc["name"]}, pc["name"]))
+        self.send_json({"hub": machine_name(self.store), "added": results.count("added"),
+                        "updated": results.count("updated"), "unchanged": results.count("unchanged")})
+
+    def api_pc_unlink(self):
+        try:
+            pc = self.linked_pc()
+        except PermissionError as e:
+            return self.error(403, str(e))
+        self.store.delete_devices([pc["id"]])
+        self.send_json({"unlinked": pc["name"]})
+
+    # ---- this PC's side: link it to a hub, send things there
+
+    def link_state(self):
+        link = self.store.hub_link()
+        return {"link": link, "computer": machine_name(self.store),
+                "is_hub": self.store.settings().get("hub_enabled") == "1"}
+
+    def api_get_link(self):
+        self.send_json(self.link_state())
+
+    def api_make_link(self):
+        data = self.body()
+        url = hub_address(data.get("url"))
+        code = str(data.get("code") or "")
+        if not re.sub(r"[^A-Za-z0-9]", "", code):
+            raise ValueError("Type the pairing code the hub shows (Settings, Home hub, Add a device).")
+        answer = hub_call(self.store, "POST", url + "/api/pc/pair",
+                          {"code": code, "computer": machine_name(self.store), "version": VERSION}, what="link to the hub")
+        if not answer.get("token"):
+            raise BackendError("The hub didn't send a key back. Is it Hearthvault 0.9.1 or later?")
+        self.store.set_hub_link(url, answer["token"], str(answer.get("hub") or ""), str(answer.get("version") or ""))
+        self.send_json(self.link_state())
+
+    def api_delete_link(self):
+        link = self.store.hub_link(with_token=True)
+        if link:
+            try:        # tell the hub, so the PC leaves its device list too (works only while the hub can be reached)
+                hub_call(self.store, "POST", link["url"] + "/api/pc/unlink", {}, token=link["token"], what="unlink")
+            except BackendError:
+                pass
+            self.store.clear_hub_link()
+        self.send_json(self.link_state())
+
+    def api_link_details(self):
+        link = self.store.hub_link(with_token=True)
+        if not link:
+            raise ValueError("This PC isn't linked to a home hub. Link it in Settings, Link to a home hub.")
+        name, mems = computer_memories(self.store)
+        try:
+            answer = hub_call(self.store, "POST", link["url"] + "/api/pc/details", {"memories": mems},
+                              token=link["token"], what="this PC's details")
+        except BackendError as e:
+            self.store.update_hub_link(last_error=str(e))
+            raise
+        self.store.update_hub_link(last_sent=now(), last_error="", hub_name=answer.get("hub") or link["hub_name"])
+        self.send_json({**self.link_state(), "computer": name, "added": answer.get("added", 0),
+                        "updated": answer.get("updated", 0), "unchanged": answer.get("unchanged", 0)})
 
     def api_get_hub(self):
         self.send_json(self.hub.status())

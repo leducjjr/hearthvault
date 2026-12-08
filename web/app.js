@@ -1019,6 +1019,7 @@ async function openSettings(section) {
   await loadState();
   if (S.remote) { location.hash = '#/new'; return; }
   drawHub();
+  drawLink();
   restoreSections();
   drawBackendTable();
   setCount('backends', S.backends.length);
@@ -1203,7 +1204,7 @@ function wireSiteForm(kind) {
 async function drawRequests() {
   let rows = [];
   try { rows = await api('GET', '/api/requests'); } catch (e) { toast(e.message, true); }
-  const KIND = { search: 'Search', page: 'Read page', setup: 'Setup download', model: 'Model download' };
+  const KIND = { search: 'Search', page: 'Read page', setup: 'Setup download', model: 'Model download', hub: 'Home hub' };
   setCount('requests', rows.length);
   $('#requestTable').replaceChildren(bulkTable({
     rows, placeholder: 'Filter requests', empty: 'Nothing has been sent yet.', sortKey: 'created', sortDir: -1, limit: 20,
@@ -1348,6 +1349,7 @@ async function drawHub(status) {
     empty: h.running ? 'No devices yet. Click Add a device, then open the address above on the other device.' : 'No devices.',
     columns: [
       { key: 'name', label: 'Device' },
+      { key: 'kind', label: 'Kind', value: r => r.kind === 'pc' ? `Hearthvault on a PC${r.version ? ' (' + r.version + ')' : ''}` : 'Browser' },
       { key: 'last_ip', label: 'Last address' },
       { key: 'last_seen', label: 'Last used', nowrap: true, value: r => when(r.last_seen), sort: r => r.last_seen || '' },
       { key: 'created', label: 'Paired', nowrap: true, value: r => when(r.created), sort: r => r.created || '' },
@@ -1370,6 +1372,55 @@ function wireHub() {
   });
 }
 
+/* ============================================================================ link to a home hub (this PC's side) */
+
+async function drawLink(state) {
+  let st = state;
+  if (!st) { try { st = await api('GET', '/api/link'); } catch (e) { return; } }
+  S.link = st.link;
+  const link = st.link;
+  setCount('link', link ? 'linked' : 'not linked');
+  $('#linkOff').hidden = !!link;
+  $('#linkOn').hidden = !link;
+  $('#memSendPc').hidden = !link;
+  if (link) {
+    $('#linkStatus').textContent = `Linked to ${link.hub_name || 'the hub'} at ${link.url} since ${when(link.linked)}. ` +
+      `This PC is known there as ${st.computer}.`;
+    $('#linkLast').textContent = link.last_error ? 'Last try failed: ' + link.last_error :
+      link.last_sent ? `Details last sent ${when(link.last_sent)}.` : 'Nothing sent yet.';
+    $('#linkLast').className = link.last_error ? 'state-bad' : 'muted';
+  }
+}
+
+async function sendPcDetails() {
+  try {
+    const r = await api('POST', '/api/link/details');
+    const done = [r.added && `${r.added} added`, r.updated && `${r.updated} updated`, r.unchanged && `${r.unchanged} already up to date`]
+      .filter(Boolean).join(', ');
+    toast(`Sent ${r.computer}'s details to ${r.link.hub_name || 'the hub'}: ${done}.`);
+    drawLink(r);
+    drawRequests();
+  } catch (e) { toast(e.message, true); drawLink(); }
+}
+
+function wireLink() {
+  $('#linkBtn').addEventListener('click', async () => {
+    try {
+      const st = await api('POST', '/api/link', { url: $('#linkUrl').value, code: $('#linkCode').value });
+      $('#linkCode').value = '';
+      toast(`Linked to ${st.link.hub_name || 'the hub'}. You can now send this PC's details there.`);
+      drawLink(st);
+      drawRequests();
+    } catch (e) { toast(e.message, true); drawRequests(); }
+  });
+  $('#linkSendDetails').addEventListener('click', sendPcDetails);
+  $('#memSendPc').addEventListener('click', sendPcDetails);
+  $('#linkUnlink').addEventListener('click', () => confirmClick($('#linkUnlink'), 'Unlink', async () => {
+    try { drawLink(await api('DELETE', '/api/link')); toast('Unlinked. The hub keeps what was already sent.'); }
+    catch (e) { toast(e.message, true); }
+  }));
+}
+
 /* ============================================================================ memories */
 
 let memData = null, memEditing = null, memShown = [];
@@ -1384,6 +1435,7 @@ async function openMemories() {
     $('#memText').focus();
   }
   await drawMemories();
+  if (!S.remote) drawLink();
 }
 
 function memSourceText(r) {
@@ -1653,6 +1705,7 @@ function wire() {
   document.querySelectorAll('input[list]').forEach(showAllChoices);
   wireMemories();
   wireHub();
+  wireLink();
   $('#reloadBtn').addEventListener('click', () => location.reload());
   setInterval(checkForUpdate, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
