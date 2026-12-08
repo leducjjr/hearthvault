@@ -1593,6 +1593,12 @@ def run(tmp):
           == "[removed] are serious; her [removed].", "...and in the plural")
     check(app.remove_details("Away December 20-27, then Dec. 20 - 27 again.", ["Dec 20–27"])
           == "Away [removed], then [removed] again.", "...and with the month written out or the dash spaced")
+    merged = app.gather_findings("Dr. Patel’s office. **Dr. Patel** said so.", [("Dr. Patel’s", "doctor"), ("**Dr. Patel**", "doctor")], "pattern")
+    check(list(merged) == ["dr. patel"] and merged["dr. patel"]["text"] == "Dr. Patel" and merged["dr. patel"]["count"] == 2,
+          "the same detail written differently is listed once (no possessive, no Markdown marks)")
+    spots = app.same_spots([{"text": "Dec 20–27"}, {"text": "December 20-27"}, {"text": "Emma"}],
+                           "Away Dec 20–27 and December 20-27, Emma.")
+    check([f["text"] for f in spots] == ["Dec 20–27", "Emma"], "...and so is a detail that matches exactly the same places")
     found_here = {h: k for h, k in app.pattern_findings("Emma sees Dr. Patel at Oakridge Pediatrics.")}
     check(found_here.get("Dr. Patel") == "doctor's name" and found_here.get("Oakridge Pediatrics") == "medical provider",
           "doctors and medical providers are found by pattern too, whatever the model does")

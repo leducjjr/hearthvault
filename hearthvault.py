@@ -4429,11 +4429,26 @@ def context_of(text, hit, chars=70):
     return ("…" if at > chars else "") + before, after + "…"
 
 
+def finding_key(hit):
+    """One key for the same detail written differently: "Dr. Patel's" = "Dr. Patel", "December 20-27" = "Dec 20–27"."""
+    k = re.sub(r"['’]s$", "", hit.strip().lower())
+    k = re.sub(r"\s*[-–—]\s*", "-", re.sub(r"\s+", " ", k))
+    return re.sub(r"^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?= )", r"\1", k)
+
+
+def clean_hit(hit):
+    """Without a possessive ending or Markdown marks: "**Dr. Patel’s**" → "Dr. Patel"."""
+    return re.sub(r"['’]s$", "", hit.strip().strip("`*_")).strip("`*_ ")
+
+
 def gather_findings(text, found, source):
     """Merges findings by their text: [{text, kind, source, count, before, after}]."""
     out = {}
     for hit, kind in found:
-        key = hit.lower()
+        hit = clean_hit(hit)
+        key = finding_key(hit)
+        if len(hit) < 3:
+            continue
         if key in out:
             if source not in out[key]["source"]:
                 out[key]["source"] += "+" + source
@@ -4441,6 +4456,19 @@ def gather_findings(text, found, source):
         before, after = context_of(text, hit) or ("", "")
         out[key] = {"text": hit, "kind": kind, "source": source, "count": len(re.findall(detail_pattern(hit), text, re.I)),
                     "before": before, "after": after}
+    return out
+
+
+def same_spots(findings, text):
+    """Drops a finding that matches exactly the same places as one listed before it (the same detail, written
+    differently): "December 20–27" after "Dec 20–27"."""
+    seen, out = set(), []
+    for f in findings:
+        spots = tuple(m.span() for m in re.finditer(detail_pattern(f["text"]), text, re.I))
+        if spots and spots in seen:
+            continue
+        seen.add(spots)
+        out.append(f)
     return out
 
 
@@ -5718,7 +5746,8 @@ class Handler(BaseHTTPRequestHandler):
             if pictures:
                 notes.append(f"It includes {pictures} picture{'s' if pictures != 1 else ''}, which can't be checked or "
                              "edited. Untick \"Attached files' text and pictures\" to leave them out.")
-            emit({"done": {"findings": sorted(found.values(), key=lambda f: text.find(f["text"])), "notes": notes,
+            ordered = sorted(found.values(), key=lambda f: (text.find(f["text"]) if f["text"] in text else len(text)))
+            emit({"done": {"findings": same_spots(ordered, text), "notes": notes,
                            "model": model, "pictures": pictures}})
         except (BrokenPipeError, ConnectionResetError):
             pass                                          # the page cancelled the check

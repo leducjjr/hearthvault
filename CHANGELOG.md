@@ -27,7 +27,8 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
   any dash and spacing ("Dec 20–27" also removes "Dec 20-27") and plurals ("peanut allergy" also removes "peanut
   allergies"). The code pattern only takes codes with a digit. The app's own words are matched as whole words, so a
   name like Emma isn't mistaken for part of "gemma4". Months match short or long ("Dec 20–27" also removes "December 20-27"), and
-  doctors' names ("Dr. Patel") and medical providers ("Oakridge Pediatrics") are found by pattern as well.
+  doctors' names ("Dr. Patel") and medical providers ("Oakridge Pediatrics") are found by pattern as well. The same
+  detail written differently ("Dr. Patel’s", "December 20-27") is listed once.
 - Every chat now tells the model, at the start of its one system message, that it can't save, store, send or
   encrypt anything itself and that memories and web searches need the user's OK, so small models stop claiming they
   "saved it to your vault".
