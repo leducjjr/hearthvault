@@ -4,6 +4,9 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+- Warnings about private details next to every export: the Export screen (what to untick and check before sharing
+  outside the household), Memories export, the chat's Export buttons, Settings → Your data (the full download is
+  a private backup), and Help → Exports and backups.
 Version 0.9.3: **more document types**.
 
 - Attach **Excel** (.xlsx, .xlsm, .xls), **PowerPoint** (.pptx), **OpenDocument** (.odt, .ods, .odp), **RTF** and old

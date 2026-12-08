@@ -439,6 +439,15 @@ def main():
             check(not overflow, "the chat list's bottom links stay inside a narrow chat list")
             page.evaluate("document.documentElement.style.removeProperty('--side-w')")
 
+            # warnings about private details next to every export
+            page.goto(f"http://127.0.0.1:{port}/#/export")
+            page.wait_for_selector("#exportView:not([hidden])")
+            check("Before you share an export" in page.inner_text("#exPrivacy"), "the Export screen warns about private details")
+            page.goto(f"http://127.0.0.1:{port}/#/memories")
+            page.wait_for_selector("#memTable table")
+            check("private details" in page.inner_text("#memoriesView .warnnote"), "...so does Memories, next to its export")
+            check("private details" in (page.get_attribute("#exportMd", "title") or ""), "...and the chat's Export buttons")
+
             # Help
             page.goto(f"http://127.0.0.1:{port}/#/help/memories")
             page.wait_for_selector("#helpView:not([hidden])")

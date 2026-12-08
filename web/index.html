@@ -42,8 +42,8 @@
           <button id="wideBtn" type="button" aria-pressed="false" title="Use the full width of the window for answers (good for wide tables)">Wide view</button>
           <button id="freshBtn" type="button" disabled title="Your next question starts fresh: the model won't read the messages so far (they stay here, folded, and in exports). Good for asking the same kind of question about something new.">Start fresh</button>
           <button id="sysBtn" type="button" title="Instructions the model follows for this whole chat">System prompt</button>
-          <a id="exportMd" class="button disabled" download>Export .md</a>
-          <a id="exportJson" class="button disabled" download>Export .json</a>
+          <a id="exportMd" class="button disabled" download title="Uses the choices on the Export screen. Exports can hold private details: read one through before sharing it outside the household.">Export .md</a>
+          <a id="exportJson" class="button disabled" download title="Uses the choices on the Export screen. Exports can hold private details: read one through before sharing it outside the household.">Export .json</a>
           <button id="pinBtn" type="button" disabled>Pin</button>
           <button id="deleteBtn" type="button" class="danger" disabled>Delete</button>
         </div>
@@ -129,6 +129,9 @@
       <input type="file" id="memImportFile" accept=".json,application/json" hidden>
       <span class="muted" id="memExportNote"></span>
     </div>
+    <p class="warnnote">Memories can hold private details (addresses, codes, health, money). The export takes the
+      memories shown in the list, so filter or tick the ones you mean to share before giving a file to a public AI,
+      and read it through first.</p>
     <div id="memTable"></div>
   </section>
   <!-- Help -->
@@ -269,7 +272,12 @@
       <ul>
         <li><b>Export</b> (sidebar): pick chats, Markdown or JSON, what to include, and optionally a period. Markdown is
           easy to read and to give to another AI; JSON keeps everything, including pictures.</li>
-        <li>Exports can include attached files' text: untick that part before sharing an export outside the family.</li>
+        <li><b>Before sharing an export outside the household</b> (a public AI, email, a forum): exports can hold
+          addresses, phone numbers, door or gate codes, health and money details from your messages, attached files and
+          memories. Untick <b>Attached files' text and pictures</b> and <b>Memories used and saved</b> unless needed,
+          export only the chats (and period) you mean to share, and read the file through first.</li>
+        <li>The same goes for <b>Memories → Export</b>: filter or tick only the memories you mean to share.</li>
+        <li><b>Download all chats</b> is a full backup: keep it private and never give it to a public AI.</li>
         <li><b>Memories → Export</b>: a file to import on another PC, or a readable list for another AI.</li>
         <li><b>Settings → Your data</b>: download all chats as a backup; export settings to set up another PC (no API
           keys or chats are included).</li>
@@ -339,6 +347,16 @@
         <button id="exClear" type="button" class="small">Any time</button>
       </div>
       <p class="muted" id="exPeriodNote">Leave both empty for all messages. Chats with no messages in the period are skipped.</p>
+    </div>
+    <div class="warnnote" id="exPrivacy">
+      <b>Before you share an export outside the household</b> (with a public AI, by email, on a forum): exports can
+      hold private details, such as addresses, phone numbers, gate or door codes, health and money matters, from
+      your messages, your attached files and your memories.
+      <ul>
+        <li>Untick <b>Attached files' text and pictures</b> and <b>Memories used and saved</b> unless they're needed.</li>
+        <li>Tick only the chats you mean to share, and use a period if only part of a chat is needed.</li>
+        <li>Open the file and read it through before you send it anywhere.</li>
+      </ul>
     </div>
     <div class="row"><button id="exSelAll" type="button" class="small">Select all shown</button>
       <button id="exSelNone" type="button" class="small">Select none</button>
@@ -550,6 +568,9 @@
     <div class="panel">
       <p>Chats are saved on this PC in <code id="dataFile"></code></p>
       <p><a class="button" href="#/export">Export chats…</a> <a class="button" href="/api/export" download>Download all chats (.json)</a></p>
+      <p class="warnnote">The full download is a backup of everything, including attached files' text and pictures:
+        keep it private (not in a shared or public folder), and don't give it to a public AI. To share part of a chat,
+        use <b>Export chats</b>.</p>
     </div>
     <div class="panel">
       <h3>Copy your settings to another PC</h3>
