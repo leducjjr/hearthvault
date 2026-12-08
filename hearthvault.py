@@ -319,7 +319,7 @@ class Store:
                 "(SELECT COUNT(*) FROM messages m WHERE m.chat_id=c.id) AS message_count, "
                 "(SELECT GROUP_CONCAT(DISTINCT m.model) FROM messages m WHERE m.chat_id=c.id AND m.role='assistant' "
                 " AND m.model<>'') AS models_used "
-                "FROM chats c ORDER BY c.pinned DESC, c.updated DESC")]
+                "FROM chats c ORDER BY c.pinned DESC, c.kind = 'support' DESC, c.updated DESC")]
 
     def chat(self, chat_id, with_messages=True):
         with self.connect() as c:

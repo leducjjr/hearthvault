@@ -656,7 +656,8 @@ def run(tmp):
     check(st == 400, "a bad time is refused")
     c.req("PATCH", f"/api/chats/{slow['id']}", {"pinned": True, "title": "Pinned one"})
     st, chats = c.req("GET", "/api/chats")
-    check(chats[0]["title"] == "Pinned one" and chats[0]["pinned"] == 1, "pinned chats come first")
+    check(chats[0]["kind"] == "support" and chats[1]["title"] == "Pinned one" and chats[1]["pinned"] == 1,
+          "pinned chats come first, Ask Hearthvault at the top")
     c.req("DELETE", f"/api/chats/{slow['id']}")
     check(c.req("GET", f"/api/chats/{slow['id']}")[0] == 404, "a chat can be deleted")
     with app.Store(tmp / "chats.db").connect() as db:
