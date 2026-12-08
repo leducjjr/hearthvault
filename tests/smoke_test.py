@@ -699,7 +699,7 @@ def run(tmp):
     data = json.loads(text)
     check(data["app"] == "hearthvault" and data["chats"][0]["backend"]["name"] == "Fake Ollama", "JSON export has the chat and backend")
     r, text = c.req("GET", "/api/export", raw=True)
-    check(SECRET not in text and len(json.loads(text)["chats"]) == 5, "Export all has every chat (and Ask Hearthvault) and no API keys")
+    check(SECRET not in text and len(json.loads(text)["chats"]) == 4, "Export all has every chat and no API keys")
     r, text = c.req("GET", f"/api/export?ids={chat['id']},{bad['id']}&format=md", raw=True)
     check(r.status == 200 and text.count("\n# ") == 2 and "2 chats" in (r.getheader("Content-Disposition") or ""),
           "a selection of chats exports as one Markdown file")
@@ -740,8 +740,7 @@ def run(tmp):
     check(st == 400, "a bad time is refused")
     c.req("PATCH", f"/api/chats/{slow['id']}", {"pinned": True, "title": "Pinned one"})
     st, chats = c.req("GET", "/api/chats")
-    check(chats[0]["kind"] == "support" and chats[1]["title"] == "Pinned one" and chats[1]["pinned"] == 1,
-          "pinned chats come first, Ask Hearthvault at the top")
+    check(chats[0]["title"] == "Pinned one" and chats[0]["pinned"] == 1, "pinned chats come first")
     c.req("DELETE", f"/api/chats/{slow['id']}")
     check(c.req("GET", f"/api/chats/{slow['id']}")[0] == 404, "a chat can be deleted")
     with app.Store(tmp / "chats.db").connect() as db:
@@ -1584,35 +1583,29 @@ def run(tmp):
           and page_html.count('<td class="pro">') >= 10 and page_html.count('<td class="con">') >= 10,
           "the Mission page is linked and compares Hearthvault with a paid AI subscription")
 
-    print("\nAsk Hearthvault (built-in help)")
-    st, chats = c.req("GET", "/api/chats")
-    sup = [x for x in chats if x.get("kind") == "support"]
-    check(len(sup) == 1 and sup[0]["title"] == "Ask Hearthvault" and sup[0]["pinned"], "there is one pinned Ask Hearthvault chat")
-    sid = sup[0]["id"]
-    check(c.req("DELETE", f"/api/chats/{sid}")[0] == 400, "it can't be deleted")
-    st, r = c.req("POST", "/api/chats/delete", {"ids": [sid]})
-    check(r["deleted"] == 0 and c.req("GET", f"/api/chats/{sid}")[0] == 200, "...not even from the Export screen")
-    check(app.Store(tmp / "chats.db").ensure_support_chat() == sid, "starting again keeps the same one")
-    c.req("PATCH", f"/api/chats/{sid}", {"backend_id": ollama_id, "model": "tiny:1b"})
-    c.stream(sid, {"content": "How do I add a device to the home hub with a pairing code?"})
-    system = FakeAI.seen[-1]["messages"][0]
-    check(system["role"] == "system" and "help built into Hearthvault" in system["content"]
-          and "Home hub" in system["content"] and "From Help page" in system["content"],
-          "a question there sends the matching Help, documents and code in the one system message")
-    check(sum(1 for m in FakeAI.seen[-1]["messages"] if m["role"] == "system") == 1, "...and still only one system message")
+    print("\nQuestions about the app")
+    st, old = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b"})
+    with sqlite3.connect(str(tmp / "chats.db")) as db:          # an Ask Hearthvault chat from 0.9.4
+        db.execute("UPDATE chats SET kind='support', pinned=1, title='Ask Hearthvault' WHERE id=?", (old["id"],))
+    check(app.Store(tmp / "chats.db").retire_support_chat() == 1, "an old Ask Hearthvault chat is found at start")
+    st, r = c.req("GET", f"/api/chats/{old['id']}")
+    check(r["kind"] == "" and not r["pinned"] and c.req("DELETE", f"/api/chats/{old['id']}")[0] == 200,
+          "...and becomes an ordinary chat, unpinned, that can be deleted")
     st, ordinary = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b"})
     st, ev = c.stream(ordinary["id"], {"content": "Where do I click save in the app?"})
     sys_text = FakeAI.seen[-1]["messages"][0]["content"]
     notes = [e for e in ev if e["type"] == "note"]
     check("asked about the Hearthvault app itself" in sys_text and "From Help page" in sys_text
-          and notes and notes[0]["ask_hearthvault"] == "Where do I click save in the app?"
-          and "Ask Hearthvault" in ev[-1]["message"]["content"],
-          "a question about the app in an ordinary chat gets the Help excerpts and a note pointing to Ask Hearthvault")
+          and "searching the Help page" in sys_text and "Ask Hearthvault" not in sys_text
+          and notes and notes[0]["help_search"] == "Where do I click save in the app?"
+          and "search the Help page" in ev[-1]["message"]["content"],
+          "a question about the app gets the Help excerpts and a note pointing to the Help search")
+    check(sum(1 for m in FakeAI.seen[-1]["messages"] if m["role"] == "system") == 1, "...and still only one system message")
     c.stream(ordinary["id"], {"content": "What is the capital of France?"})
     sys_text = FakeAI.seen[-1]["messages"][0]["content"]
     check("asked about the Hearthvault app itself" not in sys_text and "Don't guess how Hearthvault itself works" in sys_text,
           "...other questions don't (but every chat is told not to guess about the app)")
-    check(not any("Questions about Hearthvault itself" in str(m["content"]) for m in FakeAI.seen[-1]["messages"]
+    check(not any("This answer may get Hearthvault" in str(m["content"]) for m in FakeAI.seen[-1]["messages"]
                   if m["role"] == "assistant"),
           "Hearthvault's notes on a saved answer aren't sent back to the model as its own words")
     c.req("DELETE", f"/api/chats/{ordinary['id']}")
@@ -1632,18 +1625,13 @@ def run(tmp):
                   "an answer cut off for lack of room says so")
         c.req("DELETE", f"/api/chats/{rc['id']}")
     c.req("DELETE", f"/api/backends/{plain2}")
-    check(app.help_budget(4096, 300, app.SUPPORT_BUDGET) < 6000 and app.help_budget(16384, 300, app.SUPPORT_BUDGET) == app.SUPPORT_BUDGET
+    check(app.help_budget(4096, 3000, 5000) < 5000 and app.help_budget(16384, 300, 5000) == 5000
           and app.help_budget(4096, 50000, 5000) == 2500,
           "help excerpts are sized to what the model can read at once (Ollama's 4k default gets fewer)")
-    for q in ("First question about the hub?", "Second question about memories?", "Third question about exports?"):
-        c.stream(sid, {"content": q})
-    sent = FakeAI.seen[-1]["messages"]
-    check([m["role"] for m in sent] == ["system", "user", "assistant", "user"] and "Third question" in sent[-1]["content"]
-          and "First question" not in str(sent[1:]),
-          "Ask Hearthvault sends only the last exchange with a new question (room for the help)")
-    picked = app.SupportDocs.pick("Can I attach an Excel spreadsheet?")
-    check(any("xls" in body.lower() for _, body, _, _ in picked) and sum(len(b) for _, b, _, _ in picked) <= app.SUPPORT_BUDGET + 4000,
-          "the excerpts follow the question and stay within the budget")
+    picked = app.HelpDocs.pick("Can I attach an Excel spreadsheet?")
+    check(any("xls" in body.lower() for _, body, _, _ in picked) and sum(len(b) for _, b, _, _ in picked) <= app.APP_HELP_BUDGET + 3000
+          and {src for src, _, _, _ in picked} <= {"Help page", "README.md"},
+          "the excerpts follow the question, come only from Help and the README, and stay within the budget")
 
     print("\nExport: only what the chats show, and the private details check")
     st, pc = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b"})
@@ -1868,18 +1856,6 @@ def run(tmp):
     st, ev = c.stream(vchat["id"], {"content": "Switched models"})
     first = FakeAI.seen[-1]["messages"][1]["content"]
     check(isinstance(first, str) and "can't see pictures" in first, "after switching to a model without sight, it's told a picture was there")
-
-    sup_id = next(x["id"] for x in c.req("GET", "/api/chats")[1] if x.get("kind") == "support")
-    c.req("PATCH", f"/api/chats/{sup_id}", {"backend_id": ollama_id, "model": "seer:1b"})
-    for _ in range(2):
-        st, pic = c.req("POST", "/api/attachments", {"name": "screen.png", "data": b64(PNG)})
-        c.stream(sup_id, {"content": "What is this screen?", "attachments": [pic["id"]]})
-    sent = FakeAI.seen[-1]["messages"]
-    check(isinstance(sent[-1]["content"], list) and all(isinstance(m["content"], str) for m in sent[:-1]),
-          "Ask Hearthvault sends only the newest message's pictures (earlier screenshots fill a small context)")
-    c.req("PATCH", f"/api/chats/{sup_id}", {"model": "tiny:1b"})
-    c.req("POST", f"/api/chats/{sup_id}/fresh", {})
-    c.req("POST", f"/api/chats/{sup_id}/delete-earlier", {})         # (and its pictures, for the file checks below)
 
     r, md_text = c.req("GET", f"/api/chats/{achat['id']}/export?format=md", raw=True)
     check("Attached: notes.txt (text file, 25 characters)" in md_text and "Attached: report.pdf (PDF, 1 page," in md_text

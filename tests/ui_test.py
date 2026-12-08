@@ -67,7 +67,7 @@ def main():
             page.keyboard.press("Enter")
             page.wait_for_selector(".msg.assistant .foot", timeout=20000)
             check(page.input_value("#modelInp") == "qwen3.5:9b", "the Model box still shows it after a reply")
-            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/1")
             page.reload()
             page.wait_for_selector(".msg.assistant")
             page.wait_for_function("document.querySelector('#modelInp').value !== ''", timeout=5000)
@@ -148,14 +148,14 @@ def main():
             check("null" not in page.text_content("#wState") and "undefined" not in page.text_content("#wState"),
                   "the private search status has no stray 'null'")
             # New chat copies the open chat's Web setting
-            page.goto(f"http://127.0.0.1:{port}/#/chat/3")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
             page.wait_for_selector(".msg.assistant")
             check(page.text_content("#webBtn") == "Web: on", "the web chat is open with Web on")
             page.click("#newChat")
             page.wait_for_function("document.querySelector('#chatTitle').textContent === 'New chat'")
             check(page.text_content("#webBtn") == "Web: on", "New chat keeps the open chat's Web setting")
             # "Use as this chat's prompt"
-            page.goto(f"http://127.0.0.1:{port}/#/chat/3")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
             page.wait_for_selector("text=Use as this chat's prompt")
             page.click("text=Use as this chat's prompt >> nth=-1")
             check(page.is_visible("#sysPanel") and "Adoption event" in page.input_value("#sysText"),
@@ -253,7 +253,7 @@ def main():
                   "...and deletes them (also from the sidebar) ")
 
             # Start fresh
-            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/1")
             page.wait_for_selector("#messages .msg")
             n = page.locator("#messages .msg").count()
             page.click("#freshBtn")
@@ -397,7 +397,7 @@ def main():
                   "memory cards never show the word null (a model that sends no name, a card with no error)")
             page.evaluate("document.querySelectorAll('.tool.memory').forEach(n => n.remove())")
             # Memory switch on a chat, and Remember… on your messages
-            page.goto(f"http://127.0.0.1:{port}/#/chat/2")
+            page.goto(f"http://127.0.0.1:{port}/#/chat/1")
             page.wait_for_selector(".msg.user")
             check(page.inner_text("#memBtn") == "Memory: on", "chats show the Memory switch, on by default")
             page.click("#memBtn")
@@ -481,7 +481,7 @@ def main():
             check(page.inner_text("#exDownload") == "Download", "with the check unticked, Download downloads straight away")
             store.delete_chat(pid)
             check(page.inner_text("#brandVersion") == app.VERSION, "the sidebar shows the running version")
-            # a question about the app in an ordinary chat: the note's button opens Ask Hearthvault with it typed in
+            # a question about the app in a chat: the note's button searches Help for it
             page.goto(f"http://127.0.0.1:{port}/#/new")
             page.wait_for_function("document.querySelector('#status').textContent.includes('models available')")
             if page.get_attribute("#webBtn", "aria-pressed") == "true":
@@ -489,13 +489,25 @@ def main():
             page.fill("#input", "Where do I click save in the app?")
             page.keyboard.press("Enter")
             page.wait_for_selector(".note button", timeout=15000)
-            page.wait_for_selector(".msg.assistant .foot button:has-text('Ask Hearthvault this')", timeout=15000)
+            page.wait_for_selector(".msg.assistant .foot button:has-text('Search Help for this')", timeout=15000)
             check(True, "...and the button stays under the finished answer")
-            page.click(".msg.assistant .foot button:has-text('Ask Hearthvault this')")
-            page.wait_for_selector("#supportNote:not([hidden])")
-            check(page.input_value("#input") == "Where do I click save in the app?",
-                  "'Ask Hearthvault this' opens Ask Hearthvault with the question typed in")
-            page.fill("#input", "")
+            page.click(".msg.assistant .foot button:has-text('Search Help for this')")
+            page.wait_for_selector("#helpView:not([hidden]) #helpResults .helphit")
+            check(page.input_value("#helpSearch") == "Where do I click save in the app?",
+                  "'Search Help for this' opens Help with the question searched")
+            # Help search: matching sections straight away, no AI; a click goes to the section
+            page.fill("#helpSearch", "switch to LM Studio")
+            first = page.inner_text("#helpResults .helphit >> nth=0")
+            check("Backends" in first or "LM Studio" in first, "Help search finds how to switch to LM Studio")
+            page.fill("#helpSearch", "pair the laptop with a code")
+            check("Home hub" in page.inner_text("#helpResults"), "...and how to pair a device")
+            page.click("#helpResults .helphit >> nth=0")
+            page.wait_for_selector("#helpView .flash")
+            check(True, "...and clicking a result shows that part of Help")
+            page.fill("#helpSearch", "zzzz qqqq")
+            check("Nothing in Help matches" in page.inner_text("#helpResults"), "...and says so when nothing matches")
+            page.fill("#helpSearch", "")
+            check(page.is_hidden("#helpResults"), "...and the results go away when the box is empty")
             # Settings → Models: the context that fits each model, and the context length setting
             page.goto(f"http://127.0.0.1:{port}/#/settings/models")
             page.wait_for_selector("#modelTable table")
@@ -508,15 +520,10 @@ def main():
             page.fill("#ctxInp", "Automatic")
             page.click("#ctxForm button")
             page.wait_for_function("document.querySelector('#ctxInp').value === 'Automatic'")
-            # Ask Hearthvault: pinned, explained, no Delete button
-            sup_id = next(c["id"] for c in store.chats() if c.get("kind") == "support")
-            page.goto(f"http://127.0.0.1:{port}/#/chat/{sup_id}")
-            page.wait_for_selector("#supportNote:not([hidden])")
-            check(page.is_hidden("#deleteBtn") and "Ask Hearthvault" in page.inner_text("#chatList"),
-                  "Ask Hearthvault is in the chat list, explains itself, and has no Delete button")
             page.goto(f"http://127.0.0.1:{port}/#/chat/{chat_id}")
-            page.wait_for_selector("#supportNote", state="hidden")
-            check(page.is_visible("#deleteBtn"), "...other chats still have Delete")
+            page.wait_for_selector("#chatView:not([hidden])")
+            check(page.is_visible("#deleteBtn") and "Ask Hearthvault" not in page.inner_text("#chatList"),
+                  "there is no Ask Hearthvault chat any more, and chats have Delete")
             page.click('a[href="#/mission"]')
             page.wait_for_selector("#missionView:not([hidden]) table.compare")
             check(page.locator("table.compare tbody tr").count() >= 10, "Mission (sidebar) shows the vision and the comparison")

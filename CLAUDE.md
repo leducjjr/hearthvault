@@ -177,17 +177,16 @@ complete.
    Page: `S.pending`, `addFiles` (shrinks pictures to `MAX_SIDE` in a canvas), `drawAttachRow`, `takeScreenshot`
    (`getDisplayMedia`: only on secure pages, so disabled on paired devices), paste and drop handlers,
    `attachmentsEl`.
-2b3. **Ask Hearthvault** (`SupportDocs`, `support_note`, `SUPPORT_NOTE`, `SUPPORT_BUDGET`): chat with `kind='support'`
-   made by `Store.ensure_support_chat` at start (pinned, Web/Memory off); `api_delete_chat` refuses it and `delete_chats`
-   skips it; the page hides Delete and shows `#supportNote`. `system_message(..., question)` puts the excerpts first in
-   the one system message: Help/Mission articles, README/CHANGELOG/ROADMAP sections and code chunks of `hearthvault.py`
-   and `app.js` from the program folder, picked by `memory_words` overlap weighted by rarity. That's why `$Files`/`FILES`
-   in the installers include README.md, CHANGELOG.md and docs/ROADMAP.md. In ordinary chats, `asks_about_app`
-   (`APP_QUESTION`) adds `app_help_note` (Help/README excerpts, `APP_HELP_BUDGET`) to the system message and a `note`
-   event with `ask_hearthvault` (the page's `askHearthvaultButton`, `S.prefill` in `openChat`; saved answers that start
-   with the note get the button in their footer). Excerpts are sized by `help_budget(model_context(...))`
-   (`MODEL_CONTEXT` learned from `ollama ps`, else `SMALL_CONTEXT` 4096 for Ollama); Ask Hearthvault sends only the
-   last exchange plus the new question.
+2b3. **Help for app questions** (Ask Hearthvault, a pinned help chat, was removed after 0.9.4: small models answered
+   too unreliably; `Store.retire_support_chat` turns an old `kind='support'` chat into an ordinary unpinned one at
+   start). **Help search** is page-only, no AI: `#helpSearch`/`#helpResults` in `#helpView`, `searchHelp` in app.js
+   (`loadHelpSections` cuts Help articles at `h3`; `helpWords` = the same stems as `memory_words`; rarer words and
+   heading words count more), route `#/help?q=`. In chats, `asks_about_app` (`APP_QUESTION`) adds `app_help_note`
+   (`HelpDocs`: Help articles + README sections, `APP_HELP_BUDGET`, sized by `help_budget(model_context(...))`,
+   pictures counted as `PICTURE_CHARS`) to the one system message, and a `note` event with `help_search` (the page's
+   `helpSearchButton`; saved answers starting with that note keep the button in their footer). Notes saved in front
+   of an answer match `SAVED_NOTE` and are taken out of the history by `without_notes`. Replies with thinking but no
+   answer are saved as errors (`finish` events: Ollama `done_reason`, OpenAI `finish_reason`; "length" = out of room).
 2c. **System prompts**: `system_prompts(store, chat)` gives the all-chats prompt (setting
    `global_system_prompt`, unless the chat's `use_global` is 0) then the chat's own; used by
    `api_send` and both exports. `default_system_prompt` is obsolete (moved once, see `Store.__init__`).

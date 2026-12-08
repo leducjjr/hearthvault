@@ -66,10 +66,10 @@ them together, and double-click the `.bat` (or run `python3 hearthvault.py`).
 3. Type your question. **Enter** sends, **Shift+Enter** starts a new line, **Esc** or **Stop** ends
    a reply early.
 
-Stuck? **Ask Hearthvault**, pinned at the top of your chats, answers questions about Hearthvault itself: with each
-question it reads the matching parts of the Help page, this README, the changelog and its own code on your PC. It
-can't be deleted (clear it with **Start fresh**). **Mission** (sidebar) explains what Hearthvault is for and compares
-it with a paid AI subscription.
+Stuck? **Help** (sidebar) has a search box: type a few words and it shows the matching parts of Help straight away,
+with no AI involved, so it can't make anything up. Ask a chat about the app and the answer gets a **Search Help for
+this** button, because a model can get the app's buttons and screens wrong. **Mission** (sidebar) explains what
+Hearthvault is for and compares it with a paid AI subscription.
 
 Under each answer you'll see its speed. *On GPU* means the whole model fits in your graphics card's
 memory; *x% GPU, rest on CPU* means part of it runs on the processor, which is much slower. Pick a

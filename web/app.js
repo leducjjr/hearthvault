@@ -381,7 +381,6 @@ async function openChat(id, focusMsg) {
     const m = document.getElementById('m' + focusMsg);
     if (m) { m.scrollIntoView({ block: 'center' }); m.classList.add('flash'); }
   }
-  if (S.prefill) { $('#input').value = S.prefill; S.prefill = ''; }     // from "Ask Hearthvault this"
   $('#input').focus();
 }
 
@@ -413,9 +412,6 @@ function drawChatHeader() {
   $('#exportBtn').classList.toggle('disabled', !S.chat);
   if (S.chat) $('#exportBtn').href = `#/export/${S.chat.id}`; else $('#exportBtn').removeAttribute('href');
   $('#pinBtn').disabled = $('#deleteBtn').disabled = !S.chat;
-  const support = !!(S.chat && S.chat.kind === 'support');
-  $('#deleteBtn').hidden = support;                 // Ask Hearthvault stays (clear it with Start fresh)
-  $('#supportNote').hidden = !support;
   const lastId = S.chat && S.chat.messages && S.chat.messages.length ? S.chat.messages[S.chat.messages.length - 1].id : 0;
   $('#freshBtn').disabled = !lastId || (S.chat.fresh_from || 0) >= lastId;
   $('#pinBtn').textContent = S.chat && S.chat.pinned ? 'Unpin' : 'Pin';
@@ -769,10 +765,10 @@ function messageEl(m) {
   foot.append(el('button', { type: 'button', 'data-copymsg': m.id, title: 'Copy the text' }, 'Copy'));
   if (mine && m.content) foot.append(el('button', { type: 'button', title: 'Save something from this message to the household memory (you can edit it first)',
     onclick: () => { S.memPrefill = m.content; location.hash = '#/memories'; } }, 'Remember…'));
-  if (!mine && m.id && (m.content || '').startsWith('*Questions about Hearthvault itself')) {
+  if (!mine && m.id && /^\*(Questions about Hearthvault itself|This answer may get Hearthvault's own)/.test(m.content || '')) {
     const msgs = (S.chat && S.chat.messages) || [];
     const q = msgs.slice(0, msgs.findIndex(x => x.id === m.id)).reverse().find(x => x.role === 'user');
-    if (q) foot.append(askHearthvaultButton(q.content));     // stays under the answer, to click once it's done
+    if (q) foot.append(helpSearchButton(q.content));     // stays under the answer, to click once it's done
   }
   if (!mine && m.content && m.id) foot.append(el('button', { type: 'button', 'data-useprompt': m.id,
     title: "Put this answer (or the first block of text in a box within it) into this chat's own system prompt, for you to review and save" }, "Use as this chat's prompt"));
@@ -940,7 +936,7 @@ async function send(regenerate = false) {
         } else if (ev.type === 'note') {
           toolsBox.hidden = false;
           const note = el('div', { class: 'note' }, ev.text);
-          if (ev.ask_hearthvault) note.append(' ', askHearthvaultButton(ev.ask_hearthvault));
+          if (ev.help_search) note.append(' ', helpSearchButton(ev.help_search));
           toolsBox.append(note);
         }
       }
@@ -1542,11 +1538,96 @@ function wireLink() {
 
 let memData = null, memEditing = null, memShown = [];
 
-function openHelp(topic) {
+function openHelp(topic, query) {
   showView('helpView');
   document.title = 'Help - Hearthvault';
+  if (query !== undefined) { $('#helpSearch').value = query; drawHelpResults(); }
   const target = topic && document.getElementById('help-' + topic);
   if (target) target.scrollIntoView({ block: 'start' }); else $('#helpView').scrollTop = 0;
+  if (query) $('#helpSearch').focus();
+}
+
+/* Help search: no AI, just the words of the question matched to the Help page's sections (the same simple word
+   stems as memories, rarer words counting more). It can't invent anything, and it's instant on any computer. */
+const HELP_STOP = new Set(('a about above after again all am an and any are as at be because been before being below between ' +
+  'both but by can could did do does doing down during each few for from further had has have having he her here hers ' +
+  'him his how i if in into is it its just me more most my no nor not now of off on once only or other our out over own ' +
+  'same she should so some such than that the their them then there these they this those through to too under until up ' +
+  'very was we were what when where which while who whom why will with would you your tell know please give show find ' +
+  'get make need want like also us one two new hearthvault app program use using used way').split(' '));
+
+function helpWords(text) {
+  const out = new Set();
+  for (let w of (text.toLowerCase().match(/[a-z0-9]+/g) || [])) {
+    if (w.length < 3 || HELP_STOP.has(w)) continue;
+    for (const end of ['ing', 'ies', 'es', 'ed', 's']) {
+      if (w.length > end.length + 2 && w.endsWith(end)) { w = w.slice(0, -end.length) + (end === 'ies' ? 'y' : ''); break; }
+    }
+    out.add(w);
+  }
+  return out;
+}
+
+let helpSections = null;
+function loadHelpSections() {
+  if (helpSections) return helpSections;
+  helpSections = [];
+  document.querySelectorAll('#helpView article.help').forEach(art => {
+    const h2 = art.querySelector('h2'), topic = h2 ? h2.textContent.trim() : '';
+    let cur = { title: topic, at: art, text: '' };
+    const parts = [cur];
+    for (const node of art.children) {
+      if (node.tagName === 'H2') continue;
+      if (node.tagName === 'H3') {
+        cur = { title: topic + ' › ' + node.textContent.trim(), at: node, text: node.textContent + ' ' };
+        parts.push(cur);
+      } else cur.text += node.textContent + ' ';
+    }
+    for (const p of parts) {
+      p.text = p.text.replace(/\s+/g, ' ').trim();
+      if (p.text) { p.words = helpWords(p.title + ' ' + p.text); helpSections.push(p); }
+    }
+  });
+  return helpSections;
+}
+
+function searchHelp(query, most = 5) {
+  const words = helpWords(query), all = loadHelpSections();
+  if (!words.size) return [];
+  const n = all.length, scored = [];
+  for (const s of all) {
+    let score = 0;
+    for (const w of words) {
+      if (!s.words.has(w)) continue;
+      const df = all.filter(x => x.words.has(w)).length;
+      score += Math.log((n + 1) / (df + 0.5));
+      if (helpWords(s.title).has(w)) score += 1;          // a word in the heading counts a little more
+    }
+    if (score > 0) scored.push([score, s]);
+  }
+  return scored.sort((a, b) => b[0] - a[0]).slice(0, most).map(x => x[1]);
+}
+
+function helpSnippet(s, words) {
+  const sentences = s.text.match(/[^.!?]+[.!?]*/g) || [s.text];
+  const best = sentences.map(t => [[...helpWords(t)].filter(w => words.has(w)).length, t]).sort((a, b) => b[0] - a[0])[0];
+  const t = (best ? best[1] : s.text).trim();
+  return t.length > 220 ? t.slice(0, 217) + '…' : t;
+}
+
+function drawHelpResults() {
+  const q = $('#helpSearch').value.trim(), box = $('#helpResults');
+  if (!q) { box.replaceChildren(); box.hidden = true; return; }
+  const words = helpWords(q), found = searchHelp(q);
+  box.hidden = false;
+  if (!found.length) {
+    box.replaceChildren(el('p', { class: 'muted' }, 'Nothing in Help matches those words. Try other words, or browse the topics below.'));
+    return;
+  }
+  box.replaceChildren(...found.map(s => el('button', { type: 'button', class: 'helphit', onclick: () => {
+    s.at.scrollIntoView({ block: 'start' });
+    s.at.classList.remove('flash'); void s.at.offsetWidth; s.at.classList.add('flash');
+  } }, el('b', {}, s.title), el('span', {}, helpSnippet(s, words)))));
 }
 
 async function openMemories() {
@@ -1746,14 +1827,11 @@ function drawExportTable() {
 function exDeleteIds() { return exportShown.filter(r => exportSel.has(r.id)).map(r => r.id); }
 function exDeleteLabel() { const n = exDeleteIds().length; return n > 1 ? `Delete ${n} chats` : 'Delete selected'; }
 
-/* A question about the app asked in an ordinary chat: open Ask Hearthvault with it typed in, ready to send. */
-function askHearthvaultButton(question) {
-  return el('button', { type: 'button', class: 'small', onclick: async () => {
-    const sup = (S.chats || []).find(c => c.kind === 'support');
-    if (!sup) return toast('Ask Hearthvault is missing: restart Hearthvault.', true);
-    S.prefill = question;
-    location.hash = '#/chat/' + sup.id;
-  } }, 'Ask Hearthvault this');
+/* A question about the app asked in a chat: search the Help page for it. */
+function helpSearchButton(question) {
+  return el('button', { type: 'button', class: 'small', onclick: () => {
+    location.hash = '#/help?q=' + encodeURIComponent(question);
+  } }, 'Search Help for this');
 }
 
 function setExportToday() {
@@ -1928,7 +2006,7 @@ function route() {
   else if (h === '#/export') openExport();
   else if ((m = h.match(/^#\/export\/(\d+)$/))) openExport(Number(m[1]));
   else if (h === '#/memories') openMemories();
-  else if ((m = h.match(/^#\/help(?:\/(\w+))?$/))) openHelp(m[1]);
+  else if ((m = h.match(/^#\/help(?:\/(\w+))?(?:\?q=(.*))?$/))) openHelp(m[1], m[2] !== undefined ? decodeURIComponent(m[2]) : undefined);
   else if (h === '#/mission') { showView('missionView'); document.title = 'Mission - Hearthvault'; $('#missionView').scrollTop = 0; }
   else newChat();
 }
@@ -1955,6 +2033,7 @@ function showAllChoices(input) {
 
 function wire() {
   document.querySelectorAll('input[list]').forEach(showAllChoices);
+  $('#helpSearch').addEventListener('input', drawHelpResults);
   wireMemories();
   wireHub();
   wireLink();

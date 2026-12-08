@@ -71,11 +71,6 @@
         <div class="row"><button id="sysSave" type="button" class="primary">Save</button><button id="sysClose" type="button">Close</button></div>
       </div>
     </header>
-    <p id="supportNote" class="supportnote" hidden>Ask Hearthvault anything about Hearthvault itself: how to
-      set it up, what a button does, why something isn't working. With each question it reads the matching parts of its
-      own Help page, documents and code on this PC, so the answers follow the version you have. Answers come from
-      the model you pick, so check anything important against <a href="#/help">Help</a>. This chat can't be deleted;
-      to clear it, use Start fresh and then "Delete them".</p>
     <div id="messages" aria-live="polite"></div>
     <div id="attachRow" hidden></div>
     <form id="composer" autocomplete="off">
@@ -185,10 +180,10 @@
           <tr><th scope="row">Household memory</th><td class="pro"><span class="mark" aria-label="Advantage">+</span> One memory for the whole household, which you approve line by line, can read, edit, export and delete.</td><td class="con"><span class="mark" aria-label="Drawback">−</span> Memory, where offered, is per account and kept by the company. Sharing it across a family usually isn't possible.</td></tr>
           <tr><th scope="row">Who owns the data</th><td class="pro"><span class="mark" aria-label="Advantage">+</span> You do. Chats live in one file on your hub PC; export or delete them any time.</td><td class="con"><span class="mark" aria-label="Drawback">−</span> The company holds it. You can usually export or delete it, but on their terms and through their tools.</td></tr>
           <tr><th scope="row">Accounts and tracking</th><td class="pro"><span class="mark" aria-label="Advantage">+</span> No accounts, no sign-in, no ads, no analytics. The program sends nothing about you to us or anyone else.</td><td class="con"><span class="mark" aria-label="Drawback">−</span> An account is needed (email, often a phone number and payment card). Use is recorded.</td></tr>
-          <tr><th scope="row">Setup and upkeep</th><td class="con"><span class="mark" aria-label="Drawback">−</span> You install it, pick and download models, and keep the hub PC on. Problems are yours to fix (Ask Hearthvault and Help can help).</td><td class="pro"><span class="mark" aria-label="Advantage">+</span> Nothing to install or maintain: sign up and start.</td></tr>
+          <tr><th scope="row">Setup and upkeep</th><td class="con"><span class="mark" aria-label="Drawback">−</span> You install it, pick and download models, and keep the hub PC on. Problems are yours to fix (Help can help).</td><td class="pro"><span class="mark" aria-label="Advantage">+</span> Nothing to install or maintain: sign up and start.</td></tr>
           <tr><th scope="row">Features</th><td class="con"><span class="mark" aria-label="Drawback">−</span> Chats, documents, pictures, web search with approval, household memory and the home hub. Fewer extras.</td><td class="pro"><span class="mark" aria-label="Advantage">+</span> Many extras: picture and voice creation, live voice chat, phone apps, connections to other services.</td></tr>
           <tr><th scope="row">Lasting</th><td class="pro"><span class="mark" aria-label="Advantage">+</span> Keeps working as long as your computer does. Models you downloaded don't change or disappear.</td><td class="con"><span class="mark" aria-label="Drawback">−</span> The company can change models, limits, prices or features, or end the service.</td></tr>
-          <tr><th scope="row">Help when stuck</th><td class="con"><span class="mark" aria-label="Drawback">−</span> Community help: the Help page, Ask Hearthvault and the project's GitHub page. No one on call.</td><td class="pro"><span class="mark" aria-label="Advantage">+</span> Help pages and customer support, especially on business plans.</td></tr>
+          <tr><th scope="row">Help when stuck</th><td class="con"><span class="mark" aria-label="Drawback">−</span> Community help: the Help page (with a search) and the project's GitHub page. No one on call.</td><td class="pro"><span class="mark" aria-label="Advantage">+</span> Help pages and customer support, especially on business plans.</td></tr>
         </tbody>
       </table>
       </div>
@@ -200,6 +195,9 @@
     <h1>Help</h1>
     <p class="muted">How Hearthvault works, in short. Everything here happens on your own computers: nothing is sent
       anywhere unless you pick a backend elsewhere or allow a web search.</p>
+    <input id="helpSearch" type="search" autocomplete="off" spellcheck="false"
+      placeholder="Search Help, for example: switch to LM Studio" aria-label="Search Help">
+    <div id="helpResults" class="helpresults" hidden aria-live="polite"></div>
     <nav class="helptoc" aria-label="Help topics">
       <a href="#/help/start">Getting started</a> <a href="#/help/chats">Chats</a>
       <a href="#/help/files">Pictures and documents</a> <a href="#/help/web">Web search</a>
@@ -222,12 +220,11 @@
           <b>Stop</b> ends a reply early.</li>
         <li>No models yet? <b>Settings → Models</b> suggests ones that fit your graphics card and downloads them.</li>
       </ol>
-      <p><b>Ask Hearthvault</b>, pinned at the top of your chats, answers questions about Hearthvault itself. With each
-        question it reads the matching parts of this Help page and of Hearthvault's own documents and code on this PC.
-        It can't be deleted; to clear it, use <b>Start fresh</b> and then <b>Delete them</b>. Ask about the app in any
-        other chat and the answer gets an <b>Ask Hearthvault this</b> button that moves the question there. It answers
-        best when the model can read a lot at once (see Context length under Models and speed). <b>Mission</b> (sidebar)
-        says what Hearthvault is for and compares it with a paid AI subscription.</p>
+      <p>Questions about Hearthvault itself: type a few words in the <b>search box</b> at the top of this page. It
+        shows the matching parts of Help straight away, with no AI involved, so it can't make anything up. Ask about
+        the app in a chat and the answer gets a <b>Search Help for this</b> button, because a model can get the app's
+        buttons and screens wrong. <b>Mission</b> (sidebar) says what Hearthvault is for and compares it with a paid AI
+        subscription.</p>
     </article>
 
     <article class="help" id="help-chats">
@@ -636,7 +633,7 @@
     </form>
     <p class="muted small-note">Hearthvault asks Ollama on this PC for this much with every question.
       <b>Automatic</b> picks, for each model, the most that fits in the graphics memory beside it (the
-      <b>Reads at once</b> column). More lets long chats, documents and Ask Hearthvault work better, but uses more
+      <b>Reads at once</b> column). More lets long chats and documents work better, but uses more
       memory and makes the first word slower. Ollama on another computer keeps its own setting unless you pick a
       number here.</p>
     <form id="pullForm" class="row">

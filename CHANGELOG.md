@@ -56,11 +56,15 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
 - Ask Hearthvault fits its help to what the model can read at once: with Ollama's 4k default it sends fewer
   excerpts (and says so, suggesting a larger context length), and it sends only the last exchange with each new
   question, so the help isn't cut off.
+- **Ask Hearthvault is replaced by a search box on the Help page.** Type a few words and the matching parts of Help
+  show straight away, with no AI involved, so nothing is made up and it works on any computer. (Small models
+  answered questions about the app too unreliably.) An existing Ask Hearthvault chat becomes an ordinary chat:
+  unpinned, and you can delete it. Asking a chat about the app now offers **Search Help for this**.
 - A reply where the model only thought and never answered is now shown as a failure, with why (it ran out of room)
   and Regenerate, instead of an empty answer. An answer cut off for lack of room says so.
 - Hearthvault's notes on an answer (like "This model reads only 4,096 tokens…") are no longer sent back to the model
   as its own words, which confused it.
-- Ask Hearthvault sends only the newest message's pictures, and counts them when sizing the help it sends.
+- Pictures count when sizing the Help sent with a question about the app.
 - The model mentions the date only when the question is about dates or times.
 - Help and README: how to switch to another backend (add it in Settings → Backends, then pick it in the chat's
   Backend box), and that Ollama is a separate program.

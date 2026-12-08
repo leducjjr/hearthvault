@@ -291,7 +291,6 @@ body.wide #attachRow { max-width: none; }
   border-radius: 0 6px 6px 0; font-size: 13.5px; line-height: 1.5; max-width: 900px; }
 .warnnote ul { margin: 4px 0 0; padding-left: 20px; }
 
-.supportnote { margin: .5rem 1rem 0; padding: .5rem .75rem; border-left: 3px solid var(--accent, #c66); background: var(--panel, rgba(127,127,127,.08)); font-size: .92em; }
 .tablewrap { overflow-x: auto; }
 table.compare { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0; }
 table.compare th, table.compare td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
@@ -309,3 +308,14 @@ td.con .mark, .mark.con { color: #c0392b; }
 .finding mark { background: #ffe58a; color: #222; padding: 0 2px; border-radius: 3px; }
 @media (max-width: 700px) { .finding { grid-template-columns: auto 1fr; } .finding .fctx { grid-column: 2; } }
 .memopts label.inline { white-space: nowrap; }
+
+/* Help search */
+#helpSearch { width: 100%; max-width: 40rem; margin: .25rem 0 .5rem; }
+.helpresults { display: flex; flex-direction: column; gap: .35rem; max-width: 46rem; margin-bottom: 1rem; }
+.helphit { display: block; width: 100%; box-sizing: border-box; white-space: normal; text-align: left; padding: .5rem .75rem; border-radius: 8px; background: var(--bg2);
+  border: 1px solid var(--line); cursor: pointer; font: inherit; color: inherit; }
+.helphit:hover, .helphit:focus-visible { border-color: var(--accent); }
+.helphit b { display: block; margin-bottom: .15rem; }
+.helphit span { display: block; color: var(--muted); font-size: .92em; white-space: normal; overflow-wrap: anywhere; }
+@keyframes helpflash { from { background: var(--accent-soft); } to { background: transparent; } }
+.flash { animation: helpflash 2s ease-out; }

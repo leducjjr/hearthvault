@@ -12,7 +12,7 @@ sidebar.
 | # | Case | Last result |
 |---|------|-------------|
 | 1 | Context length and speed | |
-| 2 | Ask Hearthvault | |
+| 2 | Help search | |
 | 3 | App questions in an ordinary chat | |
 | 4 | Date and time | |
 | 5 | Saving a memory | |
@@ -43,35 +43,33 @@ carries a note that the context was lowered (or that two models share the card).
 
 **Report:** the model, Reads at once, the speed line under the answer, and the `ollama ps` line.
 
-## 2. Ask Hearthvault
+## 2. Help search
 
-1. Open **Ask Hearthvault** (pinned at the top).
-2. Ask: "How do I add the laptop to the home hub?", then "How do I save memories?", then
-   "Do I need Hearthvault on every computer?"
-3. Try to delete the chat.
+1. Open **Help** (sidebar). In the search box at the top, type: "add the laptop to the home hub", then
+   "save memories", then "switch to LM Studio", then "every computer".
+2. Click the first result each time.
+3. If you had an **Ask Hearthvault** chat, find it in the chat list.
 
-**Expected:** answers match the Help page (Ask to join and approve at the hub; "Remember that…" and the card's
-**Save memory**; only laptops that leave the house, PCs with their own graphics card, …). No invented buttons.
-There's no Delete button. If the model reads less than 8k at once, a note says so.
+**Expected:** results appear as you type, without waiting for a model; the first results are the right parts of Help
+(Home hub; Memories; Getting started or Backends; "Do I need Hearthvault on every computer?"). Clicking one scrolls
+to that part and briefly highlights it. Words that match nothing say so. The old Ask Hearthvault chat is now an
+ordinary chat: not pinned, and it can be deleted.
 
-**Report:** each question and anything wrong or invented in the answer.
-
-**With screenshots (on a model that reads pictures, with Context length on Automatic):** ask "How do I switch from
-Ollama to LM Studio?", then send two more messages, each with a screenshot of the screen you're on. Expected: it
-says to add LM Studio in **Settings → Backends**, then pick it in the chat's **Backend** box. If a reply runs out of
-room it shows as a failure that says so (with Regenerate), never as an empty answer, and later answers don't quote
-the "This model reads only…" note as their own words.
+**Report:** any search whose first result wasn't the part you wanted (the words you typed and what came up).
 
 ## 3. App questions in an ordinary chat
 
 1. In a normal chat, ask: "Where do I click save in the app?"
-2. Wait for the answer to finish; click **Ask Hearthvault this** under it.
+2. Wait for the answer to finish; click **Search Help for this** under it.
 
-**Expected:** a note under the answer points to Ask Hearthvault; the button is still there when the answer is done;
-it opens Ask Hearthvault with the question typed in. The answer itself doesn't invent buttons (if it does, check
-the chat has no earlier wrong answers: Start fresh and ask again).
+**Expected:** a note under the answer says the answer may get the app's buttons wrong and offers **Search Help for
+this**; the button is still there when the answer is done; it opens Help with the question searched.
 
 **Report:** the answer, and whether the button worked.
+
+**Running out of room (on a model that reads pictures, with Context length on Automatic):** in a chat, send three
+messages, each with a screenshot. If a reply runs out of room it shows as a failure that says so (with Regenerate),
+never as an empty answer, and later answers don't repeat Hearthvault's notes as their own words.
 
 ## 4. Date and time
 
@@ -195,7 +193,7 @@ works but slowly, with the GPU share shown under the answer.
 2. Restart the PC; start from the shortcut.
 
 **Expected:** the installer finishes without errors and lists no missing files; chats, memories and settings
-survive; README.md, CHANGELOG.md and docs\ROADMAP.md are in the install folder (Ask Hearthvault reads them).
+survive; README.md is in the install folder (chats asked about the app read it, with Help).
 
 **Report:** the installer's output if anything is red.
 
