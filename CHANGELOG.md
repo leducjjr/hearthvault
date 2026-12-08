@@ -22,6 +22,9 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
 - The private details check no longer flags Hearthvault's own words: the model reads only the chat (not the
   export's headings, times and speed figures), is told what not to flag, and its suggestions that match the app's
   Help or README text, a model name or a speed figure are left out (the review says how many).
+- The check now catches a detail wherever the chat repeats it: names, places and dates inside a longer finding are
+  listed on their own (with a person's first name), the model is asked for the shortest words, and removal matches
+  any dash and spacing ("Dec 20–27" also removes "Dec 20-27"). The code pattern only takes codes with a digit.
 - Help: "Do I need Hearthvault on every computer?" under Home hub.
 - The running version is shown beside the name at the top of the sidebar.
 - The Export and Memories screens scroll when they're longer than the window.

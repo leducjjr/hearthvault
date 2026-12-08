@@ -4216,7 +4216,7 @@ PRIVATE_PATTERNS = [               # (kind, pattern): quick checks that don't ne
     ("street address", r"\b\d{1,6}(?: [A-Z][\w.'-]*){1,4} (?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Lane|Ln|Boulevard|"
                        r"Blvd|Way|Court|Ct|Circle|Cir|Place|Pl|Parkway|Pkwy|Highway|Hwy|Trail|Trl|Terrace|Loop)\b\.?"),
     ("code or password", r"(?i)\b(?:pass(?:word|code)|pin|gate code|door code|alarm code|lock code|wi-?fi password)\b"
-                         r"\s*(?:is|:|=)?\s*[\"']?([^\s\"',;]{3,40})"),
+                         r"\s*(?:is|:|=)?\s*[\"']?((?=[^\s\"',;]*\d)[^\s\"',;]{3,40})"),   # a code has a digit
     ("key or token", r"\b(?:sk|pk|ghp|gho|xox[bp]|AKIA)[-_A-Za-z0-9]{16,}\b"),
 ]
 CHECK_PROMPT = (
@@ -4230,7 +4230,9 @@ CHECK_PROMPT = (
     "search), AI model names, software, hardware and technical terms, example addresses from instructions, numbers "
     "about the AI's speed or size, general knowledge, or anything about famous people or public organisations. When "
     "unsure whether something is private, leave it out.\n\n"
-    "Answer ONLY with JSON lines, one per detail, copying the exact words from the text:\n"
+    "Answer ONLY with JSON lines, one per detail. Copy the SHORTEST exact words that give the detail away, not whole "
+    "sentences: a person's name on its own line, the health detail on its own line, the place, the date, the number. "
+    'For example "Sam Rivers", "diabetes", "Hillside Clinic", "Dec 3-9", "555-201-3344":\n'
     '{"text": "<exact words from the text>", "kind": "<what it is, in a few words>"}\n'
     "If there is nothing private, answer: NONE")
 CHECK_META = re.compile(                      # export lines the app wrote (headings, times, models, speeds)
@@ -4304,6 +4306,55 @@ def model_findings(text, ask):
     return found
 
 
+NAME_RUN = re.compile(r"\b(?:(?:Dr|Mr|Mrs|Ms|Miss|Prof)\.? [A-Z][a-z'’-]+(?: [A-Z][a-z'’-]+)*"
+                      r"|[A-Z][a-z'’-]+(?: (?:[A-Z][a-z'’-]+|[A-Z]\.))+)")
+DATE_RUN = re.compile(r"(?i)\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.? \d{1,2}"
+                      r"(?:\s*[-–—]\s*\d{1,2}|(?:st|nd|rd|th)?)\b")
+NOT_NAME_START = {"Our", "We", "We're", "The", "This", "That", "My", "His", "Her", "Their", "You", "Your", "I", "It",
+                  "And", "But", "If", "When", "On", "At", "In", "Hi", "Dear", "Today", "Tomorrow",
+                  "Call", "Ask", "Tell", "Text", "Email", "See", "Meet", "Please", "Thanks", "Sees"}
+PLACE_WORDS = re.compile(r"(?i)\b(?:pediatrics|clinic|hospital|school|academy|church|bank|center|centre|street|road|"
+                         r"avenue|lane|county|city|pharmacy|dental|medical|health|university|college|inc|llc)\b")
+
+
+def detail_parts(hit):
+    """Names, places and dates inside a longer finding, so they're removed wherever the chat repeats them:
+    "Our daughter Emma Rivers has a peanut allergy" also gives "Emma Rivers" (and "Emma")."""
+    parts = []
+    for m in NAME_RUN.finditer(hit):
+        words = m.group(0).split()
+        while words and words[0] in NOT_NAME_START:
+            words = words[1:]
+        titled = bool(words) and re.match(r"(?:Dr|Mr|Mrs|Ms|Miss|Prof)\b", words[0])
+        if len(words) >= 2 and not all(w in NOT_NAME_START for w in words) and not (titled and len(words) < 2):
+            name = " ".join(words)
+            parts.append((name, "name"))
+            if len(words) == 2 and not PLACE_WORDS.search(name) and not re.match(r"(?:Dr|Mr|Mrs|Ms|Miss|Prof)\b", name):
+                parts.append((words[0], "first name"))
+    parts += [(m.group(0), "date") for m in DATE_RUN.finditer(hit)]
+    return [(p, k) for p, k in parts if p.strip().lower() != hit.strip().lower()]
+
+
+def expand_findings(found, text):
+    """Adds the names, places and dates inside model findings (only those really in the text), keeping the order."""
+    out, seen = [], set()
+    for hit, kind in found:
+        for h, k in [(hit, kind)] + detail_parts(hit):
+            key = h.lower()
+            if key not in seen and re.search(detail_pattern(h), text, re.I):
+                seen.add(key)
+                out.append((h, k if (h, k) != (hit, kind) else kind))
+    return out
+
+
+def detail_pattern(detail):
+    """The detail as a pattern: whole words where it starts or ends with a letter or digit; any dash matches any
+    dash and any run of spaces matches any run, since an answer often writes the same detail a bit differently."""
+    body = "".join("[-–—]" if ch in "-–—" else r"\s+" if ch.isspace() else re.escape(ch)
+                   for ch in re.sub(r"\s+", " ", detail.strip()))
+    return ("(?<!\\w)" if detail.strip()[:1].isalnum() else "") + body + ("(?!\\w)" if detail.strip()[-1:].isalnum() else "")
+
+
 def split_text(text, size=CHECK_CHUNK):
     """Pieces of about `size` characters, cut at line ends where possible."""
     out, start = [], 0
@@ -4318,9 +4369,10 @@ def split_text(text, size=CHECK_CHUNK):
 
 
 def context_of(text, hit, chars=70):
-    at = text.find(hit)
-    if at < 0:
+    m = re.search(detail_pattern(hit), text, re.I)
+    if not m:
         return ""
+    at, hit = m.start(), m.group(0)
     before = text[max(0, at - chars):at].split("\n")[-1]
     after = text[at + len(hit):at + len(hit) + chars].split("\n")[0]
     return ("…" if at > chars else "") + before, after + "…"
@@ -4336,7 +4388,8 @@ def gather_findings(text, found, source):
                 out[key]["source"] += "+" + source
             continue
         before, after = context_of(text, hit) or ("", "")
-        out[key] = {"text": hit, "kind": kind, "source": source, "count": text.count(hit), "before": before, "after": after}
+        out[key] = {"text": hit, "kind": kind, "source": source, "count": len(re.findall(detail_pattern(hit), text, re.I)),
+                    "before": before, "after": after}
     return out
 
 
@@ -4345,9 +4398,8 @@ def remove_details(value, remove):
     if not remove:
         return value
     if isinstance(value, str):
-        for r in remove:      # whole words only where the detail starts or ends with a letter or digit
-            pat = ("(?<!\\w)" if r[0].isalnum() else "") + re.escape(r) + ("(?!\\w)" if r[-1].isalnum() else "")
-            value = re.sub(pat, REMOVED, value, flags=re.I)
+        for r in remove:
+            value = re.sub(detail_pattern(r), REMOVED, value, flags=re.I)
         return value
     if isinstance(value, list):
         return [remove_details(v, remove) for v in value]
@@ -5597,7 +5649,7 @@ class Handler(BaseHTTPRequestHandler):
                     except (BackendError, OSError, ValueError) as e:
                         notes.append(f"The model couldn't check it ({e}), so only the quick pattern check ran.")
                         break
-                    kept = [(h, k) for h, k in more if keep_model_finding(h, models, app_text)]
+                    kept = [(h, k) for h, k in expand_findings(more, text) if keep_model_finding(h, models, app_text)]
                     dropped += len(more) - len(kept)
                     for key, f in gather_findings(text, kept, "model").items():
                         if key in found:

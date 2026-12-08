@@ -1555,6 +1555,18 @@ def run(tmp):
                        "Mia Rivers", "allergic to penicillin")
            if app.keep_model_finding(h, ["tiny:1b"], app_words)] == ["Mia Rivers", "allergic to penicillin"],
           "the model's suggestions that are Hearthvault's own words, model names or speed figures are left out")
+    said = ("Our daughter Emma Lindqvist has a peanut allergy and sees Dr. Patel at Oakridge Pediatrics. We're away "
+            "Dec 20–27, the gate code is 4821.\nAnswer: Emma has the allergy; Oakridge Pediatrics and Dr. Patel know. "
+            "Enjoy Dec 20-27, Emma Lindqvist!\nClarify the gate code confusion; the gate code 4821 might be wrong.")
+    parts = app.expand_findings([("Our daughter Emma Lindqvist", "child"), ("sees Dr. Patel at Oakridge Pediatrics", "clinic"),
+                                 ("We're away Dec 20–27", "away")], said)
+    check({"Emma Lindqvist", "Emma", "Dr. Patel", "Oakridge Pediatrics", "Dec 20–27"} <= {h for h, _ in parts},
+          "names, places and dates inside a longer finding are listed on their own")
+    cleaned = app.remove_details(said, app.clean_remove_list([h for h, _ in parts] + ["4821"]))
+    check(not re.search(r"Emma|Lindqvist|Patel|Oakridge|Dec 20|4821", cleaned),
+          "...so they're removed wherever the answer repeats them (a hyphen matches an en dash)")
+    check([h for h, _ in app.pattern_findings(said)] == ["4821", "4821"] and "confusion" in cleaned and "might" in cleaned,
+          "the code pattern only takes something with a digit in it")
     r, text = c.req("POST", f"/api/export?ids={pc['id']}&format=md&visible=1",
                     {"remove": ["Ben has asthma", "sam.rivers@example.com"]}, raw=True)
     check("Ben has asthma" not in text and "sam.rivers@example.com" not in text and text.count("[removed]") >= 2
