@@ -24,7 +24,9 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
   Help or README text, a model name or a speed figure are left out (the review says how many).
 - The check now catches a detail wherever the chat repeats it: names, places and dates inside a longer finding are
   listed on their own (with a person's first name), the model is asked for the shortest words, and removal matches
-  any dash and spacing ("Dec 20–27" also removes "Dec 20-27"). The code pattern only takes codes with a digit.
+  any dash and spacing ("Dec 20–27" also removes "Dec 20-27") and plurals ("peanut allergy" also removes "peanut
+  allergies"). The code pattern only takes codes with a digit. The app's own words are matched as whole words, so a
+  name like Emma isn't mistaken for part of "gemma4".
 - Every chat now tells the model, at the start of its one system message, that it can't save, store, send or
   encrypt anything itself and that memories and web searches need the user's OK, so small models stop claiming they
   "saved it to your vault".

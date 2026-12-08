@@ -4291,7 +4291,8 @@ def keep_model_finding(hit, models=(), app_text=""):
     h = hit.strip().lower()
     if TECH_FINDING.match(h) or h in ("hearthvault", "ask hearthvault") or any(h == m.lower() for m in models):
         return False
-    return not (app_text and len(h) >= 4 and h in app_text)
+    # whole words only: "emma" is inside "gemma4", and that must not make the name Emma one of the app's words
+    return not (app_text and len(h) >= 4 and re.search(detail_pattern(h), app_text))
 
 
 def _luhn(digits):
@@ -4386,8 +4387,10 @@ def expand_findings(found, text):
 def detail_pattern(detail):
     """The detail as a pattern: whole words where it starts or ends with a letter or digit; any dash matches any
     dash and any run of spaces matches any run, since an answer often writes the same detail a bit differently."""
-    body = "".join("[-–—]" if ch in "-–—" else r"\s+" if ch.isspace() else re.escape(ch)
-                   for ch in re.sub(r"\s+", " ", detail.strip()))
+    d = re.sub(r"\s+", " ", detail.strip())
+    body = "".join("[-–—]" if ch in "-–—" else r"\s+" if ch.isspace() else re.escape(ch) for ch in d)
+    if re.search(r"[a-z]{3}$", d):          # a plural too: "peanut allergy" also matches "peanut allergies"
+        body = body[:-1] + "(?:y|ies)" if d.endswith("y") else body + "(?:s|es)?"
     return ("(?<!\\w)" if detail.strip()[:1].isalnum() else "") + body + ("(?!\\w)" if detail.strip()[-1:].isalnum() else "")
 
 
