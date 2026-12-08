@@ -45,8 +45,9 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
   laptop card gets 8k instead of Ollama's 4k default), and if a model still spills onto the processor while it's
   the only one loaded, it uses the next smaller context for that model from then on (and says so). When two models
   share the card, the answer says that instead.
-- The model may now say a memory was saved when you really clicked Save (it's told so plainly), instead of
-  struggling with a rule never to mention saving; it still mustn't claim anything else was saved or stored.
+- The model may now say a memory was saved when you really clicked Save: the result it gets after you save says so
+  plainly. Otherwise it mustn't claim anything was saved or stored, and when you want something kept it tells you
+  to start a message with "Remember that" or to use **Remember…** under your message.
 - Memory cards no longer show the word "null" under the suggestion and the saved line.
 - The private details check leaves out the chat's own dates and time zones (models repeat the date note).
 - The **Ask Hearthvault this** button also stays under the finished answer (it used to scroll away with the note).

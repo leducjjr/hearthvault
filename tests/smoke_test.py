@@ -646,7 +646,8 @@ def run(tmp):
     c.stream(bad["id"], {"content": "again"})
     check([m["role"] for m in FakeAI.seen[-1]["messages"]] == ["system", "user", "user"], "failed replies are left out of the history")
     first = FakeAI.seen[-1]["messages"][0]["content"]
-    check(first == app.APP_NOTE and "Don't claim that anything was saved" in first and "user saved a memory" in first,
+    check(first == app.APP_NOTE and "Don't claim that anything was saved" in first and "Remember that" in first
+          and "Saved." not in first,
           "every chat's one system message starts by saying what the model can't do (save, store, send)")
     st, nomodel = c.req("POST", "/api/chats", {"backend_id": plain_id, "model": ""})
     check(c.req("POST", f"/api/chats/{nomodel['id']}/send", {"content": "x"})[0] == 400, "a chat without a model asks for one")
