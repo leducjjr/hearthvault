@@ -18,7 +18,7 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
   model; never a backend on the internet), lists what it finds with the words around it, and replaces the ticked
   details with [removed] in the file (Markdown and JSON).
 - A project website (hearthvault.org, from `docs/`), issue and discussion forms (Q&A, Prompts, Models and
-  hardware), CONTRIBUTING.md and SECURITY.md.
+  hardware), an updated CONTRIBUTING.md and SECURITY.md.
 - The Export and Memories screens scroll when they're longer than the window.
 - A chat's **Export…** button (replacing Export .md / .json) opens the Export screen with that chat picked, so what
   goes into the file is in view before downloading.

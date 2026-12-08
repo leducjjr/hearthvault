@@ -14,14 +14,18 @@
 
 Everything in Issues and Discussions is public. Chats, memories and exports can hold private details
 about you and the people you know: names, addresses, codes, health and money matters. Don't post
-screenshots of real chats or paste exports. Use made-up examples; the demo data in
+screenshots of real chats, paste exports or share API keys. Use made-up examples; the demo data in
 `tests/make_screenshots.py` shows the idea.
 
 ## Changing the code
 
-- `hearthvault.py` uses only Python's standard library (3.9+); the page is plain HTML, CSS and
-  JavaScript in `web/`, with no build step and no libraries.
-- Run `python tests/smoke_test.py` before sending a pull request, and add a check for what you changed.
+Code changes come as pull requests and are merged after review. Please:
+
+- Keep the program standard-library Python (3.9+) and plain HTML/CSS/JavaScript with no build step.
+- Keep the page free of outside requests (no CDNs, fonts or analytics).
+- Run `python tests/smoke_test.py` and add a check for anything you fix or add.
+- Add user-visible changes to `CHANGELOG.md` under **Unreleased**.
+- If you add third-party code, include its license and list it in `THIRD_PARTY_NOTICES.md`.
 - [`CLAUDE.md`](CLAUDE.md) describes the architecture and the rules the project follows.
 
-By contributing, you agree that your contribution is licensed under the [MIT license](LICENSE).
+By contributing you agree that your contribution is licensed under the MIT License.
