@@ -19,6 +19,10 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
   details with [removed] in the file (Markdown and JSON).
 - A project website (hearthvault.org, from `docs/`), issue and discussion forms (Q&A, Prompts, Models and
   hardware), an updated CONTRIBUTING.md and SECURITY.md.
+- The private details check no longer flags Hearthvault's own words: the model reads only the chat (not the
+  export's headings, times and speed figures), is told what not to flag, and its suggestions that match the app's
+  Help or README text, a model name or a speed figure are left out (the review says how many).
+- Help: "Do I need Hearthvault on every computer?" under Home hub.
 - The running version is shown beside the name at the top of the sidebar.
 - The Export and Memories screens scroll when they're longer than the window.
 - A chat's **Export…** button (replacing Export .md / .json) opens the Export screen with that chat picked, so what

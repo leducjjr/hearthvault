@@ -182,7 +182,7 @@ class FakeAI(BaseHTTPRequestHandler):
 
         try:
             names = [t["function"]["name"] for t in body.get("tools") or []]
-            if body["messages"][0]["content"].startswith("You check text"):     # the export's private details check
+            if body["messages"][0]["content"].startswith("You check a chat"):     # the export's private details check
                 said = body["messages"][-1]["content"]
                 hits = [w for w in ("Ben has asthma", "invented words") if w in said or w == "invented words"]
                 chunk({"choices": [{"delta": {"content": "\n".join(json.dumps({"text": h, "kind": "health"}) for h in hits)}}]})
@@ -1547,6 +1547,14 @@ def run(tmp):
           "it finds details by pattern and by the default model (only words really in the export, not the folded part)")
     check(found["Ben has asthma"]["source"] == "model" and "son" in found["Ben has asthma"]["before"],
           "...each with the words around it for review")
+    sent = [m for m in FakeAI.seen if m["messages"][0]["content"].startswith("You check")][-1]["messages"][-1]["content"]
+    check("Ben has asthma" in sent and "### Assistant" not in sent and "tokens" not in sent and "Backend:" not in sent,
+          "the model reads the chat itself, not the lines the export adds (headings, times, models, speeds)")
+    app_words = app.own_words()
+    check([h for h in ("Hearthvault", "home hub", "1239 tokens", "53.0 tokens/s", "http://office-pc:8780", "tiny:1b",
+                       "Mia Rivers", "allergic to penicillin")
+           if app.keep_model_finding(h, ["tiny:1b"], app_words)] == ["Mia Rivers", "allergic to penicillin"],
+          "the model's suggestions that are Hearthvault's own words, model names or speed figures are left out")
     r, text = c.req("POST", f"/api/export?ids={pc['id']}&format=md&visible=1",
                     {"remove": ["Ben has asthma", "sam.rivers@example.com"]}, raw=True)
     check("Ben has asthma" not in text and "sam.rivers@example.com" not in text and text.count("[removed]") >= 2

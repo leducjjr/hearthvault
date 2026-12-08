@@ -110,7 +110,7 @@ class Demo(BaseHTTPRequestHandler):
             self.wfile.write(("data: " + json.dumps(obj) + "\n\n").encode())
             self.wfile.flush()
 
-        if body["messages"][0]["content"].startswith("You check text"):   # the export's private details check
+        if body["messages"][0]["content"].startswith("You check a chat"):   # the export's private details check
             said = body["messages"][-1]["content"]
             hits = [(t, k) for t, k in CHECK_HITS if t in said]
             send({"choices": [{"delta": {"content": "\n".join(json.dumps({"text": t, "kind": k}) for t, k in hits) or "NONE"}}]})

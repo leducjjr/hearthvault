@@ -4220,14 +4220,40 @@ PRIVATE_PATTERNS = [               # (kind, pattern): quick checks that don't ne
     ("key or token", r"\b(?:sk|pk|ghp|gho|xox[bp]|AKIA)[-_A-Za-z0-9]{16,}\b"),
 ]
 CHECK_PROMPT = (
-    "You check text that a person is about to share outside their household. List every private or sensitive detail "
-    "in it: names of private people together with personal facts, home or street addresses, phone numbers, email "
-    "addresses, dates of birth, ID, account, card or policy numbers, passwords, door, gate or alarm codes, health or "
-    "medical details, money details (income, debts, balances), legal or family matters, children's details, and "
-    "anything else a careful person would not post publicly. Ignore general knowledge and things about famous "
-    "people.\n\nAnswer ONLY with JSON lines, one per detail, copying the exact words from the text:\n"
+    "You check a chat that a person is about to share outside their household. The chat is from Hearthvault, an AI "
+    "chat app the household runs at home. Find details about the household and other real private people that a "
+    "careful person would not post publicly: names of private people together with personal facts, home or street "
+    "addresses, phone numbers, email addresses, dates of birth, ID, account, card or policy numbers, passwords, door, "
+    "gate or alarm codes, health or medical details, money details (income, debts, balances), legal or family "
+    "matters, children's details, where someone works or goes to school, and when the home is empty.\n\n"
+    "Do NOT list: the app's name (Hearthvault) or its features and settings (home hub, memories, backends, web "
+    "search), AI model names, software, hardware and technical terms, example addresses from instructions, numbers "
+    "about the AI's speed or size, general knowledge, or anything about famous people or public organisations. When "
+    "unsure whether something is private, leave it out.\n\n"
+    "Answer ONLY with JSON lines, one per detail, copying the exact words from the text:\n"
     '{"text": "<exact words from the text>", "kind": "<what it is, in a few words>"}\n'
     "If there is nothing private, answer: NONE")
+CHECK_META = re.compile(                      # export lines the app wrote (headings, times, models, speeds)
+    r"^(?:#+ (?:Hearthvault export|You|Assistant)\b.*|- (?:\d+ chats?, exported|Only |Exported:|Backend:|Model:|"
+    r"Models:|Started:|Messages from|System prompt).*|=+|-{3,}|<details><summary>Thinking</summary>|</details>)\s*$", re.M)
+TECH_FINDING = re.compile(r"(?i)^[\d.,]+\s*(?:tokens?(?:/s)?|tok/s|ms|s|seconds?|gb|mb|kb|%|b|parameters)$")
+
+
+def check_text(text):
+    """What the model reads: the export without the lines the app itself wrote (titles stay, they're the user's)."""
+    return re.sub(r"\n{3,}", "\n\n", CHECK_META.sub("", text))
+
+
+def own_words():
+    """Hearthvault's own Help and README text, lower-cased: a finding found there is the app's words, not the user's."""
+    return " ".join(body.lower() for src, body, _, _ in SupportDocs.load() if src in ("Help page", "README.md"))
+
+
+def keep_model_finding(hit, models=(), app_text=""):
+    h = hit.strip().lower()
+    if TECH_FINDING.match(h) or h in ("hearthvault", "ask hearthvault") or any(h == m.lower() for m in models):
+        return False
+    return not (app_text and len(h) >= 4 and h in app_text)
 
 
 def _luhn(digits):
@@ -5538,7 +5564,10 @@ class Handler(BaseHTTPRequestHandler):
                        if a.get("kind") == "image") if "attachments" in include else 0
         found = gather_findings(text, pattern_findings(text), "pattern")
         backend, model, why = self.check_model()
-        pieces = split_text(text)
+        pieces = split_text(check_text(text))
+        models = {m for c in chats for m in models_used(c)} | {c.get("model") or "" for c in chats}
+        app_text = own_words()
+        dropped = 0
         checked = pieces[:CHECK_MAX_CHUNKS]
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -5568,7 +5597,9 @@ class Handler(BaseHTTPRequestHandler):
                     except (BackendError, OSError, ValueError) as e:
                         notes.append(f"The model couldn't check it ({e}), so only the quick pattern check ran.")
                         break
-                    for key, f in gather_findings(text, more, "model").items():
+                    kept = [(h, k) for h, k in more if keep_model_finding(h, models, app_text)]
+                    dropped += len(more) - len(kept)
+                    for key, f in gather_findings(text, kept, "model").items():
                         if key in found:
                             if "model" not in found[key]["source"]:
                                 found[key]["source"] += "+model"
@@ -5577,6 +5608,9 @@ class Handler(BaseHTTPRequestHandler):
                 if len(pieces) > len(checked):
                     notes.append(f"The export is long: the model checked the first {len(checked)} of {len(pieces)} parts "
                                  "(the quick pattern check covered all of it). Export a shorter period to check it all.")
+            if dropped:
+                notes.append(f"Left out {dropped} of the model's suggestion{'s' if dropped != 1 else ''} that were "
+                             "Hearthvault's own words, model names or speed figures.")
             if pictures:
                 notes.append(f"It includes {pictures} picture{'s' if pictures != 1 else ''}, which can't be checked or "
                              "edited. Untick \"Attached files' text and pictures\" to leave them out.")
