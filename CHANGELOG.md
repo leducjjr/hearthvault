@@ -49,6 +49,8 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
   plainly. Otherwise it mustn't claim anything was saved or stored, and when you want something kept it tells you
   to start a message with "Remember that" or to use **Remember…** under your message.
 - Memory cards no longer show the word "null" under the suggestion and the saved line.
+- The private details check always finds date ranges ("Dec 20–27", "December 28 to Jan 3"), which often say when
+  a home is empty; single dates are left to the model.
 - The private details check leaves out the chat's own dates and time zones (models repeat the date note).
 - The **Ask Hearthvault this** button also stays under the finished answer (it used to scroll away with the note).
 - Ask Hearthvault fits its help to what the model can read at once: with Ollama's 4k default it sends fewer

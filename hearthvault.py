@@ -4501,6 +4501,9 @@ PRIVATE_PATTERNS = [               # (kind, pattern): quick checks that don't ne
                        r"Blvd|Way|Court|Ct|Circle|Cir|Place|Pl|Parkway|Pkwy|Highway|Hwy|Trail|Trl|Terrace|Loop)\b\.?"),
     ("code or password", r"(?i)\b(?:pass(?:word|code)|pin|gate code|door code|alarm code|lock code|wi-?fi password)\b"
                          r"\s*(?:is|:|=)?\s*[\"']?((?=[^\s\"',;]*\d)[^\s\"',;]{3,40})"),   # a code has a digit
+    ("dates (a trip or time away)", r"(?i)\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.? \d{1,2}"
+                                    r"(?:st|nd|rd|th)?\s*(?:[-–—]|to|through|until)\s*"
+                                    r"(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.? )?\d{1,2}(?:st|nd|rd|th)?\b"),
     ("doctor's name", r"\b(?:Dr|Doctor)\.? [A-Z][a-z'’-]+(?: [A-Z][a-z'’-]+)?"),
     ("medical provider", r"\b(?:[A-Z][a-z'’-]+ ){1,3}(?:Pediatrics|Paediatrics|Clinic|Hospital|Medical Center|Medical Group|"
                          r"Health Center|Dental|Dentistry|Orthodontics|Pharmacy|Urgent Care|Family Medicine|Therapy|"

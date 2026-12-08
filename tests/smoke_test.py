@@ -1675,6 +1675,9 @@ def run(tmp):
     found_here = {h: k for h, k in app.pattern_findings("Emma sees Dr. Patel at Oakridge Pediatrics.")}
     check(found_here.get("Dr. Patel") == "doctor's name" and found_here.get("Oakridge Pediatrics") == "medical provider",
           "doctors and medical providers are found by pattern too, whatever the model does")
+    ranges = [h for h, k in app.pattern_findings("Away Dec 20–27, back December 28th to Jan 3. Meeting Dec 8.")
+              if k.startswith("dates")]
+    check(ranges == ["Dec 20–27", "December 28th to Jan 3"], "date ranges (a trip or time away) are found by pattern too")
     check([h for h, k in app.pattern_findings("Gate code: `4821` (home)")] == ["4821"], "...without Markdown marks around it")
     check([h for h, k in app.pattern_findings(said) if k == "code or password"] == ["4821", "4821"] and "confusion" in cleaned and "might" in cleaned,
           "the code pattern only takes something with a digit in it")
