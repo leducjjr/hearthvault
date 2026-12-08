@@ -135,8 +135,9 @@ complete.
    **Ollama backends use `stream_ollama`** (native `/api/chat`, `ollama_messages` converts the history: pictures to
    `images`, tool arguments to objects, `tool_name`; `think: false` for Thinking off) so `options.num_ctx` can be set:
    `chosen_context` (setting `ollama_context`, a LOCAL_SETTING: "auto" or tokens; auto = `fit_context` for a local
-   Ollama only: `ollama_show` model_info → `kv_bytes_per_token`, graphics memory beside the model, `CONTEXT_CHOICES`
-   up to 32k). The test backends answer `/api/chat` through `tests/native_adapter.py`.
+   Ollama only: `ollama_show` model_info → `kv_bytes_per_token`, 90% of graphics memory less the model and 1.5 GB,
+   `CONTEXT_CHOICES` up to 32k; after a reply that spilled (GPU < 100%) with only that model loaded, `step_down_context`
+   stores the next smaller one in `ollama_context_learned`). The test backends answer `/api/chat` through `tests/native_adapter.py`.
    `ModelDownloads` pulls Ollama models in a background thread (`/api/pull`, progress summed over layer
    digests, logged as kind `model`); `delete_model` (`DELETE /api/delete`); `MODEL_NAME` validates names;
    `SUGGESTED_MODELS` (name -> download GB, use; update sizes from ollama.com/library), `detect_hardware`

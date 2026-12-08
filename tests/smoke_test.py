@@ -561,11 +561,24 @@ def run(tmp):
     laptop = {"gpus": [{"name": "RTX 4050 Laptop", "memory": 6 * app.GB}], "ram": 16 * app.GB, "unified": False}
     hub = {"gpus": [{"name": "GTX 1080 Ti", "memory": 11 * app.GB}], "ram": 32 * app.GB, "unified": False}
     nogpu = {"gpus": [], "ram": 16 * app.GB, "unified": False}
-    check(app.fit_context(fake_ollama, "tiny:1b", int(2.5 * app.GB), laptop) == 16384
-          and app.fit_context(fake_ollama, "tiny:1b", int(6.6 * app.GB), hub) == 16384
+    big = {"gpus": [{"name": "RTX 4090", "memory": 24 * app.GB}], "ram": 64 * app.GB, "unified": False}
+    check(app.fit_context(fake_ollama, "tiny:1b", int(2.5 * app.GB), laptop) == 8192
+          and app.fit_context(fake_ollama, "tiny:1b", int(6.6 * app.GB), hub) == 8192
+          and app.fit_context(fake_ollama, "tiny:1b", int(6.6 * app.GB), big) == 32768
           and app.fit_context(fake_ollama, "tiny:1b", int(5.5 * app.GB), laptop) == 8192
           and app.fit_context(fake_ollama, "tiny:1b", int(2.5 * app.GB), nogpu) == 8192,
-          "the context that fits follows the model's size and the graphics memory (a 4B model on 6 GB: 16k)")
+          "the context that fits follows the model's size and the graphics memory, leaving room for the screen (6 GB laptop: 8k)")
+    one = [{"name": "tiny:1b", "size_vram": 5}]
+    two = one + [{"name": "other", "size_vram": 5}]
+    check(app.step_down_context(app.Store(tmp / "chats.db"), fake_ollama, "tiny:1b", 16384, two) is None
+          and app.step_down_context(app.Store(tmp / "chats.db"), fake_ollama, "tiny:1b", 16384, one) == 8192
+          and app.chosen_context(app.Store(tmp / "chats.db"), fake_ollama, "tiny:1b") <= 8192,
+          "a model that spilled onto the processor gets a smaller context next time (not when two models share the card)")
+    c.req("PUT", "/api/settings", {"ollama_context_learned": "{}"})
+    days = app.message_days([{"messages": [{"created": "2026-12-08T13:35:00-06:00"}]}])
+    check([h for h in ("Central Standard Time", "December 8", "Tuesday, December 8, 2026 at 1:35 PM", "Dec 20–27", "Emma")
+           if app.keep_model_finding(h, [], "", days)] == ["Dec 20–27", "Emma"],
+          "the check leaves out the chat's own dates and time zones (the model repeats the time note)")
     c.req("PUT", "/api/settings", {"ollama_context": "8192"})
     st, ctx_chat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b"})
     c.stream(ctx_chat["id"], {"content": "Again"})

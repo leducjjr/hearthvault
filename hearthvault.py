@@ -208,6 +208,7 @@ DEFAULT_SETTINGS = {
     "default_backend_id": "",
     "default_model": "",
     "ollama_context": "auto",           # Settings → Models: "auto" (what fits this PC) or a number of tokens
+    "ollama_context_learned": "{}",     # {"<backend id> <model>": tokens}: Automatic stepped down after a model spilled
     "default_system_prompt": "",        # older versions: copied into new chats (moved to the one below)
     "global_system_prompt": "",         # sent first in every chat that hasn't switched it off
     "theme": "auto",
@@ -1265,6 +1266,17 @@ def delete_model(backend, model):
     with open_url(ollama_root(backend["base_url"]) + "/api/delete", {"model": model}, api_key=backend["api_key"],
                   timeout=60, method="DELETE"):
         pass
+
+
+def ollama_ps(backend):
+    """Every model Ollama has loaded ('ollama ps')."""
+    if backend["kind"] != "ollama":
+        return []
+    try:
+        with open_url(ollama_root(backend["base_url"]) + "/api/ps", api_key=backend["api_key"], timeout=5) as r:
+            return json.loads(r.read().decode("utf-8")).get("models", [])
+    except (BackendError, ValueError):
+        return []
 
 
 def ollama_loaded(backend, model):
@@ -4225,7 +4237,9 @@ def fit_context(backend, model, size=None, hw=None):
     choices = [c for c in CONTEXT_CHOICES if c <= trained] or [min(CONTEXT_CHOICES)]
     if not (per_token and size):
         return None
-    room = vram - size * 1.05 - 1.0 * GB
+    # Windows keeps part of the graphics memory for the screen and Ollama needs working space beside the model and
+    # its cache, so only 90% counts and 1.5 GB is set aside (a 6 GB laptop card with a 2.5 GB model: 8k, not 16k).
+    room = vram * 0.9 - size * 1.05 - 1.5 * GB
     if room > 0:
         fits = [c for c in choices if c * per_token <= room]
         return fits[-1] if fits else choices[0]
@@ -4245,7 +4259,33 @@ def chosen_context(store, backend, model):
     key = ("fit", backend["id"], model)
     if key not in MODEL_CONTEXT:
         MODEL_CONTEXT[key] = fit_context(backend, model)
-    return MODEL_CONTEXT[key]
+    learned = learned_contexts(store).get(f"{backend['id']} {model}")
+    fit = MODEL_CONTEXT[key]
+    return min(x for x in (fit, learned) if x) if (fit or learned) else None
+
+
+def learned_contexts(store):
+    try:
+        data = json.loads(store.settings().get("ollama_context_learned") or "{}")
+        return data if isinstance(data, dict) else {}
+    except ValueError:
+        return {}
+
+
+def step_down_context(store, backend, model, used, loaded_models):
+    """After an answer that spilled onto the processor with Automatic: if this model was the only one loaded (two
+    models sharing the card is a different problem), remember the next smaller context for it. Returns it or None."""
+    if str(store.settings().get("ollama_context") or "auto").lower() != "auto" or not used:
+        return None
+    if len([m for m in loaded_models if m.get("size_vram")]) > 1:
+        return None
+    smaller = [c for c in CONTEXT_CHOICES if c < used]
+    if not smaller:
+        return None
+    data = learned_contexts(store)
+    data[f"{backend['id']} {model}"] = smaller[-1]
+    store.save_settings({"ollama_context_learned": json.dumps(data)})
+    return smaller[-1]
 SMALL_CONTEXT = 4096        # Ollama's usual default when the model isn't loaded and nothing was learned yet
 
 
@@ -4498,8 +4538,27 @@ def own_words():
     return " ".join(body.lower() for src, body, _, _ in SupportDocs.load() if src in ("Help page", "README.md"))
 
 
-def keep_model_finding(hit, models=(), app_text=""):
+TIME_WORDS = re.compile(r"(?i)^(?:(?:central|eastern|mountain|pacific|atlantic|alaska|hawaii)(?: standard| daylight)? time|"
+                        r"utc|gmt|[a-z]{1,4}[sd]t|(?:mon|tues|wednes|thurs|fri|satur|sun)day)$")
+
+
+def message_days(chats):
+    """How the export's own message dates can be written ("December 8", "Tuesday, December 8, 2026 at 1:35 PM"):
+    the model sees them in the time note, and they're in every export anyway."""
+    out = set()
+    for c in chats:
+        for m in c.get("messages") or []:
+            t = parse_time(m.get("created") or "")
+            if t:
+                out |= {f"{t:%B} {t.day}", f"{t:%b} {t.day}", f"{t:%A}, {t:%B} {t.day}", f"{t:%B} {t.day}, {t.year}"}
+    return {d.lower() for d in out}
+
+
+def keep_model_finding(hit, models=(), app_text="", days=()):
     h = hit.strip().lower()
+    if TIME_WORDS.match(h) or (days and any(h == d or h.startswith(d + ",") or h.startswith(d + " at")
+                                            or re.match(r"^\w+day, " + re.escape(d), h) for d in days)):
+        return False
     if TECH_FINDING.match(h) or h in ("hearthvault", "ask hearthvault") or any(h == m.lower() for m in models):
         return False
     # whole words only: "emma" is inside "gemma4", and that must not make the name Emma one of the app's words
@@ -4703,7 +4762,8 @@ def clean_remove_list(items):
 
 SETTINGS_KIND = "hearthvault-settings"
 # Settings that belong to one PC or are obsolete; never copied between PCs.
-LOCAL_SETTINGS = {"default_backend_id", "default_system_prompt", "default_model", "ollama_context"}   # models depend on each PC
+LOCAL_SETTINGS = {"default_backend_id", "default_system_prompt", "default_model", "ollama_context",
+                  "ollama_context_learned"}   # models depend on each PC
 
 
 def settings_export(store):
@@ -5904,6 +5964,7 @@ class Handler(BaseHTTPRequestHandler):
         pieces = split_text(check_text(text))
         models = {m for c in chats for m in models_used(c)} | {c.get("model") or "" for c in chats}
         app_text = own_words()
+        days = message_days(chats)
         dropped = 0
         checked = pieces[:CHECK_MAX_CHUNKS]
         self.send_response(200)
@@ -5941,7 +6002,7 @@ class Handler(BaseHTTPRequestHandler):
                         notes.append(f"The model couldn't check it ({e}), so only the quick pattern check ran.")
                         break
                     expanded = expand_findings(more, text)
-                    kept = [(h, k) for h, k in expanded if keep_model_finding(h, models, app_text)]
+                    kept = [(h, k) for h, k in expanded if keep_model_finding(h, models, app_text, days)]
                     dropped += len(expanded) - len(kept)
                     for key, f in gather_findings(text, kept, "model").items():
                         if key in found:
@@ -6534,13 +6595,24 @@ class Handler(BaseHTTPRequestHandler):
         tps = round(completion_tokens / gen_seconds, 1) if completion_tokens and gen_seconds > 0.05 else None
         loaded = ollama_loaded(backend, chat["model"]) if status != "error" else None
         gpu = ollama_gpu_percent(backend, chat["model"], loaded or {})
+        if gpu is not None and gpu < 100 and num_ctx:
+            others = ollama_ps(backend)
+            lower = step_down_context(self.store, backend, chat["model"], num_ctx, others)
+            if lower:
+                notes.append(f"With {num_ctx:,} tokens of context this model didn't fit in graphics memory, so part of "
+                             f"it ran on the slower processor. From the next question Hearthvault asks for {lower:,} "
+                             "(Settings → Models).")
+            elif len([m for m in others if m.get("size_vram")]) > 1:
+                notes.append("Two models are loaded at once and share the graphics memory, so part of this one ran on "
+                             "the slower processor. Using the same model for chats and the export check (the default "
+                             "model in Settings → Backends) avoids this.")
         context = (loaded or {}).get("context_length")
         if isinstance(context, int) and context > 0:
             MODEL_CONTEXT[(backend["id"], chat["model"])] = context
         if isinstance(context, int) and context > 0 and largest_prompt >= context * 0.97:
             notes.append(f"The conversation{' and its attached files' if sent_atts else ''} filled all "
                          f"{context:,} tokens the model can read at once, so it didn't see all of it. Start fresh, "
-                         "attach less, or raise the context length in Ollama's settings.")
+                         "attach less, or raise the context length in Settings → Models.")
         if notes:
             content_out = "\n\n".join(f"*{n}*" for n in notes) + ("\n\n" + content_out if content_out else "")
         mid = self.store.add_message(
