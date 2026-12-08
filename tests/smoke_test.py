@@ -1484,6 +1484,15 @@ def run(tmp):
     c.req("POST", "/api/memories/delete", {"ids": [m["id"] for m in mine]})
     check(app.os_description() and app.cpu_description(), "the system and processor are described")
 
+    print("\nHelp page")
+    page_html = (Path(app.__file__).parent / "web" / "index.html").read_text("utf-8")
+    words = re.findall(r"<code>([^<]+)</code>", page_html.split('class="helpwords"')[1].split("</p>")[0])
+    check(len(words) >= 8 and all(app.REMEMBER_WORDS.search(w.replace("&#39;", "'")) for w in words),
+          "every 'remember' phrase listed in Help really makes a chat offer to save a memory")
+    check(not app.REMEMBER_WORDS.search("What's the capital of France?"), "...and an ordinary question doesn't")
+    topics = re.findall(r'href="#/help/(\w+)"', page_html)
+    check(topics and all(f'id="help-{t}"' in page_html for t in topics), "every Help topic link has its section")
+
     print("\nAttachments: pictures and documents")
     import base64
     b64 = lambda b: base64.b64encode(b).decode()

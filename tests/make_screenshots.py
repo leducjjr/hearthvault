@@ -248,6 +248,9 @@ def main():
                 page.wait_for_selector("#memTable table")
                 page.evaluate("document.querySelector('#toast').hidden = true")
                 page.screenshot(path=str(OUT / "memories.png"))
+                page.goto(url + "#/help/memories")
+                page.wait_for_selector("#helpView:not([hidden])")
+                page.screenshot(path=str(OUT / "help.png"))
                 # pictures and documents waiting to go with a message
                 page.goto(url + "#/new")
                 page.wait_for_function("document.querySelector('#status').textContent.includes('models available')")

@@ -156,6 +156,14 @@ is saved without you. Each memory is about the household, one computer (used on 
 name it) or one person, and records the computer that created it. **Export** makes a file to import on
 another PC, or a readable list to give to a public AI.
 
+**Asking a chat to remember something:** the model can suggest a memory only when your message asks it to.
+These words do that, anywhere in the message: *remember, memorize, don't forget, do not forget, keep in mind,
+note that, make a note, save this / that / it, for future reference*. For example "Please remember that our router
+is in the hall closet". The chat needs **Memory: on** and a model that can use tools (qwen3.5 can). Ordinary
+questions never trigger it.
+
+**Help** (in the sidebar) explains every part of Hearthvault in short.
+
 **Fill in this PC's details** adds the same standard memories on every computer: its Windows (or other system)
 version, processor, RAM, graphics card and graphics memory (always used), its role and Ollama version (always
 used), and its drives. Click it again after changing hardware or updating to bring them up to date. Serial

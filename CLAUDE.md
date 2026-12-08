@@ -203,7 +203,8 @@ Delete selected, backed by `POST /api/sites/<kind>/delete` and `/api/requests/de
 also deletes the ticked chats that are shown, `exDeleteIds`, via `POST /api/chats/delete`),
 layout (`wireLayout`: sidebar drag handle, Wide view), `newChat` copying the open chat's settings (setting
 `new_chat_copies`), hash routing (`#/new`, `#/chat/ID[/mID]`, `#/search?q=`, `#/settings[/section]`,
-`#/export`, `#/memories`). Home hub settings: `drawHub`/`wireHub` (`/api/hub` GET/PUT, `/api/hub/code`,
+`#/export`, `#/memories`, `#/help[/topic]`). **Help** (`#helpView` in index.html, `openHelp`) is static HTML:
+update it with every user-visible change (smoke test checks its "remember" words against `REMEMBER_WORDS`). Home hub settings: `drawHub`/`wireHub` (`/api/hub` GET/PUT, `/api/hub/code`,
 `/api/hub/devices/delete`); when `S.remote` is set (a paired device) Settings is hidden, `#remoteLine` says
 which hub, and `WHERE.local` reads "Hub PC". Memories screen: `openMemories`, `drawMemories` (`bulkTable`; export links follow
 the filter), `wireMemories` (form, import, the chat's `#memBtn`); `memoryCard` is the Save/Skip card for a

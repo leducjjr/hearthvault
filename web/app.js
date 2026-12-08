@@ -360,7 +360,7 @@ function drawChatList() {
 /* ============================================================================ chat view */
 
 function showView(name) {
-  for (const v of ['chatView', 'searchView', 'settingsView', 'exportView', 'memoriesView']) $('#' + v).hidden = v !== name;
+  for (const v of ['chatView', 'searchView', 'settingsView', 'exportView', 'memoriesView', 'helpView']) $('#' + v).hidden = v !== name;
   document.querySelectorAll('.sidefoot a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#/${name.replace('View', '')}`));
 }
 
@@ -1507,6 +1507,13 @@ function wireLink() {
 
 let memData = null, memEditing = null, memShown = [];
 
+function openHelp(topic) {
+  showView('helpView');
+  document.title = 'Help - Hearthvault';
+  const target = topic && document.getElementById('help-' + topic);
+  if (target) target.scrollIntoView({ block: 'start' }); else $('#helpView').scrollTop = 0;
+}
+
 async function openMemories() {
   showView('memoriesView');
   document.title = 'Memories - Hearthvault';
@@ -1760,6 +1767,7 @@ function route() {
   else if ((m = h.match(/^#\/settings\/(\w+)$/))) openSettings(m[1]);
   else if (h === '#/export') openExport();
   else if (h === '#/memories') openMemories();
+  else if ((m = h.match(/^#\/help(?:\/(\w+))?$/))) openHelp(m[1]);
   else newChat();
 }
 

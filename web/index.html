@@ -19,6 +19,7 @@
     <a href="#/memories" class="navlink">Memories</a>
     <a href="#/export" class="navlink">Export</a>
     <a href="#/settings" class="navlink" id="settingsLink">Settings</a>
+    <a href="#/help" class="navlink">Help</a>
   </div>
   <div id="remoteLine" class="muted small-note" hidden></div>
 </aside>
@@ -129,6 +130,190 @@
       <span class="muted" id="memExportNote"></span>
     </div>
     <div id="memTable"></div>
+  </section>
+  <!-- Help -->
+  <section id="helpView" hidden>
+    <h1>Help</h1>
+    <p class="muted">How Hearthvault works, in short. Everything here happens on your own computers: nothing is sent
+      anywhere unless you pick a backend elsewhere or allow a web search.</p>
+    <nav class="helptoc" aria-label="Help topics">
+      <a href="#/help/start">Getting started</a> <a href="#/help/chats">Chats</a>
+      <a href="#/help/files">Pictures and documents</a> <a href="#/help/web">Web search</a>
+      <a href="#/help/memories">Memories</a> <a href="#/help/hub">Home hub</a>
+      <a href="#/help/link">Linking a PC</a> <a href="#/help/export">Exports and backups</a>
+      <a href="#/help/models">Models and speed</a> <a href="#/help/privacy">Privacy</a>
+      <a href="#/help/trouble">If something goes wrong</a>
+    </nav>
+
+    <article class="help" id="help-start">
+      <h2>Getting started</h2>
+      <ol>
+        <li>Pick a <b>Backend</b> (where the AI runs; "Ollama (this PC)" is set up for you) and a <b>Model</b>.
+          Both boxes filter as you type.</li>
+        <li>Type your question. <b>Enter</b> sends, <b>Shift+Enter</b> starts a new line, <b>Esc</b> or
+          <b>Stop</b> ends a reply early.</li>
+        <li>No models yet? <b>Settings → Models</b> suggests ones that fit your graphics card and downloads them.</li>
+      </ol>
+    </article>
+
+    <article class="help" id="help-chats">
+      <h2>Chats</h2>
+      <ul>
+        <li><b>New chat</b> starts with the open chat's backend, model, Web and Thinking settings (or the defaults
+          in <b>Settings → Defaults for new chats</b>).</li>
+        <li><b>Thinking</b>: models that think first show it in a folded box. <b>Thinking: off</b> answers quick
+          questions faster.</li>
+        <li><b>Regenerate</b> asks the same question again; switch the model first to compare models.</li>
+        <li><b>Start fresh</b>: every question normally sends the whole chat to the model, so long chats get slow.
+          Start fresh makes the next question start over; earlier messages stay in the chat, folded.</li>
+        <li><b>System prompt</b>: standing instructions for this chat. <b>Settings → System prompt for all chats</b>
+          applies to every chat.</li>
+        <li><b>Pin</b> keeps a chat at the top. <b>Delete</b> (click twice) removes it; <b>Export</b> in the sidebar
+          deletes several at once.</li>
+        <li>Under each answer: tokens, speed, time to the first word, and whether the model ran on the graphics card
+          ("on GPU") or partly on the processor (slower).</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-files">
+      <h2>Pictures and documents</h2>
+      <ul>
+        <li><b>Attach</b>, drop files on the chat, or paste with <b>Ctrl+V</b> (for example a snip from
+          <b>Windows+Shift+S</b>). Each file shows above the message box until you send it; ✕ removes it.</li>
+        <li><b>Screenshot</b> captures a screen or window you choose. It works on the hub PC itself; paired devices
+          need HTTPS for it (planned), so snip and paste there.</li>
+        <li><b>Pictures</b> go to models that can read them: the model line says <b>reads pictures</b>.</li>
+        <li><b>Documents</b>: text and code files, PDFs and Word (.docx). The text goes to the model with your question
+          (up to 60,000 characters each). Scanned and password-locked PDFs can't be read.</li>
+        <li>A model only reads as much as its <b>context length</b> allows (Ollama's settings). If a question doesn't
+          fit, the answer says so.</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-web">
+      <h2>Web search</h2>
+      <ul>
+        <li>Set it up once in <b>Settings → Web search</b> (private search, about 60 MB). Then click <b>Web: off</b> in
+          a chat to turn it on.</li>
+        <li>Every search and every page the model wants to read waits on a card: nothing is sent until you click
+          <b>Allow</b>. The model can read PDFs it finds as well as web pages.</li>
+        <li><b>Always allow example.com</b> reads that site's pages without asking (searches always ask).
+          <b>Never use</b> puts a site on the do-not-use list; sites that turn readers away are added there by
+          themselves.</li>
+        <li>Everything sent is listed in <b>Settings → Outbound requests</b>.</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-memories">
+      <h2>Memories</h2>
+      <p>What your home AI knows about your household. Chats with <b>Memory: on</b> (the default) send each question
+        with the memories that matter to it.</p>
+      <ul>
+        <li>Each memory is about <b>the household</b>, <b>one computer</b> (used on that computer, or when a question
+          names it) or <b>one person</b>.</li>
+        <li><b>Always use it</b>: sent with every question in chats with Memory on. Without it, a memory is sent only
+          when it matches the question's words (the best 8 matches). Keep "always" for short, broadly useful facts.</li>
+        <li><b>Fill in this PC's details</b> adds standard memories about the computer (system, processor, RAM,
+          graphics card, drives); click again after changes to update them.</li>
+        <li><b>Remember…</b> under any of your messages copies it into the Add a memory form.</li>
+      </ul>
+      <h3>Asking a chat to remember something</h3>
+      <p>The model can suggest a memory, but only when your message asks it to remember something. These words do
+        that, anywhere in the message:</p>
+      <p class="helpwords"><code>remember</code> <code>memorize</code> <code>don't forget</code> <code>do not forget</code>
+        <code>keep in mind</code> <code>note that</code> <code>make a note</code> <code>save this</code>
+        <code>save that</code> <code>save it</code> <code>for future reference</code></p>
+      <p>For example: "Please remember that our router is in the hall closet", or "Keep in mind that the downstairs PC is
+        for homework". The chat needs <b>Memory: on</b> and a model that can use tools (qwen3.5 can). A card shows the
+        suggested memory; edit it, then <b>Save</b> or <b>Skip</b>. Nothing is saved until you click Save.</p>
+    </article>
+
+    <article class="help" id="help-hub">
+      <h2>Home hub</h2>
+      <p>One PC holds the household's chats, memories and models; the others use it in their browser.</p>
+      <ol>
+        <li>On the hub PC: <b>Settings → Home hub</b>, tick the box, <b>Save</b>. If Windows asks whether Python may
+          use the network, choose <b>Private networks</b>.</li>
+        <li>On another computer, open the address it shows (for example <code>http://office-pc:8780</code>; the name
+          keeps working when the router hands out new addresses), type a name and click <b>Ask to join</b>.</li>
+        <li>Back at the hub, <b>Waiting to join</b> lists the request with a 4-digit number. <b>Approve</b> it when the
+          device shows the same number; the device opens Hearthvault by itself.</li>
+      </ol>
+      <ul>
+        <li>A pairing code works too: <b>Add a device</b> on the hub, then "Have a pairing code instead?" on the device.</li>
+        <li>Browsers keep the pairing per address: a device paired at the IP address isn't paired at the name. Use
+          one address.</li>
+        <li>Paired devices can chat, search, use memories and export; Settings stay on the hub PC. Remove a device in
+          the hub's device list.</li>
+        <li>Traffic on the home network isn't encrypted yet. Away from home, use a VPN into your home (planned).</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-link">
+      <h2>Linking a PC's own Hearthvault</h2>
+      <p>For a PC that runs Hearthvault itself (a laptop that travels, say): its chats stay on it, and it can send
+        things to the hub when you click.</p>
+      <ol>
+        <li>On that PC: <b>Settings → Link to a home hub → Find hubs on my network</b>, then <b>Ask to join</b> (or
+          type the hub's address).</li>
+        <li>Approve it on the hub when the numbers match. It's listed as "Hearthvault on a PC".</li>
+        <li><b>Send this PC's details to the hub</b> puts its details in the hub's memories.</li>
+      </ol>
+      <p>Only the PC starts a connection, only when you click; the hub never reaches into it. <b>Unlink</b> removes it.</p>
+    </article>
+
+    <article class="help" id="help-export">
+      <h2>Exports and backups</h2>
+      <ul>
+        <li><b>Export</b> (sidebar): pick chats, Markdown or JSON, what to include, and optionally a period. Markdown is
+          easy to read and to give to another AI; JSON keeps everything, including pictures.</li>
+        <li>Exports can include attached files' text: untick that part before sharing an export outside the family.</li>
+        <li><b>Memories → Export</b>: a file to import on another PC, or a readable list for another AI.</li>
+        <li><b>Settings → Your data</b>: download all chats as a backup; export settings to set up another PC (no API
+          keys or chats are included).</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-models">
+      <h2>Models and speed</h2>
+      <ul>
+        <li>A model runs fastest when its size fits in the graphics card's memory ("on GPU" under the answer).
+          <b>Settings → Models</b> marks which ones fit.</li>
+        <li>Long chats and big documents slow the first word down: use <b>Start fresh</b>, or ask about one part at a
+          time.</li>
+        <li>In the Ollama app's settings, a <b>context length</b> of 16k suits an 8 to 12 GB graphics card; the 4k
+          default forgets the start of longer chats.</li>
+        <li>Small models make mistakes, invent details and miscount. Check facts that matter.</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-privacy">
+      <h2>Privacy</h2>
+      <ul>
+        <li>Hearthvault never phones home: no accounts, no analytics, no updates checked behind your back.</li>
+        <li>Your messages go only to the backend you pick. A backend on the internet shows an orange <b>Internet</b>
+          badge.</li>
+        <li>Web searches and pages are read only after you allow them, and every one is listed under
+          <b>Settings → Outbound requests</b>.</li>
+        <li>Nothing is saved to memory without you. API keys never reach the page or exports.</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-trouble">
+      <h2>If something goes wrong</h2>
+      <ul>
+        <li><b>"Can't reach the backend"</b>: start Ollama (or your other backend), then try again.</li>
+        <li><b>A banner says to reload or restart</b>: Hearthvault was updated. Reload the page, or restart
+          Hearthvault on that PC.</li>
+        <li><b>The model list is empty</b>: download a model in <b>Settings → Models</b>.</li>
+        <li><b>A device can't reach the hub</b>: check Home hub is on, both are on the home network, and Windows allowed
+          Python on <b>Private networks</b>.</li>
+        <li><b>Find hubs finds nothing</b>: some routers keep Wi-Fi and wired computers apart; type the hub's address
+          instead.</li>
+        <li><b>A reply stopped or failed</b>: <b>Regenerate</b> tries again. Failed replies aren't sent to the model
+          with later questions.</li>
+      </ul>
+    </article>
   </section>
   <section id="exportView" hidden>
     <h1>Export or delete chats</h1>

@@ -439,6 +439,13 @@ def main():
             check(not overflow, "the chat list's bottom links stay inside a narrow chat list")
             page.evaluate("document.documentElement.style.removeProperty('--side-w')")
 
+            # Help
+            page.goto(f"http://127.0.0.1:{port}/#/help/memories")
+            page.wait_for_selector("#helpView:not([hidden])")
+            check(page.is_visible("#help-memories") and "keep in mind" in page.inner_text("#help-memories"),
+                  "Help opens at the topic asked for (memories: what makes a chat suggest one)")
+            check(page.locator(".sidefoot a[href='#/help']").count() == 1, "the sidebar has a Help link")
+
             # Attachments: a picture and a document go with a message
             page.goto(f"http://127.0.0.1:{port}/#/new")
             page.wait_for_function("document.querySelector('#modelInp').value !== ''")

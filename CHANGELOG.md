@@ -4,6 +4,9 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+- **Help** in the sidebar: short explanations of chats, pictures and documents, web search, memories (including
+  the words that make a chat suggest a memory), the home hub, linking PCs, exports, models and speed, privacy,
+  and what to do when something goes wrong. Topics open directly, for example `#/help/memories`.
 - A new chat with no model picked starts with the default model (Settings → Defaults for new chats; on a paired
   device, the hub's), else the model of the most recent chat on that backend, else the first one. Newly paired
   devices no longer start with an empty Model box.
