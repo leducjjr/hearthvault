@@ -1590,7 +1590,12 @@ def run(tmp):
           "...so they're removed wherever the answer repeats them (a hyphen matches an en dash)")
     check(app.remove_details("Peanut allergies are serious; her peanut allergy.", ["peanut allergy"])
           == "[removed] are serious; her [removed].", "...and in the plural")
-    check([h for h, _ in app.pattern_findings(said)] == ["4821", "4821"] and "confusion" in cleaned and "might" in cleaned,
+    check(app.remove_details("Away December 20-27, then Dec. 20 - 27 again.", ["Dec 20–27"])
+          == "Away [removed], then [removed] again.", "...and with the month written out or the dash spaced")
+    found_here = {h: k for h, k in app.pattern_findings("Emma sees Dr. Patel at Oakridge Pediatrics.")}
+    check(found_here.get("Dr. Patel") == "doctor's name" and found_here.get("Oakridge Pediatrics") == "medical provider",
+          "doctors and medical providers are found by pattern too, whatever the model does")
+    check([h for h, k in app.pattern_findings(said) if k == "code or password"] == ["4821", "4821"] and "confusion" in cleaned and "might" in cleaned,
           "the code pattern only takes something with a digit in it")
     r, text = c.req("POST", f"/api/export?ids={pc['id']}&format=md&visible=1",
                     {"remove": ["Ben has asthma", "sam.rivers@example.com"]}, raw=True)

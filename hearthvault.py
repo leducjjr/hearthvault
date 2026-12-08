@@ -4253,6 +4253,10 @@ PRIVATE_PATTERNS = [               # (kind, pattern): quick checks that don't ne
                        r"Blvd|Way|Court|Ct|Circle|Cir|Place|Pl|Parkway|Pkwy|Highway|Hwy|Trail|Trl|Terrace|Loop)\b\.?"),
     ("code or password", r"(?i)\b(?:pass(?:word|code)|pin|gate code|door code|alarm code|lock code|wi-?fi password)\b"
                          r"\s*(?:is|:|=)?\s*[\"']?((?=[^\s\"',;]*\d)[^\s\"',;]{3,40})"),   # a code has a digit
+    ("doctor's name", r"\b(?:Dr|Doctor)\.? [A-Z][a-z'’-]+(?: [A-Z][a-z'’-]+)?"),
+    ("medical provider", r"\b(?:[A-Z][a-z'’-]+ ){1,3}(?:Pediatrics|Paediatrics|Clinic|Hospital|Medical Center|Medical Group|"
+                         r"Health Center|Dental|Dentistry|Orthodontics|Pharmacy|Urgent Care|Family Medicine|Therapy|"
+                         r"Counseling|Counselling)\b"),
     ("key or token", r"\b(?:sk|pk|ghp|gho|xox[bp]|AKIA)[-_A-Za-z0-9]{16,}\b"),
 ]
 CHECK_PROMPT = (
@@ -4343,6 +4347,8 @@ def model_findings(text, ask):
     return found
 
 
+MONTHS = {m[:3].lower(): m for m in ("January", "February", "March", "April", "May", "June", "July", "August",
+                                     "September", "October", "November", "December")}
 NAME_RUN = re.compile(r"\b(?:(?:Dr|Mr|Mrs|Ms|Miss|Prof)\.? [A-Z][a-z'’-]+(?: [A-Z][a-z'’-]+)*"
                       r"|[A-Z][a-z'’-]+(?: (?:[A-Z][a-z'’-]+|[A-Z]\.))+)")
 DATE_RUN = re.compile(r"(?i)\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.? \d{1,2}"
@@ -4388,7 +4394,12 @@ def detail_pattern(detail):
     """The detail as a pattern: whole words where it starts or ends with a letter or digit; any dash matches any
     dash and any run of spaces matches any run, since an answer often writes the same detail a bit differently."""
     d = re.sub(r"\s+", " ", detail.strip())
-    body = "".join("[-–—]" if ch in "-–—" else r"\s+" if ch.isspace() else re.escape(ch) for ch in d)
+    d = re.sub(r"\s*([-–—])\s*", r"\1", d) if re.search(r"\d\s*[-–—]\s*\d", d) else d
+    body = "".join(r"\s*[-–—]\s*" if ch in "-–—" and re.search(r"\d[-–—]\d", d) else "[-–—]" if ch in "-–—"
+                   else r"\s+" if ch.isspace() else re.escape(ch) for ch in d)
+    month = re.match(r"(?i)(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?=\s)", d)
+    if month:                               # a month short or long: "Dec 20–27" also matches "December 20-27"
+        body = f"(?:{MONTHS[month.group(1).lower()]}|{month.group(1)}\\.?)" + body[len(re.escape(month.group(0))):]
     if re.search(r"[a-z]{3}$", d):          # a plural too: "peanut allergy" also matches "peanut allergies"
         body = body[:-1] + "(?:y|ies)" if d.endswith("y") else body + "(?:s|es)?"
     return ("(?<!\\w)" if detail.strip()[:1].isalnum() else "") + body + ("(?!\\w)" if detail.strip()[-1:].isalnum() else "")
