@@ -56,6 +56,7 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
 - Ask Hearthvault fits its help to what the model can read at once: with Ollama's 4k default it sends fewer
   excerpts (and says so, suggesting a larger context length), and it sends only the last exchange with each new
   question, so the help isn't cut off.
+- Website and Mission page: "A household can use both" (no claim about how many use it).
 - Help and README: why the same question gets a different answer, and how to compare models fairly.
 - Help: "Do I need Hearthvault on every computer?" under Home hub.
 - The running version is shown beside the name at the top of the sidebar.
