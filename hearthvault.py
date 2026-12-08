@@ -20,6 +20,7 @@ make to the backends you configure.
 import argparse
 import atexit
 import base64
+import csv
 import hashlib
 import zlib
 import io
@@ -34,6 +35,7 @@ import secrets
 import shutil
 import socket
 import sqlite3
+import struct
 import subprocess
 import sys
 import threading
@@ -44,7 +46,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
-from datetime import datetime
+import xml.etree.ElementTree as xml_etree
+from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -52,7 +55,7 @@ from pathlib import Path
 APP_ID = "hearthvault"
 APP_NAME = "Hearthvault"
 OLD_APP_IDS = ("local-ai-chat",)      # the name before 0.6.0: its exports and settings files still import
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 SCRIPT_DIR = Path(__file__).resolve().parent
 WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_PORT = 8765
@@ -2869,12 +2872,23 @@ def docx_text(data):
     except (zipfile.BadZipFile, KeyError):
         raise DocumentError("This Word file couldn't be read (it may be damaged, or an older .doc file: "
                             "save it as .docx or PDF).") from None
-    out = []
-    for m in re.finditer(r"<w:(p|tab|br|cr)\b[^>]*?/?>|</w:p>|<w:t(?:\s[^>]*)?>([^<]*)</w:t>", xml):
-        if m.group(2) is not None:
-            out.append(html_unescape(m.group(2)))
-        elif m.group(0) == "</w:p>" or m.group(1) in ("br", "cr"):
+    out, in_cell = [], 0
+    for m in re.finditer(r"<w:(p|tab|br|cr|tc)\b[^>]*?/?>|</w:(p|tc|tr)>|<w:t(?:\s[^>]*)?>([^<]*)</w:t>", xml):
+        if m.group(3) is not None:
+            out.append(html_unescape(m.group(3)))
+        elif m.group(1) == "tc" and not m.group(0).endswith("/>"):
+            in_cell += 1
+        elif m.group(2) == "tc":            # table cells side by side, separated by tabs
+            in_cell = max(0, in_cell - 1)
+            while out and out[-1] == " ":
+                out.pop()
+            out.append("\t")
+        elif m.group(2) == "tr":
+            if out and out[-1] == "\t":
+                out.pop()
             out.append("\n")
+        elif m.group(2) == "p" or m.group(1) in ("br", "cr"):
+            out.append(" " if in_cell and m.group(2) == "p" else "\n")
         elif m.group(1) == "tab":
             out.append("\t")
     text = re.sub(r"\n{3,}", "\n\n", "".join(out)).strip()
@@ -2916,12 +2930,708 @@ def image_type(data):
     return None
 
 
+# ---- office files: spreadsheets (.xlsx .xlsm .xls .ods), presentations (.pptx .odp), documents (.odt .rtf .doc)
+
+DOC_KINDS = {   # mime -> (what it's called, what its "pages" are)
+    "application/pdf": ("PDF", "page"),
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ("Word document", ""),
+    "application/msword": ("Word document", ""),
+    "application/rtf": ("RTF document", ""),
+    "application/vnd.oasis.opendocument.text": ("OpenDocument text", ""),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ("Excel workbook", "sheet"),
+    "application/vnd.ms-excel": ("Excel workbook", "sheet"),
+    "application/vnd.oasis.opendocument.spreadsheet": ("OpenDocument spreadsheet", "sheet"),
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": ("PowerPoint presentation", "slide"),
+    "application/vnd.oasis.opendocument.presentation": ("OpenDocument presentation", "slide"),
+    "text/plain": ("text file", ""),
+}
+MAX_XML_PART = 80_000_000      # one unpacked part of an Office file
+
+
+def _zip_part(z, name, required=True):
+    try:
+        info = z.getinfo(name)
+    except KeyError:
+        if required:
+            raise DocumentError("This file is incomplete or damaged (a part is missing).") from None
+        return None
+    if info.file_size > MAX_XML_PART:
+        raise DocumentError("This file is too large to read.")
+    return z.read(info)
+
+
+def _xml(raw):
+    """Parses one XML part of an Office file. Office files never declare a DOCTYPE, so one that does is refused
+    (that shuts out the XML tricks that make a small file expand enormously)."""
+    head = raw[:4096].lower()
+    if b"<!doctype" in head or b"<!entity" in raw[:200_000].lower():
+        raise DocumentError("This file contains something unusual and won't be read.")
+    try:
+        return xml_etree.fromstring(raw)
+    except xml_etree.ParseError:
+        raise DocumentError("This file is damaged (its contents couldn't be read).") from None
+
+
+def _local(tag):
+    return tag.rsplit("}", 1)[-1]
+
+
+def _rid(el):
+    """An element's r:id (the relationship it points to), not its own plain id."""
+    return next((v for k, v in el.attrib.items() if k.endswith("}id") and "relationships" in k), None)
+
+
+def _attr(el, name):
+    for k, v in el.attrib.items():
+        if _local(k) == name:
+            return v
+    return None
+
+
+def _rows_text(rows):
+    """Rows of cells as CSV lines, without empty rows and trailing empty cells."""
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\n")
+    for row in rows:
+        while row and (row[-1] is None or row[-1] == ""):
+            row = row[:-1]
+        if row:
+            w.writerow(["" if c is None else c for c in row])
+        if out.tell() > MAX_DOC_CHARS:
+            break
+    return out.getvalue()
+
+
+def _sheets_text(sheets):
+    parts = [f"[Sheet: {name}]\n{_rows_text(rows)}".rstrip() for name, rows in sheets]
+    text = "\n\n".join(p for p in parts if p.count("\n"))
+    if not text.strip():
+        raise DocumentError("This spreadsheet has no data.")
+    return text[:MAX_DOC_CHARS], len(sheets)
+
+
+BUILTIN_DATE_FORMATS = set(range(14, 23)) | {45, 46, 47}
+
+
+def _is_date_format(code):
+    """Whether an Excel number format shows a date or time ('yyyy-mm-dd', 'm/d/yy h:mm'...)."""
+    code = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", code or "").lower()
+    return bool(re.search(r"[dy]|h+:|:s", code)) and "general" not in code
+
+
+def _excel_date(serial, base1904=False):
+    try:
+        days = float(serial)
+    except (TypeError, ValueError):
+        return serial
+    if days < 0 or days > 2_958_465:
+        return serial
+    start = datetime(1904, 1, 1) if base1904 else datetime(1899, 12, 30)
+    when = start + timedelta(days=days)
+    if days < 1 and not base1904:
+        return when.strftime("%H:%M:%S")
+    return when.strftime("%Y-%m-%d %H:%M:%S") if days % 1 else when.strftime("%Y-%m-%d")
+
+
+def _number(value):
+    """1.0 -> '1', 2.5 -> '2.5' (as a spreadsheet shows plain numbers)."""
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return value
+    if f.is_integer() and abs(f) < 1e15:
+        return str(int(f))
+    return repr(f)
+
+
+def _col_index(ref):
+    letters = re.match(r"[A-Z]+", ref or "")
+    n = 0
+    for ch in (letters.group(0) if letters else ""):
+        n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
+def xlsx_text(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        strings = []
+        raw = _zip_part(z, "xl/sharedStrings.xml", required=False)
+        if raw:
+            for si in _xml(raw):
+                strings.append("".join(t.text or "" for t in si.iter() if _local(t.tag) == "t"))
+        date_styles, base1904 = set(), False
+        raw = _zip_part(z, "xl/styles.xml", required=False)
+        if raw:
+            root = _xml(raw)
+            custom = {_attr(f, "numFmtId"): _attr(f, "formatCode") for f in root.iter() if _local(f.tag) == "numFmt"}
+            xfs = next((x for x in root if _local(x.tag) == "cellXfs"), None)
+            for i, xf in enumerate(xfs if xfs is not None else []):
+                fid = _attr(xf, "numFmtId") or "0"
+                if (fid.isdigit() and int(fid) in BUILTIN_DATE_FORMATS) or _is_date_format(custom.get(fid)):
+                    date_styles.add(i)
+        book = _xml(_zip_part(z, "xl/workbook.xml"))
+        base1904 = any(_local(e.tag) == "workbookPr" and _attr(e, "date1904") in ("1", "true") for e in book.iter())
+        rels = {}
+        raw = _zip_part(z, "xl/_rels/workbook.xml.rels", required=False)
+        if raw:
+            for r in _xml(raw):
+                target = _attr(r, "Target") or ""
+                rels[_attr(r, "Id")] = target.lstrip("/") if target.startswith("/") else "xl/" + target
+        sheets = []
+        for sh in (e for e in book.iter() if _local(e.tag) == "sheet"):
+            path = rels.get(_rid(sh))
+            if not path or path not in z.namelist():
+                continue
+            rows = []
+            for row in (e for e in _xml(_zip_part(z, path)).iter() if _local(e.tag) == "row"):
+                cells = []
+                for c in (e for e in row if _local(e.tag) == "c"):
+                    col = _col_index(_attr(c, "r")) if _attr(c, "r") else len(cells)
+                    kind, style = _attr(c, "t") or "n", int(_attr(c, "s") or 0)
+                    v = next((e.text for e in c if _local(e.tag) == "v"), None)
+                    f = next((e.text for e in c if _local(e.tag) == "f"), None)
+                    if v is None and f:        # a formula never calculated (made by a program, not Excel)
+                        kind, v = "str", "=" + f
+                    if kind == "s":
+                        value = strings[int(v)] if v and v.isdigit() and int(v) < len(strings) else ""
+                    elif kind == "inlineStr":
+                        value = "".join(t.text or "" for t in c.iter() if _local(t.tag) == "t")
+                    elif kind == "b":
+                        value = "TRUE" if v == "1" else "FALSE"
+                    elif v is None:
+                        value = ""
+                    elif kind == "n" and style in date_styles:
+                        value = _excel_date(v, base1904)
+                    elif kind == "n":
+                        value = _number(v)
+                    else:
+                        value = v
+                    if 0 <= col < 16384:
+                        cells += [""] * (col - len(cells)) + [value] if col >= len(cells) else []
+                        if col < len(cells):
+                            cells[col] = value
+                rows.append(cells)
+            sheets.append((_attr(sh, "name") or f"Sheet {len(sheets) + 1}", rows))
+    return _sheets_text(sheets)
+
+
+def _odf_text(el):
+    """The text of an OpenDocument element: paragraphs, with its spaces, tabs and line breaks."""
+    out = []
+
+    def walk(e):
+        name = _local(e.tag)
+        if name == "s":
+            out.append(" " * int(_attr(e, "c") or 1))
+        elif name == "tab":
+            out.append("\t")
+        elif name == "line-break":
+            out.append("\n")
+        elif name in ("annotation", "note"):
+            pass
+        else:
+            if e.text:
+                out.append(e.text)
+            for child in e:
+                walk(child)
+                if _local(child.tag) in ("p", "h") and name not in ("p", "h"):
+                    out.append("\n")
+        if e.tail and e is not el:
+            out.append(e.tail)
+    walk(el)
+    return "".join(out).strip()
+
+
+def ods_text(root):
+    sheets = []
+    for table in (e for e in root.iter() if _local(e.tag) == "table"):
+        rows = []
+        for row in (e for e in table.iter() if _local(e.tag) == "table-row"):
+            cells = []
+            for c in (e for e in row if _local(e.tag) in ("table-cell", "covered-table-cell")):
+                vtype = _attr(c, "value-type")
+                value = (_attr(c, "date-value") if vtype == "date" else
+                         _number(_attr(c, "value")) if vtype in ("float", "percentage", "currency") and not _odf_text(c)
+                         else _odf_text(c))
+                repeat = min(int(_attr(c, "number-columns-repeated") or 1), 1000)
+                cells += [value] * (repeat if value else 1 if repeat == 1 else repeat if len(cells) < 1000 else 1)
+            if any(cells):
+                rows += [cells] * min(int(_attr(row, "number-rows-repeated") or 1), 100)
+        sheets.append((_attr(table, "name") or f"Sheet {len(sheets) + 1}", rows))
+    return _sheets_text(sheets)
+
+
+def opendocument_text(data):
+    """.odt, .ods and .odp files: (text, sheets or slides, mime)."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        mime = (_zip_part(z, "mimetype", required=False) or b"").decode("ascii", "replace").strip()
+        root = _xml(_zip_part(z, "content.xml"))
+    if mime.endswith("spreadsheet"):
+        text, n = ods_text(root)
+        return text, n, "application/vnd.oasis.opendocument.spreadsheet"
+    if mime.endswith("presentation"):
+        slides = [e for e in root.iter() if _local(e.tag) == "page"]
+        parts = [f"[Slide {i}]\n" + "\n".join(t for t in (_odf_text(p) for p in s.iter() if _local(p.tag) in ("p", "h")) if t)
+                 for i, s in enumerate(slides, 1)]
+        return _need_text("\n\n".join(parts)), len(slides), "application/vnd.oasis.opendocument.presentation"
+    body = next((e for e in root.iter() if _local(e.tag) == "text"), root)
+    lines = []
+
+    def blocks(el):
+        for e in el:
+            name = _local(e.tag)
+            if name == "table":         # rows on lines, cells separated by tabs
+                for row in (r for r in e.iter() if _local(r.tag) == "table-row"):
+                    lines.append("\t".join(" ".join(_odf_text(p) for p in c if _local(p.tag) in ("p", "h"))
+                                           for c in row if _local(c.tag) == "table-cell"))
+            elif name in ("p", "h"):
+                lines.append(_odf_text(e))
+            else:
+                blocks(e)
+    blocks(body)
+    return _need_text("\n".join(lines)), None, "application/vnd.oasis.opendocument.text"
+
+
+def _need_text(text):
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if not text:
+        raise DocumentError("This file has no text.")
+    return text[:MAX_DOC_CHARS]
+
+
+def pptx_text(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        pres = _xml(_zip_part(z, "ppt/presentation.xml"))
+        rels = {_attr(r, "Id"): _attr(r, "Target") for r in _xml(_zip_part(z, "ppt/_rels/presentation.xml.rels"))}
+        parts = []
+        for i, sid in enumerate((e for e in pres.iter() if _local(e.tag) == "sldId"), 1):
+            target = rels.get(_rid(sid)) or ""
+            path = target.lstrip("/") if target.startswith("/") else "ppt/" + target
+            if path not in z.namelist():
+                continue
+            lines = []
+            for p in (e for e in _xml(_zip_part(z, path)).iter() if _local(e.tag) == "p"):
+                line = "".join(t.text or "" for t in p.iter() if _local(t.tag) == "t")
+                if line.strip():
+                    lines.append(line)
+            parts.append(f"[Slide {i}]\n" + "\n".join(lines))
+    return _need_text("\n\n".join(parts)), len(parts)
+
+
+def rtf_text(data):
+    """Text of an RTF document: control words dropped, special characters kept."""
+    src = data.decode("latin-1")
+    out, stack, skip, i, n = [], [], 0, 0, len(src)
+    uc_skip, ansi, fallback = 1, "cp1252", 0     # fallback: characters to drop after a \\uN (its plain stand-in)
+    destinations = {"fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer", "headerl", "headerr",
+                    "footerl", "footerr", "object", "themedata", "colorschememapping", "datastore", "latentstyles",
+                    "listtable", "listoverridetable", "rsidtbl", "generator", "xmlnstbl", "mmathPr", "fldinst"}
+    while i < n:
+        ch = src[i]
+        if ch == "{":
+            stack.append(skip)
+            i += 1
+        elif ch == "}":
+            skip = stack.pop() if stack else 0
+            i += 1
+        elif ch == "\\":
+            m = re.match(r"\\([a-zA-Z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\(.)", src[i:i + 40], re.S)
+            if not m:
+                i += 1
+                continue
+            i += m.end()
+            word, arg, hexa, sym = m.groups()
+            if skip:
+                continue
+            if hexa and fallback:
+                fallback -= 1
+            elif hexa:
+                out.append(bytes([int(hexa, 16)]).decode(ansi, "replace"))
+            elif sym:
+                if sym == "*":
+                    skip = 1
+                elif sym in "\\{}":
+                    out.append(sym)
+                elif sym == "~":
+                    out.append(" ")
+                elif sym in "\n\r":
+                    out.append("\n")
+            elif word in destinations:
+                skip = 1
+            elif word in ("par", "line", "sect", "row"):
+                out.append("\n")
+            elif word in ("tab", "cell"):
+                out.append("\t")
+            elif word == "u" and arg:
+                out.append(chr(int(arg) % 65536))
+                fallback = uc_skip
+            elif word == "uc" and arg:
+                uc_skip = int(arg)
+            elif word == "ansicpg" and arg:
+                ansi = f"cp{arg}"
+                try:
+                    "".encode(ansi)
+                except LookupError:
+                    ansi = "cp1252"
+            elif word in ("emdash", "endash", "bullet", "lquote", "rquote", "ldblquote", "rdblquote"):
+                out.append({"emdash": "\u2014", "endash": "\u2013", "bullet": "\u2022", "lquote": "\u2018",
+                            "rquote": "\u2019", "ldblquote": "\u201c", "rdblquote": "\u201d"}[word])
+        elif ch in "\r\n":
+            i += 1
+        else:
+            if fallback:
+                fallback -= 1
+            elif not skip:
+                out.append(ch)
+            i += 1
+    return _need_text(re.sub(r"[ \t]+\n", "\n", "".join(out)))
+
+
+# ---- old binary Office files (.xls, .doc): a "compound file" holding streams
+
+class _Compound:
+    """Reads the streams of an OLE2 compound file (the container of .xls and .doc files)."""
+
+    def __init__(self, data):
+        if data[:8] != b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" or len(data) < 512:
+            raise DocumentError("This file is damaged.")
+        self.data = data
+        self.ss = 1 << struct.unpack_from("<H", data, 30)[0]
+        self.mss = 1 << struct.unpack_from("<H", data, 32)[0]
+        n_fat, first_dir = struct.unpack_from("<II", data, 44)
+        self.cutoff, first_mini, n_mini, first_difat, n_difat = struct.unpack_from("<IIIII", data, 56)
+        if self.ss not in (512, 4096):
+            raise DocumentError("This file is damaged.")
+        difat = list(struct.unpack_from("<109I", data, 76))
+        sec, seen = first_difat, 0
+        while sec < 0xFFFFFFFA and seen < n_difat and seen < 10000:
+            block = self.sector(sec)
+            vals = struct.unpack_from(f"<{self.ss // 4}I", block)
+            difat += vals[:-1]
+            sec, seen = vals[-1], seen + 1
+        fat = []
+        for s in difat[:n_fat]:
+            if s < 0xFFFFFFFA:
+                fat += struct.unpack_from(f"<{self.ss // 4}I", self.sector(s))
+        self.fat = fat
+        self.minifat = []
+        if n_mini and first_mini < 0xFFFFFFFA:
+            raw = self.chain(first_mini, self.fat)
+            self.minifat = list(struct.unpack_from(f"<{len(raw) // 4}I", raw))
+        dirs = self.chain(first_dir, self.fat)
+        self.entries = {}
+        root = None
+        for off in range(0, len(dirs) - 127, 128):
+            e = dirs[off:off + 128]
+            nlen = struct.unpack_from("<H", e, 64)[0]
+            name = e[:max(0, nlen - 2)].decode("utf-16-le", "replace")
+            kind, start, size = e[66], struct.unpack_from("<I", e, 116)[0], struct.unpack_from("<I", e, 120)[0]
+            if kind == 5:
+                root = (start, size)
+            elif kind == 2:
+                self.entries.setdefault(name, (start, size))
+        self.ministream = self.chain(root[0], self.fat)[:root[1]] if root else b""
+
+    def sector(self, n):
+        off = (n + 1) * self.ss
+        if off + self.ss > len(self.data):
+            raise DocumentError("This file is damaged (it is cut short).")
+        return self.data[off:off + self.ss]
+
+    def chain(self, start, fat, mini=False):
+        out, n, guard = [], start, 0
+        size = self.mss if mini else self.ss
+        while n < 0xFFFFFFFA and guard < 2_000_000:
+            if mini:
+                out.append(self.ministream[n * size:(n + 1) * size])
+            else:
+                out.append(self.sector(n))
+            if n >= len(fat):
+                break
+            n, guard = fat[n], guard + 1
+        return b"".join(out)
+
+    def stream(self, name):
+        if name not in self.entries:
+            return None
+        start, size = self.entries[name]
+        if size > MAX_XML_PART:
+            raise DocumentError("This file is too large to read.")
+        if size < self.cutoff:
+            return self.chain(start, self.minifat, mini=True)[:size]
+        return self.chain(start, self.fat)[:size]
+
+
+def _records(data, start=0):
+    i = start
+    while i + 4 <= len(data):
+        kind, size = struct.unpack_from("<HH", data, i)
+        yield kind, data[i + 4:i + 4 + size], i
+        i += 4 + size
+
+
+def _xl_string(buf, i, len_bytes=2):
+    """A BIFF8 string at i: (text, next position)."""
+    n = buf[i] if len_bytes == 1 else struct.unpack_from("<H", buf, i)[0]
+    flags = buf[i + len_bytes]
+    i += len_bytes + 1
+    if flags & 1:
+        return buf[i:i + 2 * n].decode("utf-16-le", "replace"), i + 2 * n
+    return buf[i:i + n].decode("latin-1"), i + n
+
+
+def _rk(v):
+    if v & 2:
+        num = v >> 2
+        if num & (1 << 29):
+            num -= 1 << 30
+        val = float(num)
+    else:
+        val = struct.unpack("<d", struct.pack("<Q", (v & 0xFFFFFFFC) << 32))[0]
+    return val / 100 if v & 1 else val
+
+
+def _read_sst(parts):
+    """The shared strings of an .xls file, which may run on across CONTINUE records."""
+    strings = []
+    if not parts:
+        return strings
+    total = struct.unpack_from("<I", parts[0], 4)[0]
+    pi, buf, i = 0, parts[0], 8
+    while len(strings) < total:
+        if i >= len(buf):
+            pi += 1
+            if pi >= len(parts):
+                break
+            buf, i = parts[pi], 0
+        n = struct.unpack_from("<H", buf, i)[0]
+        flags = buf[i + 2]
+        i += 3
+        runs = ext = 0
+        if flags & 8:
+            runs = struct.unpack_from("<H", buf, i)[0]
+            i += 2
+        if flags & 4:
+            ext = struct.unpack_from("<I", buf, i)[0]
+            i += 4
+        wide, chars = flags & 1, []
+        left = n
+        while left > 0:
+            step = 2 if wide else 1
+            take = min(left, (len(buf) - i) // step)
+            chunk = buf[i:i + take * step]
+            chars.append(chunk.decode("utf-16-le", "replace") if wide else chunk.decode("latin-1"))
+            i += take * step
+            left -= take
+            if left > 0:        # the string goes on in the next record, which starts with its own flags byte
+                pi += 1
+                if pi >= len(parts):
+                    break
+                buf = parts[pi]
+                wide, i = buf[0] & 1, 1
+        strings.append("".join(chars))
+        skip = runs * 4 + ext
+        while skip > 0:
+            here = min(skip, len(buf) - i)
+            i += here
+            skip -= here
+            if skip > 0:
+                pi += 1
+                if pi >= len(parts):
+                    break
+                buf, i = parts[pi], 0
+    return strings
+
+
+def xls_text(data):
+    cf = _Compound(data)
+    book = cf.stream("Workbook")
+    if book is None:
+        if cf.stream("Book") is not None:
+            raise DocumentError("This is a very old Excel file (Excel 95 or earlier). Save it as .xlsx and attach that.")
+        raise DocumentError("This file isn't an Excel workbook.")
+    sheets_at, formats, xfs, sst_parts, base1904 = [], {}, [], [], False
+    collecting = False
+    for kind, body, _ in _records(book):
+        if kind == 0x002F:
+            raise DocumentError("This workbook is protected with a password, so it can't be read. Save a copy "
+                                "without the password and attach that.")
+        if kind == 0x00FC:
+            sst_parts, collecting = [body], True
+            continue
+        if kind == 0x003C and collecting:
+            sst_parts.append(body)
+            continue
+        collecting = False
+        if kind == 0x0085:
+            pos = struct.unpack_from("<I", body)[0]
+            name, _ = _xl_string(body, 6, len_bytes=1)
+            if body[5] == 0:        # a worksheet (not a chart or macro sheet)
+                sheets_at.append((name, pos))
+        elif kind == 0x041E:
+            fid = struct.unpack_from("<H", body)[0]
+            formats[fid] = _xl_string(body, 2)[0]
+        elif kind == 0x00E0:
+            xfs.append(struct.unpack_from("<H", body, 2)[0])
+        elif kind == 0x0022:
+            base1904 = struct.unpack_from("<H", body)[0] == 1
+        elif kind == 0x000A:
+            break
+    strings = _read_sst(sst_parts)
+    date_xf = {i for i, f in enumerate(xfs) if f in BUILTIN_DATE_FORMATS or _is_date_format(formats.get(f))}
+
+    def num(xf, v):
+        return _excel_date(v, base1904) if xf in date_xf else _number(v)
+    sheets = []
+    for name, pos in sheets_at:
+        cells, pending = {}, None
+        for kind, body, _ in _records(book, pos):
+            try:
+                if kind == 0x000A:
+                    break
+                if kind in (0x00FD, 0x0203, 0x027E, 0x0204, 0x0006, 0x0205, 0x00BD, 0x0207):
+                    pass
+                if kind == 0x00FD:
+                    r, c, xf, k = struct.unpack_from("<HHHI", body)
+                    cells[(r, c)] = strings[k] if k < len(strings) else ""
+                elif kind == 0x0203:
+                    r, c, xf = struct.unpack_from("<HHH", body)
+                    cells[(r, c)] = num(xf, struct.unpack_from("<d", body, 6)[0])
+                elif kind == 0x027E:
+                    r, c, xf, v = struct.unpack_from("<HHHI", body)
+                    cells[(r, c)] = num(xf, _rk(v))
+                elif kind == 0x00BD:
+                    r, c = struct.unpack_from("<HH", body)
+                    for k in range((len(body) - 6) // 6):
+                        xf, v = struct.unpack_from("<HI", body, 4 + k * 6)
+                        cells[(r, c + k)] = num(xf, _rk(v))
+                elif kind == 0x0204:
+                    r, c, xf = struct.unpack_from("<HHH", body)
+                    cells[(r, c)] = _xl_string(body, 6)[0]
+                elif kind == 0x0205:
+                    r, c, xf, v, err = struct.unpack_from("<HHHBB", body)
+                    cells[(r, c)] = ("#ERROR" if err else ("TRUE" if v else "FALSE"))
+                elif kind == 0x0006:
+                    r, c, xf = struct.unpack_from("<HHH", body)
+                    raw = body[6:14]
+                    if raw[6:8] == b"\xff\xff":
+                        if raw[0] == 0:
+                            pending = (r, c)        # the text follows in a STRING record
+                        elif raw[0] == 1:
+                            cells[(r, c)] = "TRUE" if raw[2] else "FALSE"
+                        elif raw[0] == 2:
+                            cells[(r, c)] = "#ERROR"
+                    else:
+                        cells[(r, c)] = num(xf, struct.unpack("<d", raw)[0])
+                elif kind == 0x0207 and pending:
+                    cells[pending] = _xl_string(body, 0)[0]
+                    pending = None
+            except (struct.error, IndexError):
+                continue
+        rows = []
+        if cells:
+            last_row = max(r for r, _ in cells)
+            by_row = {}
+            for (r, c), v in cells.items():
+                by_row.setdefault(r, {})[c] = v
+            for r in range(min(last_row + 1, 1_100_000)):
+                cols = by_row.get(r)
+                if cols:
+                    rows.append([cols.get(c, "") for c in range(max(cols) + 1)])
+        sheets.append((name, rows))
+    return _sheets_text(sheets)
+
+
+def doc_text(data):
+    """Text of an old Word (.doc, Word 97 to 2003) file, from its pieces table."""
+    cf = _Compound(data)
+    word = cf.stream("WordDocument")
+    if word is None or len(word) < 0x1AA:
+        raise DocumentError("This file isn't a Word document (or is from Word 95 or earlier: save it as .docx).")
+    flags = struct.unpack_from("<H", word, 0x0A)[0]
+    if flags & 0x0100:
+        raise DocumentError("This document is protected with a password, so it can't be read. Save a copy "
+                            "without the password and attach that.")
+    table = cf.stream("1Table" if flags & 0x0200 else "0Table")
+    fc_clx, lcb_clx = struct.unpack_from("<II", word, 0x01A2)
+    if not table or not lcb_clx or fc_clx + lcb_clx > len(table):
+        raise DocumentError("This Word document couldn't be read (it may be damaged).")
+    clx, i = table[fc_clx:fc_clx + lcb_clx], 0
+    while i < len(clx) and clx[i] == 0x01:
+        i += 3 + struct.unpack_from("<H", clx, i + 1)[0]
+    if i >= len(clx) or clx[i] != 0x02:
+        raise DocumentError("This Word document couldn't be read (it may be damaged).")
+    lcb = struct.unpack_from("<I", clx, i + 1)[0]
+    plc = clx[i + 5:i + 5 + lcb]
+    n = (len(plc) - 4) // 12
+    cps = struct.unpack_from(f"<{n + 1}I", plc)
+    out = []
+    for k in range(n):
+        fc = struct.unpack_from("<I", plc, (n + 1) * 4 + k * 8 + 2)[0]
+        count = cps[k + 1] - cps[k]
+        if fc & 0x40000000:
+            start = (fc & 0x3FFFFFFF) // 2
+            out.append(word[start:start + count].decode("cp1252", "replace"))
+        else:
+            out.append(word[fc:fc + 2 * count].decode("utf-16-le", "replace"))
+        if sum(map(len, out)) > MAX_DOC_CHARS:
+            break
+    text = "".join(out)
+    text = re.sub("\x13[^\x13\x14\x15]*\x14", "", text)                 # field codes: keep what they show
+    text = re.sub("\x13[^\x13\x14\x15]*\x15", "", text).replace("\x15", "")
+    text = text.replace("\x07\r\x07", "\n").replace("\x07\x07", "\n")    # the end of a table row
+    text = text.replace("\r", "\n").replace("\x0b", "\n").replace("\x0c", "\n").replace("\x07", "\t")
+    text = re.sub("[\x00-\x08\x0e-\x1f]", "", text)
+    return _need_text(re.sub(r"[ \t]+\n", "\n", text))
+
+
+def office_document(name, data):
+    """(text, pages/sheets/slides or None, mime) for Office and OpenDocument files, or None if not one."""
+    lower = name.lower()
+    if data[:2] == b"PK":
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                names = set(z.namelist())
+        except zipfile.BadZipFile:
+            raise DocumentError("This file is damaged (it couldn't be unpacked).") from None
+        if "xl/workbook.xml" in names:
+            text, n = xlsx_text(data)
+            return text, n, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        if "word/document.xml" in names:
+            return docx_text(data), None, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        if "ppt/presentation.xml" in names:
+            text, n = pptx_text(data)
+            return text, n, "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        if "content.xml" in names and "mimetype" in names:
+            return opendocument_text(data)
+        if lower.endswith((".zip", ".7z")):
+            raise DocumentError("Hearthvault doesn't open zip files: unpack it and attach the files inside.")
+        return None
+    if data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        cf_kind = _Compound(data).entries
+        if "Workbook" in cf_kind or "Book" in cf_kind:
+            text, n = xls_text(data)
+            return text, n, "application/vnd.ms-excel"
+        if "WordDocument" in cf_kind:
+            return doc_text(data), None, "application/msword"
+        if "PowerPoint Document" in cf_kind:
+            raise DocumentError("Old PowerPoint (.ppt) files can't be read. Save it as .pptx or PDF and attach that.")
+        if "EncryptedPackage" in cf_kind:
+            raise DocumentError("This file is protected with a password, so it can't be read. Save a copy "
+                                "without the password and attach that.")
+        raise DocumentError("This kind of Office file can't be read. Save it as PDF or text and attach that.")
+    if data.lstrip()[:5] == b"{\\rtf":
+        return rtf_text(data), None, "application/rtf"
+    return None
+
+
 def attachment_line(a):
     """'report.pdf (PDF, 12 pages, 30,512 characters)' or 'screenshot.png (picture, 420 KB)'."""
     if a["kind"] == "image":
         return f"{a['name']} (picture, {max(1, round(a['size'] / 1000)):,} KB)"
-    what = "PDF" if a["mime"] == "application/pdf" else "Word document" if "word" in a["mime"] else "text file"
-    pages = f", {a['pages']} page{'s' if a['pages'] != 1 else ''}" if a.get("pages") else ""
+    what, unit = DOC_KINDS.get(a["mime"], ("text file", ""))
+    count = a.get("pages")
+    pages = f", {count} {unit or 'page'}{'s' if count != 1 else ''}" if count else ""
     return f"{a['name']} ({what}{pages}, {a['chars']:,} characters)"
 
 
@@ -2941,22 +3651,30 @@ def clean_attachment_name(name, fallback):
 
 
 def read_document(name, data):
-    """Text of an attached file: (text, pages or None). Raises DocumentError if it can't be read."""
+    """Text of an attached file: (text, pages/sheets/slides or None, mime). Raises DocumentError if it can't
+    be read."""
     lower = name.lower()
     if data[:5] == b"%PDF-" or lower.endswith(".pdf"):
-        return pdf_text(data)
-    if data[:2] == b"PK" and lower.endswith(".docx"):
-        return docx_text(data), None
-    if lower.endswith((".doc", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".rtf", ".zip", ".exe")):
-        raise DocumentError("Hearthvault can read text, code, PDF and Word (.docx) files. Save this one as PDF "
-                            "or text and attach that.")
+        text, pages = pdf_text(data)
+        return text, pages, "application/pdf"
+    try:
+        office = office_document(name, data)
+    except DocumentError:
+        raise
+    except (zipfile.BadZipFile, struct.error, ValueError, IndexError, KeyError, EOFError, RecursionError):
+        raise DocumentError("This file couldn't be read (it may be damaged).") from None
+    if office:
+        return office
+    if lower.endswith((".ppt", ".exe", ".dll", ".msi", ".zip", ".7z", ".rar", ".mp3", ".mp4", ".mov")):
+        raise DocumentError("This kind of file can't be read. Hearthvault reads text, code, PDF, Word, Excel, "
+                            "PowerPoint (.pptx), OpenDocument and RTF files, and pictures.")
     text = plain_text(data)
     if text is None:
-        raise DocumentError("This doesn't look like a text file. Hearthvault can read text, code, PDF and "
-                            "Word (.docx) files, and pictures.")
+        raise DocumentError("This doesn't look like a document. Hearthvault reads text, code, PDF, Word, Excel, "
+                            "PowerPoint (.pptx), OpenDocument and RTF files, and pictures.")
     if not text.strip():
         raise DocumentError("This file is empty.")
-    return text[:MAX_DOC_CHARS], None
+    return text[:MAX_DOC_CHARS], None, "text/plain"
 
 
 # ----------------------------------------------------------------------------- household memory
@@ -4231,9 +4949,7 @@ class Handler(BaseHTTPRequestHandler):
             att = self.store.add_attachment("image", name, picture[0], raw)
         else:
             name = clean_attachment_name(data.get("name"), "document.txt")
-            text, pages = read_document(name, raw)
-            mime = "application/pdf" if raw[:5] == b"%PDF-" else \
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" if raw[:2] == b"PK" else "text/plain"
+            text, pages, mime = read_document(name, raw)
             att = self.store.add_attachment("document", name, mime, raw, text, pages)
         self.send_json(att, 201)
 
@@ -4686,7 +5402,8 @@ class Handler(BaseHTTPRequestHandler):
             if a["kind"] != "document":
                 continue
             text = a.get("text") or ""
-            pages = f", {a['pages']} pages" if a.get("pages") else ""
+            unit = DOC_KINDS.get(a.get("mime"), ("", ""))[1] or "page"
+            pages = f", {a['pages']} {unit}s" if a.get("pages") else ""
             more = (f"\n(The file is longer: only its first {DOC_CHARS_TO_MODEL:,} of {len(text):,} characters "
                     "are included.)") if len(text) > DOC_CHARS_TO_MODEL else ""
             parts.append(f"The user attached the file \"{a['name']}\"{pages}. Its text:\n<<<\n"

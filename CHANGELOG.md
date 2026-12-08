@@ -4,6 +4,12 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+Version 0.9.3: **more document types**.
+
+- Attach **Excel** (.xlsx, .xlsm, .xls), **PowerPoint** (.pptx), **OpenDocument** (.odt, .ods, .odp), **RTF** and old
+  **Word** (.doc) files, as well as text, CSV, PDF and .docx. Spreadsheets reach the model as rows of values, sheet by
+  sheet, with dates as dates and formulas as their calculated results; presentations slide by slide; Word tables as
+  rows. Old PowerPoint (.ppt) and password-protected files are refused with the reason.
 - **Help** in the sidebar: short explanations of chats, pictures and documents, web search, memories (including
   the words that make a chat suggest a memory), the home hub, linking PCs, exports, models and speed, privacy,
   and what to do when something goes wrong. Topics open directly, for example `#/help/memories`.

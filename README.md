@@ -83,7 +83,9 @@ Each file shows as a chip above the message box until you send it; ✕ removes i
 - **Pictures** (PNG, JPEG, GIF, WebP) go to models that can read them. The model line says
   **reads pictures** for those (qwen3.5 and gemma4, for example). Large pictures are shrunk to 1,600 pixels
   on the longest side first.
-- **Documents**: text and code files, PDFs and Word (.docx) files. Hearthvault reads the text out of them
+- **Documents**: text, code and CSV files, PDFs, Word (.docx, .doc), Excel (.xlsx, .xls), PowerPoint (.pptx),
+  OpenDocument (.odt, .ods, .odp) and RTF files. Spreadsheets become rows of values, sheet by sheet (dates as
+  dates, formulas as their results). Old PowerPoint (.ppt) and password-protected files can't be read. Hearthvault reads the text out of them
   and gives it to the model with your question (up to 60,000 characters of each, about 15,000 tokens).
   Scanned PDFs (pictures of pages) and password-locked PDFs can't be read.
 

@@ -1533,6 +1533,41 @@ def run(tmp):
     check(app.plain_text("caf\u00e9".encode("utf-16")) == "caf\u00e9" and app.plain_text("caf\u00e9".encode("cp1252")) == "caf\u00e9",
           "text files in UTF-16 or Windows encodings are read")
     check(app.plain_text(b"\x00\x01\x02binary") is None, "binary files are not taken for text")
+    data_dir = Path(__file__).resolve().parent / "data"
+    sheet_lines = ['Water heater,1249.99,2024-03-15,"Garage, 50 gal"', 'Filters (6-pack),59,2024-04-01,"Size 16x25x1, ""MERV 8"""',
+                   "Biscuit,Cat,4", "Rex,Dog,6.5", "TRUE,,caf\u00e9"]
+    for f, label in (("sample-book.xlsx", "Excel workbook"), ("sample-book.xls", "Excel workbook"),
+                     ("sample-book.ods", "OpenDocument spreadsheet")):
+        text, sheets, mime = app.read_document(f, (data_dir / f).read_bytes())
+        check(sheets == 2 and "[Sheet: Budget]" in text and "[Sheet: Pets]" in text and all(l in text for l in sheet_lines)
+              and app.DOC_KINDS[mime][0] == label, f"{f}: every sheet, as rows of values, dates as dates")
+    text, _, _ = app.read_document("sample-book.xls", (data_dir / "sample-book.xls").read_bytes())
+    check("Total,1308.99" in text, "...formulas show their calculated value")
+    for f in ("sample-notes.doc", "sample-notes.odt", "sample-notes.rtf"):
+        text, _, mime = app.read_document(f, (data_dir / f).read_bytes())
+        check("The furnace filter is 16x25x1." in text and "R\u00e9sum\u00e9 caf\u00e9 \u2014 \u201csmart quotes\u201d" in text
+              and "Room\tPaint\nKitchen\tSage green" in text, f"{f}: paragraphs, accents and table rows")
+    for f in ("sample-garden.pptx", "sample-garden.odp"):
+        text, slides, _ = app.read_document(f, (data_dir / f).read_bytes())
+        check(slides == 2 and text.startswith("[Slide 1]\nSpring garden plan") and "About $300 for seeds and soil" in text,
+              f"{f}: each slide's text")
+    for bad, why in ((b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 100, "damaged"),
+                     (b"PK\x03\x04 not a real zip", "damaged")):
+        try:
+            app.read_document("x.xlsx", bad)
+            check(False, f"a {why} Office file is refused with the reason")
+        except app.DocumentError as e:
+            check("damaged" in str(e), f"a {why} Office file is refused with the reason")
+    import io as _io, zipfile as _zip
+    buf = _io.BytesIO()
+    with _zip.ZipFile(buf, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("xl/workbook.xml", '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><workbook/>')
+    try:
+        app.read_document("bomb.xlsx", buf.getvalue())
+        check(False, "Office files with XML tricks (entities) are refused")
+    except app.DocumentError:
+        check(True, "Office files with XML tricks (entities) are refused")
 
     st, att = c.req("POST", "/api/attachments", {"name": "shot.png", "data": b64(PNG)})
     check(st == 201 and att["kind"] == "image" and att["mime"] == "image/png" and att["message_id"] is None,
@@ -1550,8 +1585,12 @@ def run(tmp):
     check(st == 201 and pdf["pages"] == 1 and pdf["mime"] == "application/pdf", "a PDF is read when attached")
     st, err = c.req("POST", "/api/attachments", {"name": "scan.pdf", "data": b64(make_pdf([]))})
     check(st == 400 and "scanned" in err["error"], "a scanned PDF is refused with the reason")
-    st, err = c.req("POST", "/api/attachments", {"name": "budget.xlsx", "data": b64(b"PK\x03\x04 sheet")})
-    check(st == 400 and "PDF" in err["error"], "files it can't read are refused with what it can read")
+    st, err = c.req("POST", "/api/attachments", {"name": "song.mp3", "data": b64(b"ID3\x03\x00\x00\x00binary\x00\x01")})
+    check(st == 400 and "Excel" in err["error"], "files it can't read are refused with what it can read")
+    st, xl = c.req("POST", "/api/attachments", {"name": "Budget.xlsx", "data": b64((Path(__file__).resolve().parent / "data" / "sample-book.xlsx").read_bytes())})
+    check(st == 201 and xl["pages"] == 2 and "spreadsheetml" in xl["mime"] and app.attachment_line({**xl, "chars": xl["chars"]}).startswith(
+        "Budget.xlsx (Excel workbook, 2 sheets,"), "a spreadsheet is attached and described as a workbook with its sheets")
+    c.req("DELETE", f"/api/attachments/{xl['id']}")
     st, err = c.req("POST", "/api/attachments", {"name": "x.txt", "data": "not base64!"})
     check(st == 400, "a damaged upload is refused")
     st, gone = c.req("POST", "/api/attachments", {"name": "oops.txt", "data": b64(b"Never mind.")})

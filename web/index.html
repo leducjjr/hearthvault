@@ -75,7 +75,7 @@
     <div id="attachRow" hidden></div>
     <form id="composer" autocomplete="off">
       <div class="attachbtns">
-        <button id="attachBtn" type="button" title="Attach pictures or documents (text, code, PDF, Word). You can also paste a picture (Ctrl+V) or drop files here.">Attach</button>
+        <button id="attachBtn" type="button" title="Attach pictures or documents (text, code, PDF, Word, Excel, PowerPoint, OpenDocument, RTF). You can also paste a picture (Ctrl+V) or drop files here.">Attach</button>
         <button id="shotBtn" type="button" title="Take a screenshot of a screen or window and attach it">Screenshot</button>
       </div>
       <input id="fileInp" type="file" multiple hidden>
@@ -183,7 +183,9 @@
         <li><b>Screenshot</b> captures a screen or window you choose. It works on the hub PC itself; paired devices
           need HTTPS for it (planned), so snip and paste there.</li>
         <li><b>Pictures</b> go to models that can read them: the model line says <b>reads pictures</b>.</li>
-        <li><b>Documents</b>: text and code files, PDFs and Word (.docx). The text goes to the model with your question
+        <li><b>Documents</b>: text, code and CSV files, PDFs, Word (.docx and .doc), Excel (.xlsx and .xls), PowerPoint
+          (.pptx), OpenDocument (.odt, .ods, .odp) and RTF. Spreadsheets arrive as rows of values, sheet by sheet, with
+          dates as dates and formulas as their results. The text goes to the model with your question
           (up to 60,000 characters each). Scanned and password-locked PDFs can't be read.</li>
         <li>A model only reads as much as its <b>context length</b> allows (Ollama's settings). If a question doesn't
           fit, the answer says so.</li>

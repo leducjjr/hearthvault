@@ -151,7 +151,10 @@ complete.
 2b2. **Documents and pictures** (section "documents and pictures"): a small stdlib PDF reader (`_Pdf`, `_Lexer`,
    `_FontDecoder` with ToUnicode/Differences/widths, `_TextWriter` placing text by position incl. `cm`/Type3),
    `pdf_text` (refuses scanned/locked/damaged with a `DocumentError` reason), `docx_text`, `plain_text`,
-   `read_document`, `image_type` (magic bytes; no SVG). Table `attachments` (message_id NULL until sent; files in
+   `read_document` (returns text, pages/sheets/slides, mime; `DOC_KINDS` names them), `office_document`
+   (`xlsx_text`, `xls_text` + `_Compound` OLE2 reader + `_read_sst`, `doc_text` (piece table), `pptx_text`,
+   `opendocument_text`, `rtf_text`; XML parts via `_xml`, which refuses DOCTYPE/ENTITY; spreadsheets as CSV rows per
+   sheet via `_sheets_text`; samples in `tests/data`, made-up content), `image_type` (magic bytes; no SVG). Table `attachments` (message_id NULL until sent; files in
    `data/attachments`, removed with their chat; unsent ones after a day by `prune_files`, which leaves files under
    10 minutes old alone). Routes `POST /api/attachments` (base64 JSON, `MAX_UPLOAD_BODY`), `GET`/`DELETE
    /api/attachments/<id>` (documents always download as octet-stream; only whitelisted picture types inline).

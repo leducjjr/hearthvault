@@ -49,7 +49,7 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
 ## Ideas
 
 - HTTPS on the home network (also lets paired devices take screenshots).
-- Spreadsheets (.xlsx) and older Word (.doc) files as attachments; reading scanned PDFs (would need a
+- Old PowerPoint (.ppt) files; reading scanned PDFs (would need a
   picture-reading model per page).
 - Per-chat context length (Ollama's OpenAI-compatible API can't set it; would need its own API).
 - Import chats from a JSON export (to move chats between PCs).
@@ -57,6 +57,7 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
 
 ## Done
 
+- v0.9.3: Excel (.xlsx, .xls), PowerPoint (.pptx), OpenDocument (.odt, .ods, .odp), RTF and old Word (.doc) attachments.
 - v0.9.2: ask to join (no code), approve at the hub; PCs find the hub on the home network (UDP 8781).
 - v0.9.1: link a PC's own Hearthvault to the hub (PC link, step 1) and send its details to the hub's memories.
 - v0.9.0: pictures and documents: attach, paste, drop or screenshot; pictures to models that read them;
