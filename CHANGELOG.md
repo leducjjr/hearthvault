@@ -4,6 +4,8 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+- The hub can't join or link to itself: **Find hubs** on the hub PC leaves the hub out, and its **Link to a home
+  hub** section says the PC is the hub. (Asking anyway is refused with the reason.)
 Version 0.9.2: **ask to join, approve at the hub**.
 
 - The pairing page has **Ask to join**: type a name, and the device waits with a 4-digit number. On the hub,

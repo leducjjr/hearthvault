@@ -1282,6 +1282,13 @@ def run(tmp):
     check(hreq("GET", "/api/chats", headers=dev)[0].status == 401, "a removed device can't use it any more")
 
     print("\nFinding the hub, and asking to join it")
+    check(not app.discover_hubs(wait=1.0, targets=["127.0.0.1"]), "a hub doesn't list itself when it looks for hubs")
+    st, err = c.req("POST", "/api/link/join", {"url": f"127.0.0.1:{hub_port}"})
+    check(st == 502 and "hub itself" in err["error"], "...and can't ask to join itself")
+    st, code = c.req("POST", "/api/hub/code", {})
+    st, err = c.req("POST", "/api/link", {"url": f"127.0.0.1:{hub_port}", "code": code["code"]["code"]})
+    check(st == 502 and "hub itself" in err["error"] and c.req("GET", "/api/hub")[1]["code"], "...or link to itself with a code")
+    app.ALLOW_SELF_LINK = True      # from here on this one program plays both the PC and the hub
     found = app.discover_hubs(wait=1.0, targets=["127.0.0.1"])
     check(any(f["url"].endswith(f":{hub_port}") and f["version"] == app.VERSION for f in found),
           "the hub answers PCs that look for it on the home network")
@@ -1347,7 +1354,8 @@ def run(tmp):
         check(st == 400, f"a hub address that isn't plain http on the home network is refused ({bad or 'empty'})")
     hub_url = f"127.0.0.1:{hub_port}"
     st, err = c.req("POST", "/api/link", {"url": hub_url, "code": "AAAA-AAAA"})
-    check(st == 502 and "no pairing code waiting" in err["error"], "linking needs a code from the hub's Add a device")
+    check(st == 502 and ("no pairing code waiting" in err["error"] or "isn't right" in err["error"]),
+          "linking needs a code from the hub's Add a device")
     st, code = c.req("POST", "/api/hub/code", {})
     st, ln = c.req("POST", "/api/link", {"url": hub_url, "code": code["code"]["code"]})
     check(st == 200 and ln["link"]["url"] == f"http://127.0.0.1:{hub_port}" and ln["link"]["hub_name"] and "token" not in ln["link"],

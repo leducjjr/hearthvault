@@ -300,6 +300,7 @@ def main():
             check(True, "the hub's Settings lists the new device")
             other.context.close()
             # this PC's own Hearthvault linked to the hub (here: to itself), then its details sent
+            app.ALLOW_SELF_LINK = True
             page.click("#hubCode")
             page.wait_for_selector("#hubCodeBox .code")
             page.click("#linkOff details.pairalt summary")

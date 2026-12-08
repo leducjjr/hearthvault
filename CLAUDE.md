@@ -35,7 +35,8 @@ complete.
   memory (`JOIN_MINUTES`, `JOIN_MAX`, `JOIN_MAX_PER_ADDRESS`, a 4-digit number shown on both sides). Browsers:
   form `POST /api/join` sets `hv_join`, `JOIN_PAGE` (meta refresh) hands over `hv_device` once approved. PCs:
   `/api/pc/join[/status|/cancel]`; PC side `/api/link/join[/check|/cancel]` (`Handler.pending_join`). The hub
-  approves with `POST /api/hub/joins/<id>` (local only). `lan_addresses`/`pick_home_addresses` list
+  approves with `POST /api/hub/joins/<id>` (local only). A copy never links to itself (`THIS_COPY` in the
+  discovery reply and in pair/join requests; tests set `ALLOW_SELF_LINK`). `lan_addresses`/`pick_home_addresses` list
   192.168 (else 172.16-31) addresses only, so VPN addresses don't confuse the address list. No TLS yet (stdlib can't make certificates). The page's CSP (`CSP` in `hearthvault.py`) allows only `'self'`: no CDNs,
   fonts, analytics or remote images (Markdown pictures render as links). Don't loosen it.
 - **Other sites must not be able to drive the app:** `allowed_host` (DNS rebinding) and

@@ -1400,8 +1400,11 @@ async function drawLink(state) {
   if (!st) { try { st = await api('GET', '/api/link'); } catch (e) { return; } }
   S.link = st.link;
   const link = st.link;
-  setCount('link', link ? 'linked' : 'not linked');
+  setCount('link', link ? 'linked' : st.is_hub ? 'this PC is the hub' : 'not linked');
   const pending = st.pending;
+  const hubHere = st.is_hub && !link && !pending;      // the hub itself has nothing to link to
+  $('#linkIsHub').hidden = !hubHere;
+  $('#linkPanel').hidden = hubHere;
   $('#linkOff').hidden = !!link || !!pending;
   $('#linkWait').hidden = !pending;
   $('#linkOn').hidden = !link;

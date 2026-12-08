@@ -1104,6 +1104,8 @@ def discover_hubs(wait=1.5, targets=None):
                 continue
             if info.get("app") != APP_ID or not home_address(addr[0]) or not isinstance(info.get("port"), int):
                 continue
+            if info.get("copy") == THIS_COPY and not ALLOW_SELF_LINK:
+                continue        # this PC's own hub answered: it can't join itself
             host = str(info.get("host") or "").lower()
             try:        # the name keeps working when the router hands out new addresses; use it when it resolves here
                 by_name = host and socket.gethostbyname(host) == addr[0]
@@ -3446,6 +3448,8 @@ DISCOVERY_ASK = b"HEARTHVAULT-DISCOVER 1"
 JOIN_MINUTES = 60                  # an unanswered request to join expires after this long
 JOIN_MAX, JOIN_MAX_PER_ADDRESS = 20, 3
 JOIN_COOKIE = "hv_join"
+THIS_COPY = secrets.token_hex(8)    # tells this running Hearthvault apart, so it never links to itself
+ALLOW_SELF_LINK = False             # tests only: one program plays both the PC and the hub
 PAIR_MINUTES = 10
 PAIR_TRIES = 5
 DEVICE_COOKIE = "hv_device"
@@ -3561,7 +3565,7 @@ class HubManager:
                     return
                 if data.strip() == DISCOVERY_ASK and home_address(addr[0]):
                     answer = {"app": APP_ID, "hub": machine_name(self.store), "host": socket.gethostname(),
-                              "port": port, "version": VERSION}
+                              "port": port, "version": VERSION, "copy": THIS_COPY}
                     try:
                         u.sendto(json.dumps(answer).encode("utf-8"), addr)
                     except OSError:
@@ -4264,8 +4268,13 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- the hub side of the PC link: another PC's Hearthvault pairs, then sends what you ask it to
 
+    def not_myself(self, data):
+        if data.get("copy") == THIS_COPY and not ALLOW_SELF_LINK:
+            raise ValueError("This is the hub itself: it doesn't need to join. Link your other PCs to it.")
+
     def api_pc_pair(self):
         data = self.body(limit=10_000)
+        self.not_myself(data)
         name = " ".join(str(data.get("computer") or "").split())[:60]
         token = self.hub.pair(data.get("code"), name, self.client_address[0], kind="pc",
                               version=str(data.get("version") or "")[:20])
@@ -4273,6 +4282,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_pc_join(self):
         data = self.body(limit=10_000)
+        self.not_myself(data)
         secret, number = self.hub.ask_to_join(data.get("computer"), self.client_address[0], kind="pc",
                                               version=str(data.get("version") or ""))
         self.send_json({"secret": secret, "number": number, "hub": machine_name(self.store)})
@@ -4330,7 +4340,7 @@ class Handler(BaseHTTPRequestHandler):
         link = self.store.hub_link()
         p = Handler.pending_join
         return {"link": link, "computer": machine_name(self.store),
-                "is_hub": self.store.settings().get("hub_enabled") == "1",
+                "is_hub": self.store.settings().get("hub_enabled") == "1" and not ALLOW_SELF_LINK,
                 "pending": {k: p[k] for k in ("url", "number", "hub")} if p and not link else None}
 
     def api_link_discover(self):
@@ -4339,7 +4349,8 @@ class Handler(BaseHTTPRequestHandler):
     def api_link_join(self):
         url = hub_address(self.body().get("url"))
         answer = hub_call(self.store, "POST", url + "/api/pc/join",
-                          {"computer": machine_name(self.store), "version": VERSION}, what="ask to join the hub")
+                          {"computer": machine_name(self.store), "version": VERSION, "copy": THIS_COPY},
+                          what="ask to join the hub")
         Handler.pending_join = {"url": url, "secret": answer["secret"], "number": answer["number"],
                                 "hub": answer.get("hub") or url}
         self.send_json(self.link_state())
@@ -4377,7 +4388,8 @@ class Handler(BaseHTTPRequestHandler):
         if not re.sub(r"[^A-Za-z0-9]", "", code):
             raise ValueError("Type the pairing code the hub shows (Settings, Home hub, Add a device).")
         answer = hub_call(self.store, "POST", url + "/api/pc/pair",
-                          {"code": code, "computer": machine_name(self.store), "version": VERSION}, what="link to the hub")
+                          {"code": code, "computer": machine_name(self.store), "version": VERSION, "copy": THIS_COPY},
+                          what="link to the hub")
         if not answer.get("token"):
             raise BackendError("The hub didn't send a key back. Is it Hearthvault 0.9.1 or later?")
         self.store.set_hub_link(url, answer["token"], str(answer.get("hub") or ""), str(answer.get("version") or ""))
