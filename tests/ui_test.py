@@ -476,6 +476,19 @@ def main():
             check(page.inner_text("#exDownload") == "Download", "with the check unticked, Download downloads straight away")
             store.delete_chat(pid)
             check(page.inner_text("#brandVersion") == app.VERSION, "the sidebar shows the running version")
+            # a question about the app in an ordinary chat: the note's button opens Ask Hearthvault with it typed in
+            page.goto(f"http://127.0.0.1:{port}/#/new")
+            page.wait_for_function("document.querySelector('#status').textContent.includes('models available')")
+            if page.get_attribute("#webBtn", "aria-pressed") == "true":
+                page.click("#webBtn")
+            page.fill("#input", "Where do I click save in the app?")
+            page.keyboard.press("Enter")
+            page.wait_for_selector(".note button", timeout=15000)
+            page.click(".note button")
+            page.wait_for_selector("#supportNote:not([hidden])")
+            check(page.input_value("#input") == "Where do I click save in the app?",
+                  "'Ask Hearthvault this' opens Ask Hearthvault with the question typed in")
+            page.fill("#input", "")
             # Ask Hearthvault: pinned, explained, no Delete button
             sup_id = next(c["id"] for c in store.chats() if c.get("kind") == "support")
             page.goto(f"http://127.0.0.1:{port}/#/chat/{sup_id}")

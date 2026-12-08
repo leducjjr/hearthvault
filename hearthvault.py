@@ -4080,6 +4080,26 @@ class SupportDocs:
         return picked
 
 
+APP_QUESTION = re.compile(
+    r"(?i)\b(?:hearthvault|this app|the app|this program|in the app)\b"
+    r"|\b(?:where|how)\s+(?:do|can|would|should|to)\s+(?:i|you|we)?\s*\b.*\b(?:click|button|settings?|export|pair|join|"
+    r"home hub|backends?|memor(?:y|ies)|install|update|start fresh|regenerate|system prompt|web search)\b")
+APP_HELP_NOTE = ("The user asked about the Hearthvault app itself. Answer only from these excerpts of its own Help and "
+                 "documents, naming buttons and screens exactly as they do. If they don't answer the question, say so "
+                 "and suggest the Ask Hearthvault chat pinned at the top of the chat list.\n\n{excerpts}")
+APP_HELP_BUDGET = 5000                     # smaller than Ask Hearthvault's: an ordinary chat stays quick
+
+
+def asks_about_app(question):
+    return bool(question and APP_QUESTION.search(question))
+
+
+def app_help_note(question):
+    picked = [s for s in SupportDocs.pick(question, APP_HELP_BUDGET) if s[0] in ("Help page", "README.md")]
+    excerpts = "\n\n".join(f"--- From {src} ---\n{body}" for src, body, _, _ in picked)
+    return APP_HELP_NOTE.format(excerpts=excerpts or "(No excerpts matched this question.)")
+
+
 def support_note(question):
     excerpts = "\n\n".join(f"--- From {src} ---\n{body}" for src, body, _, _ in SupportDocs.pick(question))
     return SUPPORT_NOTE.format(version=VERSION, excerpts=excerpts or "(No excerpts matched this question.)")
@@ -4117,7 +4137,9 @@ APP_NOTE = (
     "store, send, encrypt or remember anything yourself, and you can only use the tools you are given in this chat. "
     "Nothing from this chat becomes a memory unless the user clicks Save on a suggested memory, and the web is searched "
     "only when the user allows it. Never say that you, the user or the app saved, stored, sent, encrypted or will "
-    "remember something. The user's newest message starts with the "
+    "remember something. Don't guess how Hearthvault itself works (its buttons, screens or settings): use the Help "
+    "excerpts if you are given some, and otherwise suggest the Help page or the Ask Hearthvault chat pinned at the top "
+    "of the chat list. The user's newest message starts with the "
     "date and time it was sent; use them for anything about today, now or dates, and don't repeat them back unasked.")
 
 
@@ -4128,6 +4150,8 @@ def system_message(store, chat, use_web, memories=(), machine="", offer_memory=F
     parts = [APP_NOTE]
     if chat.get("kind") == "support":       # Ask Hearthvault: its own help, documents and code, for this question
         parts.append(support_note(question))
+    elif asks_about_app(question):           # a question about the app in an ordinary chat: give it the Help too
+        parts.append(app_help_note(question))
     for label, text in system_prompts(store, chat):
         parts.append(text.strip() if label == "all chats" else CHAT_PROMPT_INTRO + "\n\n" + text.strip())
     if use_web:
@@ -5985,7 +6009,9 @@ class Handler(BaseHTTPRequestHandler):
         tool_key = (backend["id"], chat["model"])
         offer_memory = (use_memory and tool_key not in NO_TOOL_MODELS and last_user is not None
                         and bool(REMEMBER_WORDS.search(last_user["content"])))
-        asked = " ".join(m["content"] for m in [m for m in chat["messages"] if m["role"] == "user"][-2:])
+        users = [m for m in chat["messages"] if m["role"] == "user"]
+        asked = " ".join(m["content"] for m in users[-2:]) if chat.get("kind") == "support" else (
+            users[-1]["content"] if users else "")
         system_text = system_message(self.store, chat, use_web, recalled, machine, offer_memory, asked)
         if system_text:
             history.append({"role": "system", "content": system_text})
@@ -6030,6 +6056,10 @@ class Handler(BaseHTTPRequestHandler):
         send_event({"type": "start", "chat": {k: chat[k] for k in ("id", "title")}, "user_message": user_msg})
 
         texts, thinking, tools_done, notes = [], [], [], []
+        if chat.get("kind") != "support" and asks_about_app(asked):
+            notes.append("Questions about Hearthvault itself get better answers in Ask Hearthvault, pinned at the "
+                         "top of the chat list, or on the Help page.")
+            send_event({"type": "note", "text": notes[-1], "ask_hearthvault": asked})
         if use_web and tool_key in NO_TOOL_MODELS:      # found out earlier: this model can't use tools
             notes.append("This model can't use web tools, so it answered without the web.")
             send_event({"type": "note", "text": notes[-1]})

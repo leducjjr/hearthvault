@@ -1542,6 +1542,19 @@ def run(tmp):
           and "Home hub" in system["content"] and "From Help page" in system["content"],
           "a question there sends the matching Help, documents and code in the one system message")
     check(sum(1 for m in FakeAI.seen[-1]["messages"] if m["role"] == "system") == 1, "...and still only one system message")
+    st, ordinary = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b"})
+    st, ev = c.stream(ordinary["id"], {"content": "Where do I click save in the app?"})
+    sys_text = FakeAI.seen[-1]["messages"][0]["content"]
+    notes = [e for e in ev if e["type"] == "note"]
+    check("asked about the Hearthvault app itself" in sys_text and "From Help page" in sys_text
+          and notes and notes[0]["ask_hearthvault"] == "Where do I click save in the app?"
+          and "Ask Hearthvault" in ev[-1]["message"]["content"],
+          "a question about the app in an ordinary chat gets the Help excerpts and a note pointing to Ask Hearthvault")
+    c.stream(ordinary["id"], {"content": "What is the capital of France?"})
+    sys_text = FakeAI.seen[-1]["messages"][0]["content"]
+    check("asked about the Hearthvault app itself" not in sys_text and "Don't guess how Hearthvault itself works" in sys_text,
+          "...other questions don't (but every chat is told not to guess about the app)")
+    c.req("DELETE", f"/api/chats/{ordinary['id']}")
     picked = app.SupportDocs.pick("Can I attach an Excel spreadsheet?")
     check(any("xls" in body.lower() for _, body, _, _ in picked) and sum(len(b) for _, b, _, _ in picked) <= app.SUPPORT_BUDGET + 4000,
           "the excerpts follow the question and stay within the budget")

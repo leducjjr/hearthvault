@@ -34,6 +34,10 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
   "saved it to your vault".
 - Every question is sent with today's date and the time on this PC (in front of the newest question, not saved), so
   models can answer about today, this weekend or how long until a date, with Web off too.
+- A question about Hearthvault itself in an ordinary chat ("where do I click save in the app?") now gets the matching
+  Help excerpts, so the model has facts instead of guessing, plus a note with an **Ask Hearthvault this** button that
+  opens Ask Hearthvault with the question typed in. Every chat is also told not to guess about the app's buttons and
+  settings.
 - Help and README: why the same question gets a different answer, and how to compare models fairly.
 - Help: "Do I need Hearthvault on every computer?" under Home hub.
 - The running version is shown beside the name at the top of the sidebar.

@@ -381,6 +381,7 @@ async function openChat(id, focusMsg) {
     const m = document.getElementById('m' + focusMsg);
     if (m) { m.scrollIntoView({ block: 'center' }); m.classList.add('flash'); }
   }
+  if (S.prefill) { $('#input').value = S.prefill; S.prefill = ''; }     // from "Ask Hearthvault this"
   $('#input').focus();
 }
 
@@ -932,7 +933,9 @@ async function send(regenerate = false) {
           toolsBox.append(toolCard(ev.tool));
         } else if (ev.type === 'note') {
           toolsBox.hidden = false;
-          toolsBox.append(el('div', { class: 'note' }, ev.text));
+          const note = el('div', { class: 'note' }, ev.text);
+          if (ev.ask_hearthvault) note.append(' ', askHearthvaultButton(ev.ask_hearthvault));
+          toolsBox.append(note);
         }
       }
     }
@@ -1714,6 +1717,16 @@ function drawExportTable() {
 // Delete only ever acts on ticked chats you can see (a filter can hide ticked ones).
 function exDeleteIds() { return exportShown.filter(r => exportSel.has(r.id)).map(r => r.id); }
 function exDeleteLabel() { const n = exDeleteIds().length; return n > 1 ? `Delete ${n} chats` : 'Delete selected'; }
+
+/* A question about the app asked in an ordinary chat: open Ask Hearthvault with it typed in, ready to send. */
+function askHearthvaultButton(question) {
+  return el('button', { type: 'button', class: 'small', onclick: async () => {
+    const sup = (S.chats || []).find(c => c.kind === 'support');
+    if (!sup) return toast('Ask Hearthvault is missing: restart Hearthvault.', true);
+    S.prefill = question;
+    location.hash = '#/chat/' + sup.id;
+  } }, 'Ask Hearthvault this');
+}
 
 function setExportToday() {
   const d = new Date(), pad = n => String(n).padStart(2, '0');

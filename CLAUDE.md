@@ -176,7 +176,9 @@ complete.
    skips it; the page hides Delete and shows `#supportNote`. `system_message(..., question)` puts the excerpts first in
    the one system message: Help/Mission articles, README/CHANGELOG/ROADMAP sections and code chunks of `hearthvault.py`
    and `app.js` from the program folder, picked by `memory_words` overlap weighted by rarity. That's why `$Files`/`FILES`
-   in the installers include README.md, CHANGELOG.md and docs/ROADMAP.md.
+   in the installers include README.md, CHANGELOG.md and docs/ROADMAP.md. In ordinary chats, `asks_about_app`
+   (`APP_QUESTION`) adds `app_help_note` (Help/README excerpts, `APP_HELP_BUDGET`) to the system message and a `note`
+   event with `ask_hearthvault` (the page's `askHearthvaultButton`, `S.prefill` in `openChat`).
 2c. **System prompts**: `system_prompts(store, chat)` gives the all-chats prompt (setting
    `global_system_prompt`, unless the chat's `use_global` is 0) then the chat's own; used by
    `api_send` and both exports. `default_system_prompt` is obsolete (moved once, see `Store.__init__`).
