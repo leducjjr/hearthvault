@@ -1328,8 +1328,8 @@ async function checkForUpdate() {
 
 /* ============================================================================ home hub */
 
-let hubPoll = null;
-async function drawHub(status) {
+let hubPoll = null, hubDevicesShown = '';
+async function drawHub(status, fromPoll = false) {
   let h = status;
   if (!h) { try { h = await api('GET', '/api/hub'); } catch (e) { return; } }
   $('#hubOn').checked = h.enabled;
@@ -1356,6 +1356,10 @@ async function drawHub(status) {
       el('button', { type: 'button', onclick: () => decideJoin(j, false) }, 'Deny'))))] : []));
   $('#hubCodeBox').replaceChildren(...(h.code ? [el('span', { class: 'code' }, h.code.code),
     el('span', { class: 'muted' }, ` Type this on the other device within ${Math.ceil(h.code.seconds / 60)} min. It works once.`)] : []));
+  // The regular refresh leaves the device table alone unless the devices changed, so ticks and the filter stay put.
+  const devicesNow = JSON.stringify(h.devices.map(d => [d.id, d.name, d.kind, d.version, d.last_ip]));
+  if (!fromPoll || devicesNow !== hubDevicesShown) {
+  hubDevicesShown = devicesNow;
   $('#hubDevices').replaceChildren(bulkTable({
     rows: h.devices, placeholder: 'Filter devices', sortKey: 'last_seen', sortDir: -1,
     empty: h.running ? 'No devices yet. Click Add a device, then open the address above on the other device.' : 'No devices.',
@@ -1367,9 +1371,10 @@ async function drawHub(status) {
       { key: 'created', label: 'Paired', nowrap: true, value: r => when(r.created), sort: r => r.created || '' },
     ],
   }, { noun: 'device', deleteIds: async ids => { drawHub(await api('POST', '/api/hub/devices/delete', { ids })); } }));
+  }
   clearTimeout(hubPoll);
   // while the hub runs, keep the requests to join (and a device that just paired) up to date
-  if (h.running && !$('#settingsView').hidden) hubPoll = setTimeout(() => drawHub(), 4000);
+  if (h.running && !$('#settingsView').hidden) hubPoll = setTimeout(() => drawHub(null, true), 4000);
 }
 
 async function decideJoin(j, approve) {

@@ -299,6 +299,12 @@ def main():
             page.wait_for_function("document.querySelector('#hubDevices').innerText.includes('Test laptop')", timeout=10000)
             check(True, "the hub's Settings lists the new device")
             other.context.close()
+            # a ticked device stays ticked through the page's regular refresh (it used to untick itself)
+            page.locator("#hubDevices tbody input[type=checkbox]").first.check()
+            page.wait_for_timeout(9000)
+            check(page.locator("#hubDevices tbody input[type=checkbox]").first.is_checked(),
+                  "a ticked device stays ticked while the hub section refreshes")
+            page.locator("#hubDevices tbody input[type=checkbox]").first.uncheck()
             # this PC's own Hearthvault linked to the hub (here: to itself), then its details sent
             app.ALLOW_SELF_LINK = True
             page.click("#hubCode")

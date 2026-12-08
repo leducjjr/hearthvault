@@ -4,6 +4,8 @@ User-visible changes. Newest first.
 
 ## Unreleased
 
+- Settings → Home hub: a ticked device no longer unticks itself after a few seconds (the section's regular
+  refresh redrew the list; now it leaves the list alone unless the devices change).
 - The hub can't join or link to itself: **Find hubs** on the hub PC leaves the hub out, and its **Link to a home
   hub** section says the PC is the hub. (Asking anyway is refused with the reason.)
 Version 0.9.2: **ask to join, approve at the hub**.
