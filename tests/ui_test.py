@@ -491,6 +491,18 @@ def main():
             check(page.input_value("#input") == "Where do I click save in the app?",
                   "'Ask Hearthvault this' opens Ask Hearthvault with the question typed in")
             page.fill("#input", "")
+            # Settings → Models: the context that fits each model, and the context length setting
+            page.goto(f"http://127.0.0.1:{port}/#/settings/models")
+            page.wait_for_selector("#modelTable table")
+            check("Reads at once" in page.inner_text("#modelTable") and page.input_value("#ctxInp") == "Automatic",
+                  "Settings → Models shows how much each model reads at once, and the context length (Automatic)")
+            page.fill("#ctxInp", "16k")
+            page.click("#ctxForm button")
+            page.wait_for_function("document.querySelector('#ctxInp').value === '16384'")
+            check(store.settings()["ollama_context"] == "16384", "...'16k' is saved as 16384 tokens")
+            page.fill("#ctxInp", "Automatic")
+            page.click("#ctxForm button")
+            page.wait_for_function("document.querySelector('#ctxInp').value === 'Automatic'")
             # Ask Hearthvault: pinned, explained, no Delete button
             sup_id = next(c["id"] for c in store.chats() if c.get("kind") == "support")
             page.goto(f"http://127.0.0.1:{port}/#/chat/{sup_id}")

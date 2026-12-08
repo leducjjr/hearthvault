@@ -38,6 +38,10 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
   Help excerpts, so the model has facts instead of guessing, plus a note with an **Ask Hearthvault this** button that
   opens Ask Hearthvault with the question typed in. Every chat is also told not to guess about the app's buttons and
   settings.
+- **Context length is set for you.** Hearthvault now talks to Ollama through Ollama's own chat, which lets it ask
+  for a context length with every question. **Settings → Models** shows how much each model can read at once on
+  this PC (from its size, its shape and the graphics memory), and **Automatic** (the default) uses that, up to 32k;
+  or pick one number for every model. A 4B model on a 6 GB laptop card now reads 16k instead of Ollama's 4k default.
 - The **Ask Hearthvault this** button also stays under the finished answer (it used to scroll away with the note).
 - Ask Hearthvault fits its help to what the model can read at once: with Ollama's 4k default it sends fewer
   excerpts (and says so, suggesting a larger context length), and it sends only the last exchange with each new

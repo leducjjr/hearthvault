@@ -131,7 +131,12 @@ complete.
 2. **Backends**: `where_is` (local / network / internet badge), `open_url` (optional `method`), `list_models`
    (Ollama: native `/api/tags` for sizes, else `/v1/models`), `ollama_gpu_percent` (`/api/ps`,
    like `ollama ps`), `stream_chat` (SSE from `/chat/completions` with
-   `stream_options.include_usage`; `reasoning_content` or `reasoning` deltas are thinking).
+   `stream_options.include_usage`; `reasoning_content` or `reasoning` deltas are thinking) for other backends;
+   **Ollama backends use `stream_ollama`** (native `/api/chat`, `ollama_messages` converts the history: pictures to
+   `images`, tool arguments to objects, `tool_name`; `think: false` for Thinking off) so `options.num_ctx` can be set:
+   `chosen_context` (setting `ollama_context`, a LOCAL_SETTING: "auto" or tokens; auto = `fit_context` for a local
+   Ollama only: `ollama_show` model_info → `kv_bytes_per_token`, graphics memory beside the model, `CONTEXT_CHOICES`
+   up to 32k). The test backends answer `/api/chat` through `tests/native_adapter.py`.
    `ModelDownloads` pulls Ollama models in a background thread (`/api/pull`, progress summed over layer
    digests, logged as kind `model`); `delete_model` (`DELETE /api/delete`); `MODEL_NAME` validates names;
    `SUGGESTED_MODELS` (name -> download GB, use; update sizes from ollama.com/library), `detect_hardware`
@@ -205,7 +210,7 @@ complete.
    reply with stats and `tools` (JSON list of what was asked, allowed and found). With web on it loops
    up to `MAX_TOOL_ROUNDS`: model round, tool calls (each approved), results back as `tool` messages;
    later turns send only the answers. A model that rejects `tools` is asked again without them (with
-   a note); `think='off'` sends `reasoning_effort: none` to Ollama only. The Stop button aborts the
+   a note); `think='off'` sends `think: false` (Ollama's native chat); a model that refuses is asked again normally. The Stop button aborts the
    fetch; the next write fails and the partial reply is saved as `stopped`. Errors are saved as
    `status='error'` and left out of the history sent to the model. Regenerate drops the replies
    after the last user message. First message names a "New chat".

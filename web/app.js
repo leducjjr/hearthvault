@@ -1249,7 +1249,27 @@ function modelBackend() {
   return olls.find(b => b.name === $('#mBackend').value) || null;
 }
 
+function drawContextSetting() {
+  const v = String(S.settings.ollama_context || 'auto');
+  $('#ctxInp').value = /^\d+$/.test(v) ? v : 'Automatic';
+}
+
+async function saveContextSetting(e) {
+  e.preventDefault();
+  const raw = $('#ctxInp').value.trim().toLowerCase();
+  const value = !raw || raw.startsWith('auto') ? 'auto'
+    : /^\d+\s*k$/.test(raw) ? String(parseInt(raw, 10) * 1024) : raw.replace(/[^\d]/g, '');   // "16k" = 16384
+  if (value !== 'auto' && !(Number(value) >= 2048 && Number(value) <= 262144))
+    return toast('Pick Automatic or a number of tokens from 2048 to 262144, like 16384.', true);
+  try {
+    S.settings = await api('PUT', '/api/settings', { ollama_context: value });
+    drawContextSetting();
+    toast(value === 'auto' ? 'Context length: Automatic (what fits each model on this PC).' : `Context length: ${value} tokens for every model.`);
+  } catch (err) { toast(err.message, true); }
+}
+
 async function drawModels() {
+  drawContextSetting();
   const olls = S.backends.filter(b => b.kind === 'ollama');
   $('#mBackendList').replaceChildren(...olls.map(b => el('option', { value: b.name })));
   if (!modelBackend()) {
@@ -1274,6 +1294,8 @@ async function drawModels() {
       { key: 'params', label: 'Parameters', sort: r => parseFloat(r.params) || 0 },
       { key: 'quant', label: 'Quantization' },
       { key: 'size', label: 'Size', value: r => bytes(r.size), sort: r => r.size || 0 },
+      { key: 'context_fit', label: 'Reads at once', value: r => r.context_fit ? `${Math.round(r.context_fit / 1024)}k tokens` : '',
+        sort: r => r.context_fit || 0 },
       { key: 'modified', label: 'Downloaded', nowrap: true, value: r => r.modified ? when(r.modified) : '', sort: r => r.modified || '' },
       { key: 'actions', label: '', sortable: false, value: () => '', render: r => el('button', {
         type: 'button', class: 'small danger', onclick: e => confirmClick(e.target, 'Delete', async () => {
@@ -2138,6 +2160,7 @@ function wire() {
       openSettings();
     } catch (err) { toast(err.message, true); }
   });
+  $('#ctxForm').addEventListener('submit', saveContextSetting);
   $('#pullForm').addEventListener('submit', async e => {
     e.preventDefault();
     const b = modelBackend();

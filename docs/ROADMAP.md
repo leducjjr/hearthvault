@@ -57,7 +57,7 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
 
 ## Done
 
-- v0.9.4: Ask Hearthvault (built-in help chat reading its own docs and code), Mission page, Export… opens the Export screen; exports start at today, leave out folded messages, and check for private details (pattern + default model) with review and [removed].
+- v0.9.4: Ask Hearthvault (built-in help chat reading its own docs and code), Mission page, Export… opens the Export screen; context length set per question from what fits (Ollama's native chat); exports start at today, leave out folded messages, and check for private details (pattern + default model) with review and [removed].
 - v0.9.3: Excel (.xlsx, .xls), PowerPoint (.pptx), OpenDocument (.odt, .ods, .odp), RTF and old Word (.doc) attachments.
 - v0.9.2: ask to join (no code), approve at the hub; PCs find the hub on the home network (UDP 8781).
 - v0.9.1: link a PC's own Hearthvault to the hub (PC link, step 1) and send its details to the hub's memories.

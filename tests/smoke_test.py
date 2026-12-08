@@ -28,6 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import hearthvault as app  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from native_adapter import NativeWriter, to_openai  # noqa: E402
 
 FAILS = []
 
@@ -163,9 +165,15 @@ class FakeAI(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/pull":
             return self.pull(body)
-        if self.path == "/api/show":            # Ollama: what a model can do
+        if self.path == "/api/show":            # Ollama: what a model can do, and its shape (for the context that fits)
+            info = {"general.architecture": "qwen3", "qwen3.block_count": 36, "qwen3.attention.head_count": 32,
+                    "qwen3.attention.head_count_kv": 8, "qwen3.attention.key_length": 128,
+                    "qwen3.attention.value_length": 128, "qwen3.context_length": 40960}
             return self.send_json({"capabilities": ["completion", "vision"] if body["model"].startswith("seer")
-                                   else ["completion"]})
+                                   else ["completion"], "model_info": info if body["model"] == "tiny:1b" else {}})
+        native = self.path == "/api/chat"        # Ollama's own chat, as Hearthvault uses it for Ollama backends
+        if native:
+            body = to_openai(body)
         notes = []                               # the date and time Hearthvault puts before the newest question
         for m in body.get("messages") or []:
             if m["role"] == "user" and isinstance(m["content"], str) and m["content"].startswith("(Sent on "):
@@ -179,17 +187,28 @@ class FakeAI(BaseHTTPRequestHandler):
         body["time_notes"] = notes
         FakeAI.seen.append(body)
         model = body.get("model")
+        def fail(message, code):
+            return self.send_json({"error": message} if native else {"error": {"message": message}}, code)
+
         if model == "broken":
-            return self.send_json({"error": {"message": "model 'broken' not found"}}, 404)
+            return fail("model 'broken' not found", 404)
         if model == "notools" and body.get("tools"):
-            return self.send_json({"error": {"message": "registry.ollama.ai/library/notools does not support tools"}}, 400)
+            return fail("registry.ollama.ai/library/notools does not support tools", 400)
         self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Type", "application/x-ndjson" if native else "text/event-stream")
         self.end_headers()
+        writer = NativeWriter(self.wfile, model) if native else None
 
         def chunk(obj):
+            if writer:
+                return writer.chunk(obj)
             self.wfile.write(("data: " + json.dumps(obj) + "\n\n").encode())
             self.wfile.flush()
+
+        def finish():
+            if writer:
+                return writer.done()
+            self.wfile.write(b"data: [DONE]\n\n")
 
         try:
             names = [t["function"]["name"] for t in body.get("tools") or []]
@@ -198,7 +217,7 @@ class FakeAI(BaseHTTPRequestHandler):
                 hits = [w for w in ("Ben has asthma", "invented words") if w in said or w == "invented words"]
                 chunk({"choices": [{"delta": {"content": "\n".join(json.dumps({"text": h, "kind": "health"}) for h in hits)}}]})
                 chunk({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 3}})
-                self.wfile.write(b"data: [DONE]\n\n")
+                finish()
                 return
             if model == "rememberer" and "save_memory" in names:
                 tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
@@ -212,7 +231,7 @@ class FakeAI(BaseHTTPRequestHandler):
                 else:
                     chunk({"choices": [{"delta": {"content": "Noted: " + " / ".join(m["content"] for m in tool_msgs)}}]})
                 chunk({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 3}})
-                self.wfile.write(b"data: [DONE]\n\n")
+                finish()
                 return
             if model == "searcher" and body.get("tools"):
                 tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
@@ -263,7 +282,7 @@ class FakeAI(BaseHTTPRequestHandler):
                 chunk({"choices": [{"delta": {"content": "You said: "}}]})
                 chunk({"choices": [{"delta": {"content": last}}]})
                 chunk({"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 7}})
-            self.wfile.write(b"data: [DONE]\n\n")
+            finish()
         except (BrokenPipeError, ConnectionResetError):
             pass
 
@@ -535,7 +554,25 @@ def run(tmp):
     sent = FakeAI.seen[-1]
     check(sent["messages"][0]["role"] == "system" and sent["messages"][0]["content"].endswith("Be brief.")
           and app.CHAT_PROMPT_INTRO in sent["messages"][0]["content"], "the chat's prompt is sent first, as standing instructions")
-    check(sent["stream"] is True and sent["stream_options"]["include_usage"], "streaming with usage is requested")
+    check(sent["stream"] is True and sent.get("native"), "an Ollama backend is asked through Ollama's own chat, streaming")
+    check(sent["options"].get("num_ctx") in app.CONTEXT_CHOICES,
+          f"...with the context length that fits this PC ({sent['options'].get('num_ctx')})")
+    fake_ollama = app.Store(tmp / "chats.db").backend(ollama_id)
+    laptop = {"gpus": [{"name": "RTX 4050 Laptop", "memory": 6 * app.GB}], "ram": 16 * app.GB, "unified": False}
+    hub = {"gpus": [{"name": "GTX 1080 Ti", "memory": 11 * app.GB}], "ram": 32 * app.GB, "unified": False}
+    nogpu = {"gpus": [], "ram": 16 * app.GB, "unified": False}
+    check(app.fit_context(fake_ollama, "tiny:1b", int(2.5 * app.GB), laptop) == 16384
+          and app.fit_context(fake_ollama, "tiny:1b", int(6.6 * app.GB), hub) == 16384
+          and app.fit_context(fake_ollama, "tiny:1b", int(5.5 * app.GB), laptop) == 8192
+          and app.fit_context(fake_ollama, "tiny:1b", int(2.5 * app.GB), nogpu) == 8192,
+          "the context that fits follows the model's size and the graphics memory (a 4B model on 6 GB: 16k)")
+    c.req("PUT", "/api/settings", {"ollama_context": "8192"})
+    st, ctx_chat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny:1b"})
+    c.stream(ctx_chat["id"], {"content": "Again"})
+    check(FakeAI.seen[-1]["options"].get("num_ctx") == 8192, "a context length picked in Settings → Models is used instead")
+    c.req("DELETE", f"/api/chats/{ctx_chat['id']}")
+    c.req("PUT", "/api/settings", {"ollama_context": "auto"})
+    check("ollama_context" in app.LOCAL_SETTINGS, "...and it's a setting of this PC (not copied to others)")
     st, full = c.req("GET", f"/api/chats/{chat['id']}")
     check(full["title"] == "Hello there", "the first message names the chat")
     check([m["role"] for m in full["messages"]] == ["user", "assistant"], "both messages are saved")

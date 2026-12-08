@@ -236,9 +236,15 @@ In the Ollama app's **Settings**:
 
 - **Cloud: off**, if you want everything to stay on your PC. That turns off Ollama's cloud models
   and its own web search (which goes through Ollama's servers).
-- **Context length:** how much of a conversation the model can see at once. The 4k default
-  forgets the start of longer chats and can't take in more than a few pages of an attached document;
-  16k suits an 8 to 12 GB graphics card with a 7B to 14B model. Higher settings use more graphics memory.
+- **Context length:** Hearthvault sets this itself for each question (it talks to Ollama through Ollama's own
+  chat, which accepts it), so the Ollama app's setting only matters for other programs. See below.
+
+**Context length** is how much of a conversation (and of attached documents and help) a model can read at once.
+Ollama's 4k default forgets the start of longer chats. **Settings → Models** shows, for each model, how much fits
+in your graphics memory beside it (**Reads at once**), and **Automatic** (the default) asks Ollama for that much,
+up to 32k. Pick a number there to use the same for every model. More helps long chats, documents and Ask
+Hearthvault, but uses more memory and makes the first word slower. For Ollama on another computer, Hearthvault
+leaves its setting alone unless you pick a number.
 
 ### Exporting a chat
 

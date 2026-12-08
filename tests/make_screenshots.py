@@ -20,6 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import hearthvault as app  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from native_adapter import NativeWriter, to_openai  # noqa: E402
 
 OUT = ROOT / "docs" / "images"
 
@@ -99,23 +101,36 @@ class Demo(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/show":       # what a model can do: the qwen3.5 models read pictures
+            info = {"general.architecture": "qwen3", "qwen3.block_count": 36, "qwen3.attention.head_count": 32,
+                    "qwen3.attention.head_count_kv": 8, "qwen3.attention.key_length": 128, "qwen3.context_length": 40960}
             return self.send_json({"capabilities": ["completion", "tools", "thinking"]
-                                   + (["vision"] if body.get("model", "").startswith("qwen3.5") else [])})
+                                   + (["vision"] if body.get("model", "").startswith("qwen3.5") else []), "model_info": info})
+        native = self.path == "/api/chat"       # Ollama's own chat, as Hearthvault uses it for Ollama backends
+        if native:
+            body = to_openai(body)
         Demo.last_messages = body.get("messages")
         self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Type", "application/x-ndjson" if native else "text/event-stream")
         self.end_headers()
+        writer = NativeWriter(self.wfile, body.get("model")) if native else None
 
         def send(obj):
+            if writer:
+                return writer.chunk(obj)
             self.wfile.write(("data: " + json.dumps(obj) + "\n\n").encode())
             self.wfile.flush()
+
+        def finish():
+            if writer:
+                return writer.done()
+            self.wfile.write(b"data: [DONE]\n\n")
 
         if body["messages"][0]["content"].startswith("You check a chat"):   # the export's private details check
             said = body["messages"][-1]["content"]
             hits = [(t, k) for t, k in CHECK_HITS if t in said]
             send({"choices": [{"delta": {"content": "\n".join(json.dumps({"text": t, "kind": k}) for t, k in hits) or "NONE"}}]})
             send({"choices": [], "usage": {"prompt_tokens": 900, "completion_tokens": 40}})
-            self.wfile.write(b"data: [DONE]\n\n")
+            finish()
             return
 
         if body.get("tools"):           # web search on: search, then read the first result, then answer
@@ -128,18 +143,18 @@ class Demo(BaseHTTPRequestHandler):
                     call = {"name": "read_page", "arguments": json.dumps({"url": url})}
                 send({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": f"c{len(tool_msgs)}", "function": call}]}}]})
                 send({"choices": [], "usage": {"prompt_tokens": 300, "completion_tokens": 20}})
-                self.wfile.write(b"data: [DONE]\n\n")
+                finish()
                 return
             text_plan = (("content", WEB_ANSWER),)
         else:
             text_plan = (("reasoning", THINKING), ("content", ANSWER))
         for kind, text in text_plan:
             for i in range(0, len(text), 12):
-                self.wfile.write(("data: " + json.dumps({"choices": [{"delta": {kind: text[i:i + 12]}}]}) + "\n\n").encode())
-                self.wfile.flush()
+                send({"choices": [{"delta": {kind: text[i:i + 12]}}]})
                 time.sleep(0.05)   # about 40 tokens/s, like a mid-size model on a GPU
         usage = {"choices": [], "usage": {"prompt_tokens": 41, "completion_tokens": 212}}
-        self.wfile.write(("data: " + json.dumps(usage) + "\n\ndata: [DONE]\n\n").encode())
+        send(usage)
+        finish()
 
 
 def free_port():

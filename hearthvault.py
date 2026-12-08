@@ -207,6 +207,7 @@ MIGRATIONS = [
 DEFAULT_SETTINGS = {
     "default_backend_id": "",
     "default_model": "",
+    "ollama_context": "auto",           # Settings → Models: "auto" (what fits this PC) or a number of tokens
     "default_system_prompt": "",        # older versions: copied into new chats (moved to the one below)
     "global_system_prompt": "",         # sent first in every chat that hasn't switched it off
     "theme": "auto",
@@ -869,8 +870,14 @@ def list_models(backend):
                 models.append({"id": m.get("name") or m.get("model"), "size": m.get("size"),
                                "params": d.get("parameter_size", ""), "quant": d.get("quantization_level", ""),
                                "family": d.get("family", ""), "modified": m.get("modified_at", "")})
+            local = where_is(backend["base_url"]) == "local"
             for m in models:
                 m["vision"] = model_reads_images(backend, m["id"])
+                if local:
+                    try:
+                        m["context_fit"] = fit_context(backend, m["id"], m.get("size"))
+                    except Exception:          # a model Ollama can't describe: just leave it out
+                        m["context_fit"] = None
             return sorted(models, key=lambda m: m["id"].lower())
         except BackendError:
             pass   # fall back to the OpenAI-compatible list below
@@ -1306,13 +1313,83 @@ def model_reads_images(backend, model):
     return vision
 
 
-def stream_chat(backend, model, messages, tools=None, think=""):
-    """Yields ('thinking', text), ('text', text), then ('tool_calls', list) and ('usage', dict or None)."""
+def ollama_messages(messages):
+    """OpenAI-style messages as Ollama's native /api/chat wants them: pictures as base64 in "images", tool-call
+    arguments as objects, and tool answers named by the tool they answer."""
+    out, names = [], {}
+    for m in messages:
+        n = {"role": m["role"], "content": m.get("content") or ""}
+        if isinstance(m.get("content"), list):
+            n["content"] = "".join(p.get("text", "") for p in m["content"] if p.get("type") == "text")
+            imgs = [p["image_url"]["url"].split(",", 1)[-1] for p in m["content"] if p.get("type") == "image_url"]
+            if imgs:
+                n["images"] = imgs
+        if m.get("tool_calls"):
+            n["tool_calls"] = []
+            for c in m["tool_calls"]:
+                fn = c.get("function") or {}
+                names[c.get("id")] = fn.get("name", "")
+                try:
+                    args = json.loads(fn.get("arguments") or "{}") if isinstance(fn.get("arguments"), str) else fn.get("arguments") or {}
+                except ValueError:
+                    args = {}
+                n["tool_calls"].append({"function": {"name": fn.get("name", ""), "arguments": args}})
+        if m["role"] == "tool":
+            n["tool_name"] = names.get(m.get("tool_call_id"), "")
+        out.append(n)
+    return out
+
+
+def stream_ollama(backend, model, messages, tools=None, think="", num_ctx=None):
+    """Ollama's native chat, so the context length can be set for each request (the OpenAI-style route ignores it).
+    Yields the same as stream_chat."""
+    body = {"model": model, "messages": ollama_messages(messages), "stream": True}
+    if tools:
+        body["tools"] = tools
+    if think == "off":
+        body["think"] = False
+    if num_ctx:
+        body["options"] = {"num_ctx": int(num_ctx)}
+    resp = open_url(ollama_root(backend["base_url"]) + "/api/chat", body, api_key=backend["api_key"])
+    usage, calls = None, []
+    with resp:
+        for raw in resp:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            if obj.get("error"):
+                err = obj["error"]
+                raise BackendError(err.get("message") if isinstance(err, dict) else str(err))
+            msg = obj.get("message") or {}
+            if msg.get("thinking"):
+                yield "thinking", msg["thinking"]
+            if msg.get("content"):
+                yield "text", msg["content"]
+            for tc in msg.get("tool_calls") or []:
+                merge_tool_call(calls, {"function": tc.get("function") or {}, "id": tc.get("id")})
+            if obj.get("done"):
+                if obj.get("prompt_eval_count") is not None or obj.get("eval_count") is not None:
+                    usage = {"prompt_tokens": obj.get("prompt_eval_count") or 0,
+                             "completion_tokens": obj.get("eval_count") or 0}
+                break
+    if calls:
+        yield "tool_calls", calls
+    yield "usage", usage
+
+
+def stream_chat(backend, model, messages, tools=None, think="", num_ctx=None):
+    """Yields ('thinking', text), ('text', text), then ('tool_calls', list) and ('usage', dict or None).
+    Ollama backends use Ollama's own chat (with the context length); others the OpenAI-compatible one."""
+    if backend["kind"] == "ollama":
+        yield from stream_ollama(backend, model, messages, tools, think, num_ctx)
+        return
     body = {"model": model, "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
     if tools:
         body["tools"] = tools
-    if think == "off" and backend["kind"] == "ollama":
-        body["reasoning_effort"] = "none"     # Ollama: turns thinking off for models that allow it
     resp = open_url(backend["base_url"] + "/chat/completions", body, api_key=backend["api_key"])
     usage, calls = None, []
     with resp:
@@ -4095,12 +4172,88 @@ def asks_about_app(question):
 
 
 MODEL_CONTEXT = {}          # (backend id, model) -> context length in tokens, as Ollama last reported it
+CONTEXT_CHOICES = (4096, 8192, 16384, 32768)     # what "Automatic" picks from (bigger costs memory and time)
+SHOW_CACHE = {}             # (backend id, address, model) -> Ollama's /api/show answer
+
+
+def ollama_show(backend, model):
+    key = (backend["id"], backend["base_url"], model)
+    if key not in SHOW_CACHE:
+        try:
+            with open_url(ollama_root(backend["base_url"]) + "/api/show", {"model": model}, api_key=backend["api_key"],
+                          timeout=10) as r:
+                SHOW_CACHE[key] = json.loads(r.read().decode("utf-8"))
+        except (BackendError, ValueError):
+            return {}
+    return SHOW_CACHE[key]
+
+
+def kv_bytes_per_token(info):
+    """Memory the model's attention cache needs per token of context (16-bit cache), from its model_info."""
+    arch = info.get("general.architecture", "")
+    get = lambda k: info.get(f"{arch}.{k}")
+    layers, heads, kv = get("block_count"), get("attention.head_count"), get("attention.head_count_kv")
+    if not layers:
+        return None
+    width = get("embedding_length") or 0
+    def first(x):
+        return max(x) if isinstance(x, list) and x else x
+    head_dim = (get("attention.key_length") or (width // first(heads) if width and first(heads) else 0))
+    value_dim = get("attention.value_length") or head_dim
+    if isinstance(kv, list):                     # per layer (some layers have no cache)
+        heads_total = sum(h for h in kv if h)
+    else:
+        heads_total = (kv or first(heads) or 0) * layers
+    if not (heads_total and head_dim):
+        return None
+    return heads_total * (head_dim + value_dim) * 2
+
+
+def fit_context(backend, model, size=None, hw=None):
+    """The largest of CONTEXT_CHOICES whose cache fits in graphics memory beside the model (a local Ollama only),
+    within what the model was trained for. None if it can't be worked out."""
+    show = ollama_show(backend, model)
+    info = show.get("model_info") or {}
+    trained = info.get(f"{info.get('general.architecture', '')}.context_length") or max(CONTEXT_CHOICES)
+    per_token = kv_bytes_per_token(info)
+    if size is None:
+        size = next((m.get("size") for m in list_models(backend) if m["id"] == model), None)
+    hw = hw or detect_hardware()
+    vram = max((g.get("memory") or 0 for g in hw.get("gpus") or []), default=0)
+    if hw.get("unified"):
+        vram = max(vram, int((hw.get("ram") or 0) * 2 / 3))
+    choices = [c for c in CONTEXT_CHOICES if c <= trained] or [min(CONTEXT_CHOICES)]
+    if not (per_token and size):
+        return None
+    room = vram - size * 1.05 - 1.0 * GB
+    if room > 0:
+        fits = [c for c in choices if c * per_token <= room]
+        return fits[-1] if fits else choices[0]
+    return 8192 if (hw.get("ram") or 0) >= 16 * GB and 8192 in choices else choices[0]   # spills to the processor
+
+
+def chosen_context(store, backend, model):
+    """The context length to ask Ollama for: Settings → Models (a number), or Automatic: what fits, for an Ollama
+    on this PC. None = let the backend decide (not Ollama, or Ollama on another computer)."""
+    if backend.get("kind") != "ollama":
+        return None
+    setting = str(store.settings().get("ollama_context") or "auto").strip().lower()
+    if setting.isdigit() and int(setting) >= 2048:
+        return int(setting)
+    if where_is(backend["base_url"]) != "local":
+        return None
+    key = ("fit", backend["id"], model)
+    if key not in MODEL_CONTEXT:
+        MODEL_CONTEXT[key] = fit_context(backend, model)
+    return MODEL_CONTEXT[key]
 SMALL_CONTEXT = 4096        # Ollama's usual default when the model isn't loaded and nothing was learned yet
 
 
-def model_context(backend, model):
-    """How many tokens the model reads at once: learned after earlier replies, else asked of Ollama ('ollama ps'),
-    else Ollama's usual default. None for other backends (they don't say)."""
+def model_context(backend, model, chosen=None):
+    """How many tokens the model reads at once: the length Hearthvault asks for, else learned after earlier
+    replies, else asked of Ollama ('ollama ps'), else Ollama's usual default. None for other backends."""
+    if chosen:
+        return chosen
     key = (backend["id"], model)
     if key in MODEL_CONTEXT:
         return MODEL_CONTEXT[key]
@@ -4550,7 +4703,7 @@ def clean_remove_list(items):
 
 SETTINGS_KIND = "hearthvault-settings"
 # Settings that belong to one PC or are obsolete; never copied between PCs.
-LOCAL_SETTINGS = {"default_backend_id", "default_system_prompt", "default_model"}   # models depend on each PC
+LOCAL_SETTINGS = {"default_backend_id", "default_system_prompt", "default_model", "ollama_context"}   # models depend on each PC
 
 
 def settings_export(store):
@@ -5762,11 +5915,17 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
             self.wfile.flush()
 
-        def ask(messages):
+        def ask(messages, think="off"):
             out = []
-            for kind, part in stream_chat(backend, model, messages, think="off"):
-                if kind == "text":
-                    out.append(part)
+            try:
+                for kind, part in stream_chat(backend, model, messages, think=think,
+                                              num_ctx=chosen_context(self.store, backend, model)):
+                    if kind == "text":
+                        out.append(part)
+            except BackendError as e:
+                if think == "off" and "think" in str(e).lower():   # a model that can't turn thinking off
+                    return ask(messages, "")
+                raise
             return "".join(out)
 
         notes = [why] if why else []
@@ -6047,9 +6206,10 @@ class Handler(BaseHTTPRequestHandler):
         if support:                # Ask Hearthvault: questions stand on their own, so only the last exchange goes along
             kept = kept[-3:] if len(kept) >= 3 and kept[-1]["role"] == "user" else kept[-1:]
         budget = None
+        num_ctx = chosen_context(self.store, backend, chat["model"])
         context = None
         if support or asks_about_app(asked):
-            context = model_context(backend, chat["model"])
+            context = model_context(backend, chat["model"], num_ctx)
             budget = help_budget(context, sum(len(m["content"]) for m in kept), SUPPORT_BUDGET if support else APP_HELP_BUDGET)
         system_text = system_message(self.store, chat, use_web, recalled, machine, offer_memory, asked, budget)
         if system_text:
@@ -6095,8 +6255,8 @@ class Handler(BaseHTTPRequestHandler):
         texts, thinking, tools_done, notes = [], [], [], []
         if support and context and context < 8192:
             notes.append(f"This model reads only {context:,} tokens at once, so Ask Hearthvault could send it only a little "
-                         "of its help. For better answers, raise the context length in Ollama's settings (16k suits an 8 to "
-                         "12 GB graphics card) or pick a model on a bigger backend.")
+                         "of its help. For better answers, raise the context length in Settings → Models (if the graphics "
+                         "memory allows) or pick a model on a bigger backend.")
             send_event({"type": "note", "text": notes[-1]})
         if chat.get("kind") != "support" and asks_about_app(asked):
             notes.append("Questions about Hearthvault itself get better answers in Ask Hearthvault, pinned at the "
@@ -6123,7 +6283,8 @@ class Handler(BaseHTTPRequestHandler):
             round_first = round_last = None
             try:
                 offered = (TOOLS if offer_web else []) + ([MEMORY_TOOL] if offer_memory else [])
-                for kind, value in stream_chat(backend, chat["model"], history, tools=offered or None, think=think):
+                for kind, value in stream_chat(backend, chat["model"], history, tools=offered or None, think=think,
+                                               num_ctx=num_ctx):
                     if kind == "usage":
                         usage = value
                         continue
@@ -6153,7 +6314,8 @@ class Handler(BaseHTTPRequestHandler):
                         send_event({"type": "note", "text": note})
                     offer_web = offer_memory = False
                     if history and history[0]["role"] == "system":     # no tools now: don't mention them
-                        history[0]["content"] = system_message(self.store, chat, False, recalled, machine, False, asked)
+                        history[0]["content"] = system_message(self.store, chat, False, recalled, machine, False, asked,
+                                                               budget)
                     continue
                 if think == "off" and "think" in str(e).lower():
                     think = ""            # this model can't switch thinking off; ask again normally

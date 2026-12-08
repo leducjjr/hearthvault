@@ -222,7 +222,7 @@
         question it reads the matching parts of this Help page and of Hearthvault's own documents and code on this PC.
         It can't be deleted; to clear it, use <b>Start fresh</b> and then <b>Delete them</b>. Ask about the app in any
         other chat and the answer gets an <b>Ask Hearthvault this</b> button that moves the question there. It answers
-        best when the model can read a lot at once: raise Ollama's context length to 16k if your graphics card allows. <b>Mission</b> (sidebar)
+        best when the model can read a lot at once (see Context length under Models and speed). <b>Mission</b> (sidebar)
         says what Hearthvault is for and compares it with a paid AI subscription.</p>
     </article>
 
@@ -385,8 +385,9 @@
           <b>Settings → Models</b> marks which ones fit.</li>
         <li>Long chats and big documents slow the first word down: use <b>Start fresh</b>, or ask about one part at a
           time.</li>
-        <li>In the Ollama app's settings, a <b>context length</b> of 16k suits an 8 to 12 GB graphics card; the 4k
-          default forgets the start of longer chats.</li>
+        <li><b>Context length</b> (how much a model reads at once) is set by Hearthvault for each question:
+          <b>Settings → Models</b> shows how much fits each model on this PC (<b>Reads at once</b>), and Automatic
+          uses that. Ollama's own 4k default forgets the start of longer chats.</li>
         <li>Small models make mistakes, invent details and miscount. Check facts that matter.</li>
       </ul>
       <h3>Why the same question gets a different answer</h3>
@@ -600,6 +601,18 @@
       <datalist id="mBackendList"></datalist></div>
     <div id="modelTable"></div>
     <p class="muted" id="mHardware"></p>
+    <form id="ctxForm" class="row">
+      <label class="inline">Context length (how much a model reads at once)
+        <input id="ctxInp" list="ctxList" autocomplete="off" spellcheck="false" aria-label="Context length"></label>
+      <datalist id="ctxList"><option value="Automatic"><option value="4096"><option value="8192"><option value="16384">
+        <option value="32768"><option value="65536"></datalist>
+      <button type="submit">Save</button>
+    </form>
+    <p class="muted small-note">Hearthvault asks Ollama on this PC for this much with every question.
+      <b>Automatic</b> picks, for each model, the most that fits in the graphics memory beside it (the
+      <b>Reads at once</b> column). More lets long chats, documents and Ask Hearthvault work better, but uses more
+      memory and makes the first word slower. Ollama on another computer keeps its own setting unless you pick a
+      number here.</p>
     <form id="pullForm" class="row">
       <input id="mName" list="mSuggest" placeholder="Model to download, for example gemma4:12b" aria-label="Model to download" spellcheck="false" autocomplete="off">
       <datalist id="mSuggest"></datalist>
