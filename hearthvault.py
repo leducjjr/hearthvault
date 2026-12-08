@@ -4115,8 +4115,9 @@ def add_time_note(history, at=None):
 APP_NOTE = (
     "You are the AI in Hearthvault, a private chat app running on this household's own computers. You can't save, "
     "store, send, encrypt or remember anything yourself, and you can only use the tools you are given in this chat. "
-    "A memory is saved only when the user approves it, and the web is searched only when the user allows it. Never "
-    "say you saved, stored, sent, encrypted or will remember something. The user's newest message starts with the "
+    "Nothing from this chat becomes a memory unless the user clicks Save on a suggested memory, and the web is searched "
+    "only when the user allows it. Never say that you, the user or the app saved, stored, sent, encrypted or will "
+    "remember something. The user's newest message starts with the "
     "date and time it was sent; use them for anything about today, now or dates, and don't repeat them back unasked.")
 
 
@@ -4312,7 +4313,7 @@ def pattern_findings(text):
     found = []
     for kind, pat in PRIVATE_PATTERNS:
         for m in re.finditer(pat, text):
-            hit = (m.group(1) if m.groups() else m.group(0)).strip().rstrip(".,;:!?)")
+            hit = (m.group(1) if m.groups() else m.group(0)).strip().strip("`*_").rstrip(".,;:!?)").strip("`*_")
             if kind == "card or account number":
                 digits = re.sub(r"\D", "", hit)
                 if not (13 <= len(digits) <= 19 and _luhn(digits)):
@@ -5699,8 +5700,9 @@ class Handler(BaseHTTPRequestHandler):
                     except (BackendError, OSError, ValueError) as e:
                         notes.append(f"The model couldn't check it ({e}), so only the quick pattern check ran.")
                         break
-                    kept = [(h, k) for h, k in expand_findings(more, text) if keep_model_finding(h, models, app_text)]
-                    dropped += len(more) - len(kept)
+                    expanded = expand_findings(more, text)
+                    kept = [(h, k) for h, k in expanded if keep_model_finding(h, models, app_text)]
+                    dropped += len(expanded) - len(kept)
                     for key, f in gather_findings(text, kept, "model").items():
                         if key in found:
                             if "model" not in found[key]["source"]:

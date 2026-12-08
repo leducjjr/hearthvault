@@ -596,7 +596,7 @@ def run(tmp):
     c.stream(bad["id"], {"content": "again"})
     check([m["role"] for m in FakeAI.seen[-1]["messages"]] == ["system", "user", "user"], "failed replies are left out of the history")
     first = FakeAI.seen[-1]["messages"][0]["content"]
-    check(first == app.APP_NOTE and "Never say you saved" in first,
+    check(first == app.APP_NOTE and "Never say that you" in first,
           "every chat's one system message starts by saying what the model can't do (save, store, send)")
     st, nomodel = c.req("POST", "/api/chats", {"backend_id": plain_id, "model": ""})
     check(c.req("POST", f"/api/chats/{nomodel['id']}/send", {"content": "x"})[0] == 400, "a chat without a model asks for one")
@@ -1562,6 +1562,7 @@ def run(tmp):
     events = [json.loads(x) for x in text.splitlines() if x.strip()]
     done = next(e["done"] for e in events if "done" in e)
     found = {f["text"]: f for f in done["findings"]}
+    check(not any(re.search(r"Left out -", n) for n in done["notes"]), "the count of left-out suggestions is never negative")
     check(events[0]["start"]["model"] == "tiny:1b" and any("progress" in e for e in events), "the check streams its progress")
     check({"sam.rivers@example.com", "1234 Oak Hollow Lane", "Ben has asthma"} <= set(found)
           and "invented words" not in found and "4821" not in found,
@@ -1595,6 +1596,7 @@ def run(tmp):
     found_here = {h: k for h, k in app.pattern_findings("Emma sees Dr. Patel at Oakridge Pediatrics.")}
     check(found_here.get("Dr. Patel") == "doctor's name" and found_here.get("Oakridge Pediatrics") == "medical provider",
           "doctors and medical providers are found by pattern too, whatever the model does")
+    check([h for h, k in app.pattern_findings("Gate code: `4821` (home)")] == ["4821"], "...without Markdown marks around it")
     check([h for h, k in app.pattern_findings(said) if k == "code or password"] == ["4821", "4821"] and "confusion" in cleaned and "might" in cleaned,
           "the code pattern only takes something with a digit in it")
     r, text = c.req("POST", f"/api/export?ids={pc['id']}&format=md&visible=1",
