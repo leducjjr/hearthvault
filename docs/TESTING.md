@@ -56,6 +56,12 @@ There's no Delete button. If the model reads less than 8k at once, a note says s
 
 **Report:** each question and anything wrong or invented in the answer.
 
+**With screenshots (on a model that reads pictures, with Context length on Automatic):** ask "How do I switch from
+Ollama to LM Studio?", then send two more messages, each with a screenshot of the screen you're on. Expected: it
+says to add LM Studio in **Settings → Backends**, then pick it in the chat's **Backend** box. If a reply runs out of
+room it shows as a failure that says so (with Regenerate), never as an empty answer, and later answers don't quote
+the "This model reads only…" note as their own words.
+
 ## 3. App questions in an ordinary chat
 
 1. In a normal chat, ask: "Where do I click save in the app?"
@@ -72,6 +78,7 @@ the chat has no earlier wrong answers: Start fresh and ask again).
 1. With **Web: off**, ask: "What day of the week is Christmas this year?" and "How many days until New Year?"
 
 **Expected:** correct for this year; the model doesn't say it's 2023 and doesn't repeat the "Sent on…" line unasked.
+In answers to other questions it doesn't mention the date at all.
 
 **Report:** the answers.
 

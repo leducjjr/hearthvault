@@ -32,7 +32,7 @@ class NativeWriter:
     """Takes OpenAI-style stream chunks and writes Ollama's native lines; tool-call pieces are joined first."""
 
     def __init__(self, wfile, model):
-        self.wfile, self.model, self.calls, self.usage = wfile, model, {}, None
+        self.wfile, self.model, self.calls, self.usage, self.finish = wfile, model, {}, None, ""
 
     def _line(self, obj):
         self.wfile.write((json.dumps(obj) + "\n").encode())
@@ -43,6 +43,8 @@ class NativeWriter:
             self.usage = obj["usage"]
         for choice in obj.get("choices") or []:
             d = choice.get("delta") or {}
+            if choice.get("finish_reason"):
+                self.finish = choice["finish_reason"]
             msg = {"role": "assistant", "content": d.get("content") or ""}
             if d.get("reasoning") or d.get("reasoning_content"):
                 msg["thinking"] = d.get("reasoning") or d.get("reasoning_content")
@@ -62,4 +64,5 @@ class NativeWriter:
                 for _, c in sorted(self.calls.items())]}})
         u = self.usage or {}
         self._line({"model": self.model, "done": True, "message": {"role": "assistant", "content": ""},
+                    **({"done_reason": self.finish} if self.finish else {}),
                     "prompt_eval_count": u.get("prompt_tokens", 0), "eval_count": u.get("completion_tokens", 0)})

@@ -139,8 +139,11 @@ questions are answered in seconds.
 
 ### Backends
 
-Ollama on this PC is set up for you. Add others in **Settings → Backends** (presets for LM Studio
-and the llama.cpp server are one click). The address is the server's OpenAI-compatible base URL:
+A backend is the program that runs the models. Hearthvault doesn't include one: Ollama is a separate free
+program (the installer offers to install it), and **Ollama (this PC)** is already in the list for it. Add others
+in **Settings → Backends** (presets for LM Studio and the llama.cpp server are one click), then pick one in the
+**Backend** box at the top of a chat. **Settings → Defaults for new chats** sets the one new chats start with.
+The address is the server's OpenAI-compatible base URL:
 
 | Backend | Address | Type |
 |---|---|---|

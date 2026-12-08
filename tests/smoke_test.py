@@ -266,6 +266,11 @@ class FakeAI(BaseHTTPRequestHandler):
                         "name": "read_page", "arguments": json.dumps({"url": f"http://127.0.0.1:{port}{plan[n]}"})}}]}}]})
                 else:
                     chunk({"choices": [{"delta": {"content": "Done reading."}}]})
+            elif model in ("thinkonly", "cutoff"):      # ran out of room: before answering, or part way
+                chunk({"choices": [{"delta": {"reasoning": "Thinking about it and"}}]})
+                if model == "cutoff":
+                    chunk({"choices": [{"delta": {"content": "Half an ans"}}]})
+                chunk({"choices": [{"delta": {}, "finish_reason": "length"}]})
             elif model == "slow":
                 for i in range(200):
                     chunk({"choices": [{"delta": {"content": f"word{i} "}}]})
@@ -1607,7 +1612,26 @@ def run(tmp):
     sys_text = FakeAI.seen[-1]["messages"][0]["content"]
     check("asked about the Hearthvault app itself" not in sys_text and "Don't guess how Hearthvault itself works" in sys_text,
           "...other questions don't (but every chat is told not to guess about the app)")
+    check(not any("Questions about Hearthvault itself" in str(m["content"]) for m in FakeAI.seen[-1]["messages"]
+                  if m["role"] == "assistant"),
+          "Hearthvault's notes on a saved answer aren't sent back to the model as its own words")
     c.req("DELETE", f"/api/chats/{ordinary['id']}")
+    st, r = c.req("POST", "/api/backends", {"name": "Plain again", "base_url": f"http://127.0.0.1:{fake_port}/v1",
+                                            "kind": "openai"})
+    plain2 = r["id"]
+    for model, native in (("thinkonly", ollama_id), ("thinkonly", plain2), ("cutoff", ollama_id)):
+        st, rc = c.req("POST", "/api/chats", {"backend_id": native, "model": model})
+        st, ev = c.stream(rc["id"], {"content": "Explain everything."})
+        last = ev[-1]["message"]
+        if model == "thinkonly":
+            check(last["status"] == "error" and "stopped before it answered" in last["error"]
+                  and "ran out of room" in last["error"] and "Regenerate" in last["error"],
+                  f"a reply with thinking but no answer is a failure that says why ({'Ollama' if native == ollama_id else 'OpenAI-style'})")
+        else:
+            check(last["status"] == "ok" and "The answer was cut off" in last["content"] and "Half an ans" in last["content"],
+                  "an answer cut off for lack of room says so")
+        c.req("DELETE", f"/api/chats/{rc['id']}")
+    c.req("DELETE", f"/api/backends/{plain2}")
     check(app.help_budget(4096, 300, app.SUPPORT_BUDGET) < 6000 and app.help_budget(16384, 300, app.SUPPORT_BUDGET) == app.SUPPORT_BUDGET
           and app.help_budget(4096, 50000, 5000) == 2500,
           "help excerpts are sized to what the model can read at once (Ollama's 4k default gets fewer)")
@@ -1844,6 +1868,18 @@ def run(tmp):
     st, ev = c.stream(vchat["id"], {"content": "Switched models"})
     first = FakeAI.seen[-1]["messages"][1]["content"]
     check(isinstance(first, str) and "can't see pictures" in first, "after switching to a model without sight, it's told a picture was there")
+
+    sup_id = next(x["id"] for x in c.req("GET", "/api/chats")[1] if x.get("kind") == "support")
+    c.req("PATCH", f"/api/chats/{sup_id}", {"backend_id": ollama_id, "model": "seer:1b"})
+    for _ in range(2):
+        st, pic = c.req("POST", "/api/attachments", {"name": "screen.png", "data": b64(PNG)})
+        c.stream(sup_id, {"content": "What is this screen?", "attachments": [pic["id"]]})
+    sent = FakeAI.seen[-1]["messages"]
+    check(isinstance(sent[-1]["content"], list) and all(isinstance(m["content"], str) for m in sent[:-1]),
+          "Ask Hearthvault sends only the newest message's pictures (earlier screenshots fill a small context)")
+    c.req("PATCH", f"/api/chats/{sup_id}", {"model": "tiny:1b"})
+    c.req("POST", f"/api/chats/{sup_id}/fresh", {})
+    c.req("POST", f"/api/chats/{sup_id}/delete-earlier", {})         # (and its pictures, for the file checks below)
 
     r, md_text = c.req("GET", f"/api/chats/{achat['id']}/export?format=md", raw=True)
     check("Attached: notes.txt (text file, 25 characters)" in md_text and "Attached: report.pdf (PDF, 1 page," in md_text

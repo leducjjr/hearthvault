@@ -1384,6 +1384,8 @@ def stream_ollama(backend, model, messages, tools=None, think="", num_ctx=None):
             for tc in msg.get("tool_calls") or []:
                 merge_tool_call(calls, {"function": tc.get("function") or {}, "id": tc.get("id")})
             if obj.get("done"):
+                if obj.get("done_reason"):
+                    yield "finish", obj["done_reason"]
                 if obj.get("prompt_eval_count") is not None or obj.get("eval_count") is not None:
                     usage = {"prompt_tokens": obj.get("prompt_eval_count") or 0,
                              "completion_tokens": obj.get("eval_count") or 0}
@@ -1430,6 +1432,8 @@ def stream_chat(backend, model, messages, tools=None, think="", num_ctx=None):
                     yield "text", delta["content"]
                 for tc in delta.get("tool_calls") or []:
                     merge_tool_call(calls, tc)
+                if choice.get("finish_reason"):
+                    yield "finish", choice["finish_reason"]
     if calls:
         yield "tool_calls", calls
     yield "usage", usage
@@ -4286,6 +4290,23 @@ def step_down_context(store, backend, model, used, loaded_models):
     data[f"{backend['id']} {model}"] = smaller[-1]
     store.save_settings({"ollama_context_learned": json.dumps(data)})
     return smaller[-1]
+# Notes Hearthvault puts in front of a saved answer ("*...*" paragraphs). They are for the user, so they are taken out
+# of the history sent back to the model, which would otherwise take them for its own words.
+SAVED_NOTE = re.compile(r"\*(?:This model reads only|Questions about Hearthvault itself|This model can't use web tools|"
+                        r"With [\d,]+ tokens of context|Two models are loaded|The conversation(?: and its attached files)? "
+                        r"filled|The answer was cut off|The model stopped before)[^\n]*\*(?:\n\n|$)")
+
+
+def without_notes(text):
+    """An answer as the model wrote it: Hearthvault's notes at the start taken off."""
+    while True:
+        m = SAVED_NOTE.match(text or "")
+        if not m:
+            return text
+        text = text[m.end():]
+
+
+PICTURE_CHARS = 3200      # room a picture takes in the context, as characters of help (about 1,000 tokens)
 SMALL_CONTEXT = 4096        # Ollama's usual default when the model isn't loaded and nothing was learned yet
 
 
@@ -4363,7 +4384,8 @@ APP_NOTE = (
     "\"Remember that\" or to click Remember… under their message. Don't guess how Hearthvault itself works (its buttons, screens or settings): use the Help "
     "excerpts if you are given some, and otherwise suggest the Help page or the Ask Hearthvault chat pinned at the top "
     "of the chat list. The user's newest message starts with the "
-    "date and time it was sent; use them for anything about today, now or dates, and don't repeat them back unasked.")
+    "date and time it was sent. Use them only when the question is about today, now, dates or times; otherwise don't "
+    "mention the date or time at all.")
 
 
 def system_message(store, chat, use_web, memories=(), machine="", offer_memory=False, question="", budget=None):
@@ -6275,16 +6297,24 @@ class Handler(BaseHTTPRequestHandler):
         context = None
         if support or asks_about_app(asked):
             context = model_context(backend, chat["model"], num_ctx)
-            budget = help_budget(context, sum(len(m["content"]) for m in kept), SUPPORT_BUDGET if support else APP_HELP_BUDGET)
+            pictures = sum(1 for a in (self.store.attachments_for([last_user["id"]]).get(last_user["id"]) or [])
+                           if a["kind"] == "image") if last_user else 0
+            budget = help_budget(context, sum(len(m["content"]) for m in kept) + PICTURE_CHARS * pictures,
+                                 SUPPORT_BUDGET if support else APP_HELP_BUDGET)
         system_text = system_message(self.store, chat, use_web, recalled, machine, offer_memory, asked, budget)
         if system_text:
             history.append({"role": "system", "content": system_text})
-        sent_atts = self.store.attachments_for([m["id"] for m in kept if m.get("attachments")], with_text=True)
+        with_files = [m["id"] for m in kept if m.get("attachments")]
+        if support:          # Ask Hearthvault: only the newest message's files (earlier screenshots fill a small context)
+            with_files = [i for i in with_files if last_user and i == last_user["id"]]
+        sent_atts = self.store.attachments_for(with_files, with_text=True)
         has_images = any(a["kind"] == "image" for v in sent_atts.values() for a in v)
         images_ok = has_images and model_reads_images(backend, chat["model"]) is not False
         for m in kept:
             if sent_atts.get(m["id"]):
                 history.append({"role": "user", "content": self.content_for_model(m, sent_atts[m["id"]], images_ok)})
+            elif m["role"] == "assistant":
+                history.append({"role": "assistant", "content": without_notes(m["content"])})
             else:
                 history.append({"role": m["role"], "content": m["content"]})
         add_time_note(history)
@@ -6342,6 +6372,7 @@ class Handler(BaseHTTPRequestHandler):
         user_away = False     # after one request goes unanswered, don't ask again in this reply
         think = chat["think"]
         rounds = 0
+        finish = ""
         while state["connected"]:
             rounds += 1
             round_text, calls, usage = [], [], None
@@ -6352,6 +6383,9 @@ class Handler(BaseHTTPRequestHandler):
                                                num_ctx=num_ctx):
                     if kind == "usage":
                         usage = value
+                        continue
+                    if kind == "finish":
+                        finish = value
                         continue
                     if kind == "tool_calls":
                         calls = value
@@ -6592,6 +6626,16 @@ class Handler(BaseHTTPRequestHandler):
         t1 = time.monotonic()
 
         content_out, thinking_out = "\n\n".join(texts), "".join(thinking)
+        out_of_room = finish == "length"
+        if status == "ok" and not content_out.strip() and not tools_done:
+            status = "error"
+            error = ("The model stopped before it answered" + (
+                f" (it ran out of room: the question, help and pictures nearly filled the {num_ctx or context or 0:,} "
+                "tokens it reads at once)" if out_of_room else "") + ". Click Regenerate to try again"
+                + (", or raise the context length in Settings → Models." if out_of_room else "."))
+        elif status == "ok" and out_of_room:
+            notes.append("The answer was cut off: the model ran out of room for it. Raise the context length in "
+                         "Settings → Models, attach less, or Start fresh.")
         estimated = 0
         if not have_usage or not completion_tokens:
             if content_out or thinking_out:
