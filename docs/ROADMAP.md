@@ -32,6 +32,14 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
    opt-in, **device pairing** (each device approved once with a code on the hub, revocable),
    encrypted connections, and per-device permissions. The other machines' own graphics cards can
    still be used as backends.
+   **Next for the hub: keep working after a restart with nobody signed in.** Today the hub needs someone signed in
+   to Windows, Hearthvault's console window open, Ollama started (it's a startup app, so only after sign-in) and
+   the PC awake. Plan: the installer offers to start Hearthvault and Ollama at boot as the same Windows user
+   (Task Scheduler, "run whether the user is logged on or not"; needs the Windows password once and
+   administrator rights, which the installer avoids today), Hearthvault runs without a console window and doesn't
+   open a browser when started that way, and Settings → Home hub warns when the PC is set to sleep. Mac
+   (launchd) and Linux (systemd user service with lingering) equivalents. Windows-only parts need testing on the
+   owner's hub.
 3. **Away from home and on a phone.** Never open the hub to the internet: devices reach it through a
    private VPN into the home (WireGuard, or Tailscale / self-hosted Headscale), then pair as above. A
    phone-friendly layout.

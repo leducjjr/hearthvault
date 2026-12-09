@@ -217,6 +217,12 @@ computer now uses the hub's chats, memories and models in its browser. Remove a 
 Only paired devices on your home network can use it, and they can't change the hub's settings. Traffic on
 your home network isn't encrypted yet; for use away from home, a VPN into your home (planned) will carry it.
 
+**Keeping the hub available:** devices can use the hub only while someone is signed in to Windows on it (a locked
+screen is fine), Hearthvault's window is open (minimised is fine), Ollama is running and the PC is awake. Set
+**Settings → System → Power → Make my device sleep after** to **Never** when plugged in (the screen can still turn
+off). After Windows restarts for an update, nothing runs until someone signs in and starts Hearthvault again;
+starting by itself after a restart, with nobody signed in, is planned.
+
 **Adding devices in one sitting:** on each device, open the hub's address and click **Ask to join** (no code
 needed). Each waits with a 4-digit number. Then, at the hub, **Settings → Home hub** lists the waiting requests:
 **Approve** the ones whose number matches the device's, and each opens Hearthvault by itself. Requests expire after

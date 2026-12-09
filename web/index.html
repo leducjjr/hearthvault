@@ -325,6 +325,21 @@
           the hub's device list.</li>
         <li>Traffic on the home network isn't encrypted yet. Away from home, use a VPN into your home (planned).</li>
       </ul>
+      <h3>Keeping the hub available</h3>
+      <p>Other devices can use the hub only while all of this is true on the hub PC:</p>
+      <ul>
+        <li><b>Someone is signed in to Windows.</b> Locking the screen is fine; signing out stops everything.</li>
+        <li><b>Hearthvault is running</b>: its black window is open (it can be minimised). Closing the window stops it.
+          After the PC restarts, start it again from the Start menu or the desktop shortcut.</li>
+        <li><b>Ollama is running.</b> It starts by itself when someone signs in; otherwise open it from the Start
+          menu.</li>
+        <li><b>The PC is awake.</b> A PC that goes to sleep disappears from the network until someone wakes it. In
+          Windows: <b>Settings → System → Power</b> (or <b>Power &amp; battery</b>), set <b>Make my device sleep
+          after</b> to <b>Never</b> when plugged in. The screen can still turn off.</li>
+      </ul>
+      <p>Windows restarts for updates now and then, and after that the hub waits at the sign-in screen with nothing
+        running until someone signs in and starts Hearthvault. Starting by itself after a restart, with nobody signed
+        in, is planned.</p>
       <h3>Do I need Hearthvault on every computer?</h3>
       <p>No. Most computers only need a browser: they join the hub and use its chats, memories and models. Install
         Hearthvault on another computer too only when:</p>

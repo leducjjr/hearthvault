@@ -6,6 +6,9 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- Help and README: "Keeping the hub available": the hub works only while someone is signed in to Windows,
+  Hearthvault's window is open, Ollama is running and the PC is awake, with how to stop it sleeping. Starting by
+  itself after a restart is on the roadmap.
 - When Ollama on this PC isn't running, the message now says so and how to start it (Start menu, then reload),
   and that Ollama starts by itself only after someone signs in, which often explains it after a restart. LM Studio
   and backends on other computers get their own hints.

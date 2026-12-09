@@ -165,6 +165,10 @@ Settings; the page recovers after the restart; once removed, BEELINKY sees the j
 
 **Report:** each step's result.
 
+**Also (hub availability):** restart the hub PC and, before signing in, try the hub's address from BEELINKY.
+**Expected today:** it can't be reached until someone signs in, starts Hearthvault and Ollama runs; Help → Home hub →
+**Keeping the hub available** explains this and how to stop the hub sleeping. Report anything it doesn't cover.
+
 ## 12. PC link
 
 1. On the laptop's own Hearthvault: **Settings → Link to a home hub** → **Find hubs on my network** → **Ask to join**
