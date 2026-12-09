@@ -56,6 +56,7 @@ Version 0.9.4: **Ask Hearthvault, Mission, and safer exports**.
 - Ask Hearthvault fits its help to what the model can read at once: with Ollama's 4k default it sends fewer
   excerpts (and says so, suggesting a larger context length), and it sends only the last exchange with each new
   question, so the help isn't cut off.
+- README, website and Help say plainly that Hearthvault is still in development and so far tested by one household.
 - Opening a search result from before **Start fresh** now opens the folded earlier messages and shows it (it used
   to stay hidden in the fold). A result whose message was deleted says so. The fold has an arrow to show it opens.
 - **Ask Hearthvault is replaced by a search box on the Help page.** Type a few words and the matching parts of Help

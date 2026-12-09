@@ -7,6 +7,11 @@ It works with
 [Ollama](https://ollama.com), LM Studio, the llama.cpp server and anything else that offers the
 OpenAI-compatible chat API. Your chats are saved in a file on your PC and go nowhere else.
 
+> **Still in development.** Hearthvault is new and has so far been tested by one household, on a few Windows
+> PCs. Expect rough edges and changes between versions. Keep exports of chats and memories you care about
+> (**Export** in the sidebar), and please [report problems](https://github.com/leducjjr/hearthvault/issues)
+> so they can be fixed.
+
 ![A chat about Maine Coon care with a 9B model running on this PC](docs/images/chat.png)
 
 - **Private by design.** It runs on your PC only (`127.0.0.1`). The page loads nothing from the

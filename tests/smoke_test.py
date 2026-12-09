@@ -1570,6 +1570,9 @@ def run(tmp):
 
     print("\nHelp page")
     page_html = (Path(app.__file__).parent / "web" / "index.html").read_text("utf-8")
+    check("Still in development" in page_html and "Still in development" in (Path(app.__file__).parent / "README.md").read_text("utf-8")
+          and "Still in development" in (Path(app.__file__).parent / "docs" / "index.html").read_text("utf-8"),
+          "Help, the README and the website say Hearthvault is still in development")
     check('id="help-sends"' in page_html and "phones home" not in page_html
           and "Outbound requests" in page_html, "Help explains what Hearthvault sends")
     words = re.findall(r"<code>([^<]+)</code>", page_html.split('class="helpwords"')[1].split("</p>")[0])

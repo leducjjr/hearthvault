@@ -166,3 +166,8 @@ footer p{margin:0;max-width:none}
 .channels b{display:block;margin-bottom:4px}
 .channels span{color:var(--muted);font-size:16px}
 @media (max-width:860px){.channels{grid-template-columns:1fr}.compare tbody th{white-space:normal}}
+
+/* "Still in development" notice */
+.devnote { margin: 14px 0; padding: 10px 14px; border-left: 4px solid #c98a1b; background: rgba(201,138,27,.10);
+  border-radius: 6px; max-width: 46rem; }
+.devnote a { color: inherit; text-decoration: underline; }
