@@ -34,6 +34,24 @@ OpenAI-compatible chat API. Your chats are saved in a file on your PC and go now
 - **Stop** and **Regenerate**, a **system prompt for all chats** plus one per chat, light and dark themes.
 - Standard-library Python only. Nothing to `pip install`. MIT license.
 
+## What computer you need
+
+Only one computer needs to be strong: the one that runs the models (the hub). Every other computer, and later
+phones, just opens Hearthvault in a browser.
+
+- **Best: a PC or laptop with an NVIDIA graphics card.** These are often sold as **gaming PCs or gaming laptops**,
+  because games need the same card. What matters most is the card's **graphics memory** (VRAM), listed in the
+  specs as "6 GB GDDR6" or similar. Roughly: 6 GB runs small models (about 4 billion parameters) well, 8 GB
+  runs 8B models, 12 GB runs models up to about 14B, and 16 GB or more runs larger ones.
+- **16 GB of RAM** or more.
+- **Tested so far** on a gaming desktop with a GeForce GTX 1080 Ti (11 GB) and a gaming laptop with a GeForce
+  RTX 4050 (6 GB, 16 GB RAM), both on Windows.
+- **Macs with Apple silicon** (M1 and later) and **AMD graphics cards** should work through Ollama, but haven't
+  been tested yet.
+- **Without a graphics card** it still works, but slowly: answers can take a minute or more.
+
+**Settings → Models** shows which models fit your graphics card once Hearthvault is installed.
+
 ## Install
 
 **Coming from Local AI Chat?** Just run the installer below. It moves your chats and settings into the

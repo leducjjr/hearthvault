@@ -6,6 +6,8 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- README, website and Help: "What computer you need": a PC or laptop with an NVIDIA graphics card (often sold as
+  a gaming PC or laptop), how much graphics memory runs which models, and what has been tested so far.
 - The website now has its own copies of **Help**, **Mission** and **What's new** (hearthvault.org/help.html and
   so on), so people without a GitHub account can read them; on phones, GitHub links open GitHub's sign-in screen.
   They're made from the app's own pages, Help search included.

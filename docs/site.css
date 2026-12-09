@@ -209,3 +209,8 @@ header.top nav a[aria-current="page"]{color:var(--sent);font-weight:700}
   .doc table.compare th,.doc table.compare td{display:block;width:auto;border:0;padding:6px 12px}
   .doc table.compare tbody td:nth-of-type(1)::before{content:"Hearthvault: ";font-weight:700;color:var(--muted)}
   .doc table.compare tbody td:nth-of-type(2)::before{content:"Paid AI: ";font-weight:700;color:var(--muted)}}
+
+/* "What computer you need" box in Install */
+.need{background:var(--white);border:1px solid var(--rule);border-radius:12px;padding:14px 18px;margin:14px 0 22px;max-width:46rem}
+.need h3{margin:0 0 6px;font-size:19px}
+.need p{margin:0}
