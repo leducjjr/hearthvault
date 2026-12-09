@@ -1574,6 +1574,12 @@ def run(tmp):
                           capture_output=True, text=True)
     check(site.returncode == 0, "the website's Help, Mission and What's new pages match the app (run tests/make_site_pages.py)"
           + (": " + site.stdout.strip() if site.returncode else ""))
+    hint = app.cant_reach("http://127.0.0.1:11434/api/chat", "refused")
+    check("Ollama isn't running on this PC" in hint and "reload" in hint and "refused" in hint
+          and "LM Studio isn't answering" in app.cant_reach("http://localhost:1234/v1/models", "refused")
+          and "Is that computer on" in app.cant_reach("http://192.168.1.20:11434/v1/models", "timed out")
+          and "Is the backend running" in app.cant_reach("https://api.example.com/v1/models", "refused"),
+          "a backend that doesn't answer gets a hint on how to start it (Ollama, LM Studio, another computer)")
     check("Still in development" in page_html and "Still in development" in (Path(app.__file__).parent / "README.md").read_text("utf-8")
           and "Still in development" in (Path(app.__file__).parent / "docs" / "index.html").read_text("utf-8"),
           "Help, the README and the website say Hearthvault is still in development")

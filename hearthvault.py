@@ -827,9 +827,28 @@ def open_url(url, body=None, api_key="", timeout=600, method=None):
     except urllib.error.HTTPError as e:
         raise BackendError(describe_http_error(e)) from None
     except urllib.error.URLError as e:
-        raise BackendError(f"Can't reach {url.split('/v1')[0]} ({e.reason}). Is the backend running?") from None
+        raise BackendError(cant_reach(url, e.reason)) from None
     except (TimeoutError, OSError) as e:
-        raise BackendError(f"Can't reach {url.split('/v1')[0]} ({e}). Is the backend running?") from None
+        raise BackendError(cant_reach(url, e)) from None
+
+
+def cant_reach(url, reason):
+    """What to say when a backend doesn't answer: for the usual programs on this PC, how to start them."""
+    base = url.split("/v1")[0].split("/api/")[0]
+    port = urllib.parse.urlsplit(url).port
+    where = where_is(url)
+    if where == "local" and port == 11434:
+        start = {"win32": "Open Ollama from the Start menu", "darwin": "Open Ollama from Applications"}.get(
+            sys.platform, "Start Ollama (ollama serve)")
+        return (f"Ollama isn't running on this PC. {start}, wait a few seconds, then reload this page. (Ollama starts "
+                f"by itself only after someone signs in, so this often happens after the PC restarts.) "
+                f"Details: can't reach {base} ({reason}).")
+    if where == "local" and port == 1234:
+        return (f"LM Studio isn't answering. Open LM Studio, start its server (Developer tab), then reload this page. "
+                f"Details: can't reach {base} ({reason}).")
+    if where == "network":
+        return (f"Can't reach {base} ({reason}). Is that computer on, and is the backend running there?")
+    return f"Can't reach {base} ({reason}). Is the backend running?"
 
 
 def describe_http_error(e):
