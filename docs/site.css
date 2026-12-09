@@ -171,3 +171,41 @@ footer p{margin:0;max-width:none}
 .devnote { margin: 14px 0; padding: 10px 14px; border-left: 4px solid #c98a1b; background: rgba(201,138,27,.10);
   border-radius: 6px; max-width: 46rem; }
 .devnote a { color: inherit; text-decoration: underline; }
+
+/* Help, Mission and What's new pages (made by tests/make_site_pages.py from the app's own pages) */
+.doc{padding:28px 0 56px}
+.doc .wrap{max-width:860px}
+.doc h1{font-size:clamp(32px,4vw,44px);margin:8px 0 12px}
+.doc h2{font-size:26px;margin:26px 0 8px}
+.doc h3{font-size:20px;margin:22px 0 6px}
+.doc h4{font-size:18px;margin:18px 0 4px}
+.doc p,.doc li{max-width:none}
+.doc li{margin:6px 0}
+.doc .muted{color:var(--muted)}
+.doc code{font-family:var(--mono);font-size:.9em;background:#e9edf2;padding:1px 5px;border-radius:4px}
+.doc kbd{font-family:var(--mono);font-size:.85em;border:1px solid var(--rule);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--white)}
+.doc article.help{border-top:1px solid var(--rule);padding:4px 0 10px;scroll-margin-top:80px}
+.doc .docnote{font-size:15px;color:var(--muted);border-left:4px solid var(--sent);padding:6px 12px;background:var(--white);border-radius:6px}
+.doc .helptoc{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 22px}
+.doc a{color:var(--link)}
+.doc #helpSearch{width:100%;max-width:40rem;font:inherit;padding:10px 14px;border:1px solid var(--rule);border-radius:10px;background:var(--white);margin:6px 0 10px}
+.doc .helpresults{display:flex;flex-direction:column;gap:8px;margin-bottom:18px}
+.doc .helphit{display:block;width:100%;text-align:left;padding:10px 14px;border-radius:10px;background:var(--white);border:1px solid var(--rule);cursor:pointer;font:inherit;color:inherit}
+.doc .helphit:hover,.doc .helphit:focus-visible{border-color:var(--sent)}
+.doc .helphit b{display:block}
+.doc .helphit span{display:block;color:var(--muted);font-size:.9em}
+.doc .flash{animation:docflash 2s ease-out}
+@keyframes docflash{from{background:rgba(15,118,110,.14)}to{background:transparent}}
+.doc table.compare{border-collapse:collapse;width:100%;font-size:16px;margin:10px 0;background:var(--white)}
+.doc table.compare th,.doc table.compare td{border-bottom:1px solid var(--rule);padding:10px 12px;text-align:left;vertical-align:top}
+.doc table.compare thead th{background:#e9edf2}
+.doc .tablewrap,.doc table.compare{overflow-x:auto}
+@media (max-width:640px){.doc table.compare{display:block}}
+header.top nav a[aria-current="page"]{color:var(--sent);font-weight:700}
+.doc .compare .pro::before,.doc .compare .con::before{content:none}
+.doc .compare .pro .mark{font-weight:700;color:var(--sent)}
+.doc .compare .con .mark{font-weight:700;color:#b42318}
+@media (max-width:640px){.doc table.compare thead{display:none}.doc table.compare tr{display:block;border-bottom:1px solid var(--rule)}
+  .doc table.compare th,.doc table.compare td{display:block;width:auto;border:0;padding:6px 12px}
+  .doc table.compare tbody td:nth-of-type(1)::before{content:"Hearthvault: ";font-weight:700;color:var(--muted)}
+  .doc table.compare tbody td:nth-of-type(2)::before{content:"Paid AI: ";font-weight:700;color:var(--muted)}}

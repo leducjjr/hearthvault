@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Help - Hearthvault</title>
+<meta name="description" content="How to use Hearthvault, the private home AI: chats, memories, web search, the home hub, exports and more.">
+<link rel="icon" href="images/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<!-- Made by tests/make_site_pages.py from the app's own pages. Don't edit by hand. -->
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="images/logo.svg" alt="">Hearthvault</a>
+    <nav aria-label="Pages"><a href="index.html">Home</a><a href="help.html" aria-current="page">Help</a><a href="mission.html">Mission</a><a href="changes.html">What's new</a><a href="index.html#install">Install</a></nav>
+  </div>
+</header>
+<main id="main" class="doc">
+  <div class="wrap">
+    <p class="docnote">This is the same text as the Help page inside Hearthvault 0.9.4. Links to <b>Settings</b> screens work only in the app.</p>
+<div id="helpView">
+    <h1>Help</h1>
+    <p class="muted">How Hearthvault works, in short. Everything here happens on your own computers: nothing is sent
+      anywhere unless you pick a backend elsewhere or allow a web search.</p>
+    <p class="muted"><b>Still in development:</b> Hearthvault is new and so far tested by one household. Expect rough
+      edges, keep exports of anything important, and please report problems on the project's GitHub page.</p>
+    <input id="helpSearch" type="search" autocomplete="off" spellcheck="false"
+      placeholder="Search Help, for example: switch to LM Studio" aria-label="Search Help">
+    <div id="helpResults" class="helpresults" hidden aria-live="polite"></div>
+    <nav class="helptoc" aria-label="Help topics">
+      <a href="#help-start">Getting started</a> <a href="#help-chats">Chats</a>
+      <a href="#help-files">Pictures and documents</a> <a href="#help-web">Web search</a>
+      <a href="#help-memories">Memories</a> <a href="#help-hub">Home hub</a>
+      <a href="#help-link">Linking a PC</a> <a href="#help-export">Exports and backups</a>
+      <a href="#help-models">Models and speed</a> <a href="#help-privacy">Privacy</a>
+      <a href="#help-trouble">If something goes wrong</a>
+    </nav>
+
+    <article class="help" id="help-start">
+      <h2>Getting started</h2>
+      <ol>
+        <li>Pick a <b>Backend</b> and a <b>Model</b> in the boxes at the top of the chat (both filter as you type).
+          The backend is the program that runs the models. Ollama is a separate free program (the installer offers
+          to install it), and "Ollama (this PC)" is already in the list for it.</li>
+        <li>To use another backend, such as LM Studio, add it in <b>Settings → Backends</b>, then pick it in the
+          chat's <b>Backend</b> box. <b>Settings → Defaults for new chats</b> sets the backend and model new chats
+          start with.</li>
+        <li>Type your question. <b>Enter</b> sends, <b>Shift+Enter</b> starts a new line, <b>Esc</b> or
+          <b>Stop</b> ends a reply early.</li>
+        <li>No models yet? <b>Settings → Models</b> suggests ones that fit your graphics card and downloads them.</li>
+      </ol>
+      <p>Questions about Hearthvault itself: type a few words in the <b>search box</b> at the top of this page. It
+        shows the matching parts of Help straight away, with no AI involved, so it can't make anything up. Ask about
+        the app in a chat and the answer gets a <b>Search Help for this</b> button, because a model can get the app's
+        buttons and screens wrong. <b>Mission</b> (in the app's sidebar) says what Hearthvault is for and compares it with a paid AI
+        subscription.</p>
+    </article>
+
+    <article class="help" id="help-chats">
+      <h2>Chats</h2>
+      <ul>
+        <li><b>New chat</b> starts with the open chat's backend, model, Web and Thinking settings (or the defaults
+          in <b>Settings → Defaults for new chats</b>).</li>
+        <li><b>Thinking</b>: models that think first show it in a folded box. <b>Thinking: off</b> answers quick
+          questions faster.</li>
+        <li><b>Regenerate</b> asks the same question again; switch the model first to compare models.</li>
+        <li><b>Start fresh</b>: every question normally sends the whole chat to the model, so long chats get slow.
+          Start fresh makes the next question start over; earlier messages stay in the chat, folded.</li>
+        <li>Each question is sent with <b>today's date and the time</b> on this PC, so "what's on this weekend?" or
+          "how long until Friday?" work. It isn't saved in the chat. The model is also told it can't save, store or
+          send anything itself.</li>
+        <li><b>System prompt</b>: standing instructions for this chat. <b>Settings → System prompt for all chats</b>
+          applies to every chat.</li>
+        <li><b>Pin</b> keeps a chat at the top. <b>Delete</b> (click twice) removes it; <b>Export</b> in the sidebar
+          deletes several at once.</li>
+        <li>Under each answer: tokens, speed, time to the first word, and whether the model ran on the graphics card
+          ("on GPU") or partly on the processor (slower).</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-files">
+      <h2>Pictures and documents</h2>
+      <ul>
+        <li><b>Attach</b>, drop files on the chat, or paste with <b>Ctrl+V</b> (for example a snip from
+          <b>Windows+Shift+S</b>). Each file shows above the message box until you send it; ✕ removes it.</li>
+        <li><b>Screenshot</b> captures a screen or window you choose. It works on the hub PC itself; paired devices
+          need HTTPS for it (planned), so snip and paste there.</li>
+        <li><b>Pictures</b> go to models that can read them: the model line says <b>reads pictures</b>.</li>
+        <li><b>Documents</b>: text, code and CSV files, PDFs, Word (.docx and .doc), Excel (.xlsx and .xls), PowerPoint
+          (.pptx), OpenDocument (.odt, .ods, .odp) and RTF. Spreadsheets arrive as rows of values, sheet by sheet, with
+          dates as dates and formulas as their results. The text goes to the model with your question
+          (up to 60,000 characters each). Scanned and password-locked PDFs can't be read.</li>
+        <li>A model only reads as much as its <b>context length</b> allows (Ollama's settings). If a question doesn't
+          fit, the answer says so.</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-web">
+      <h2>Web search</h2>
+      <ul>
+        <li>Set it up once in <b>Settings → Web search</b> (private search, about 60 MB). Then click <b>Web: off</b> in
+          a chat to turn it on.</li>
+        <li>Every search and every page the model wants to read waits on a card: nothing is sent until you click
+          <b>Allow</b>. The model can read PDFs it finds as well as web pages.</li>
+        <li><b>Always allow example.com</b> reads that site's pages without asking (searches always ask).
+          <b>Never use</b> puts a site on the do-not-use list; sites that turn readers away are added there by
+          themselves.</li>
+        <li>Everything sent is listed in <b>Settings → Outbound requests</b>.</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-memories">
+      <h2>Memories</h2>
+      <p>What your home AI knows about your household. Chats with <b>Memory: on</b> (the default) send each question
+        with the memories that matter to it.</p>
+      <ul>
+        <li>Each memory is about <b>the household</b>, <b>one computer</b> (used on that computer, or when a question
+          names it) or <b>one person</b>.</li>
+        <li><b>Always use it</b>: sent with every question in chats with Memory on. Without it, a memory is sent only
+          when it matches the question's words (the best 8 matches). Keep "always" for short, broadly useful facts.</li>
+        <li><b>Fill in this PC's details</b> adds standard memories about the computer (system, processor, RAM,
+          graphics card, drives); click again after changes to update them.</li>
+        <li><b>Remember…</b> under any of your messages copies it into the Add a memory form.</li>
+      </ul>
+      <h3>Asking a chat to remember something</h3>
+      <p>The model can suggest a memory, but only when your message asks it to remember something. These words do
+        that, anywhere in the message:</p>
+      <p class="helpwords"><code>remember</code> <code>memorize</code> <code>don't forget</code> <code>do not forget</code>
+        <code>keep in mind</code> <code>note that</code> <code>make a note</code> <code>save this</code>
+        <code>save that</code> <code>save it</code> <code>for future reference</code></p>
+      <p>For example: "Please remember that our router is in the hall closet", or "Keep in mind that the downstairs PC is
+        for homework". The chat needs <b>Memory: on</b> and a model that can use tools (qwen3.5 can). A card shows the
+        suggested memory; edit it, then <b>Save</b> or <b>Skip</b>. Nothing is saved until you click Save.</p>
+    </article>
+
+    <article class="help" id="help-hub">
+      <h2>Home hub</h2>
+      <p>One PC holds the household's chats, memories and models; the others use it in their browser.</p>
+      <ol>
+        <li>On the hub PC: <b>Settings → Home hub</b>, tick the box, <b>Save</b>. If Windows asks whether Python may
+          use the network, choose <b>Private networks</b>.</li>
+        <li>On another computer, open the address it shows (for example <code>http://office-pc:8780</code>; the name
+          keeps working when the router hands out new addresses), type a name and click <b>Ask to join</b>.</li>
+        <li>Back at the hub, <b>Waiting to join</b> lists the request with a 4-digit number. <b>Approve</b> it when the
+          device shows the same number; the device opens Hearthvault by itself.</li>
+      </ol>
+      <ul>
+        <li>A pairing code works too: <b>Add a device</b> on the hub, then "Have a pairing code instead?" on the device.</li>
+        <li>Browsers keep the pairing per address: a device paired at the IP address isn't paired at the name. Use
+          one address.</li>
+        <li>Paired devices can chat, search, use memories and export; Settings stay on the hub PC. Remove a device in
+          the hub's device list.</li>
+        <li>Traffic on the home network isn't encrypted yet. Away from home, use a VPN into your home (planned).</li>
+      </ul>
+      <h3>Do I need Hearthvault on every computer?</h3>
+      <p>No. Most computers only need a browser: they join the hub and use its chats, memories and models. Install
+        Hearthvault on another computer too only when:</p>
+      <ul>
+        <li><b>It's a laptop that leaves the house.</b> The hub can't be reached away from home yet, so its own copy
+          keeps working on the road (with its own chats).</li>
+        <li><b>It has a good graphics card of its own</b> and you want to run models on it.</li>
+        <li><b>It must work when the hub PC is off.</b></li>
+        <li><b>You want it to send its own details to the hub</b> (see Linking a PC's own Hearthvault below).</li>
+      </ul>
+      <p>A computer can do both: use the hub in a browser at home and run its own copy for the times above. The two
+        copies keep separate chats.</p>
+    </article>
+
+    <article class="help" id="help-link">
+      <h2>Linking a PC's own Hearthvault</h2>
+      <p>For a PC that runs Hearthvault itself (a laptop that travels, say): its chats stay on it, and it can send
+        things to the hub when you click.</p>
+      <ol>
+        <li>On that PC: <b>Settings → Link to a home hub → Find hubs on my network</b>, then <b>Ask to join</b> (or
+          type the hub's address).</li>
+        <li>Approve it on the hub when the numbers match. It's listed as "Hearthvault on a PC".</li>
+        <li><b>Send this PC's details to the hub</b> puts its details in the hub's memories.</li>
+      </ol>
+      <p>Only the PC starts a connection, only when you click; the hub never reaches into it. <b>Unlink</b> removes it.</p>
+    </article>
+
+    <article class="help" id="help-export">
+      <h2>Exports and backups</h2>
+      <ul>
+        <li><b>Export…</b> at the top of a chat opens the Export screen with that chat picked, so you can see and
+          change what goes into the file before you download it.</li>
+        <li>The Export screen starts at <b>today</b> each time: only today's messages go in unless you pick another
+          period or <b>Any time</b>.</li>
+        <li><b>Only what the chats show</b> (ticked at first) leaves out messages folded away by <b>Start fresh</b>.
+          A chat's title comes from its first message, so check it too.</li>
+        <li><b>Check for private details first</b> (ticked at first): <b>Check and download</b> looks through exactly what
+          the file would hold, with a quick pattern search (phone numbers, emails, addresses, codes, card and ID numbers)
+          and with the default model, then lists what it found with the words around each one. Ticked details are
+          replaced with <b>[removed]</b> in the file; untick any that are fine to share. The check runs on your own
+          computers: if the default backend is on the internet, only the pattern search runs. It can miss things, and
+          pictures can't be checked, so read the file before you share it.</li>
+        <li><b>Export</b> (in the app's sidebar): pick chats, Markdown or JSON, what to include, and optionally a period. Markdown is
+          easy to read and to give to another AI; JSON keeps everything, including pictures.</li>
+        <li><b>Before sharing an export outside the household</b> (a public AI, email, a forum): exports can hold
+          addresses, phone numbers, door or gate codes, health and money details from your messages, attached files and
+          memories. Untick <b>Attached files' text and pictures</b> and <b>Memories used and saved</b> unless needed,
+          export only the chats (and period) you mean to share, and read the file through first.</li>
+        <li>The same goes for <b>Memories → Export</b>: filter or tick only the memories you mean to share.</li>
+        <li><b>Download all chats</b> is a full backup: keep it private and never give it to a public AI.</li>
+        <li><b>Memories → Export</b>: a file to import on another PC, or a readable list for another AI.</li>
+        <li><b>Settings → Your data</b>: download all chats as a backup; export settings to set up another PC (no API
+          keys or chats are included).</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-models">
+      <h2>Models and speed</h2>
+      <ul>
+        <li>A model runs fastest when its size fits in the graphics card's memory ("on GPU" under the answer).
+          <b>Settings → Models</b> marks which ones fit.</li>
+        <li>Long chats and big documents slow the first word down: use <b>Start fresh</b>, or ask about one part at a
+          time.</li>
+        <li><b>Context length</b> (how much a model reads at once) is set by Hearthvault for each question:
+          <b>Settings → Models</b> shows how much fits each model on this PC (<b>Reads at once</b>), and Automatic
+          uses that. Ollama's own 4k default forgets the start of longer chats.</li>
+        <li>Small models make mistakes, invent details and miscount. Check facts that matter.</li>
+      </ul>
+      <h3>Why the same question gets a different answer</h3>
+      <p>Models choose each word with a little chance built in, so answers don't sound mechanical. Ask the same
+        question twice, or click <b>Regenerate</b>, and the wording, length and even the details can change. Smaller
+        models vary more than large ones.</p>
+      <ul>
+        <li><b>To compare two models</b> (or two prompts), ask the same question two or three times with each and look
+          at the pattern, not at one answer.</li>
+        <li><b>For answers that matter</b>, Regenerate once or twice: if the answers disagree, the model isn't sure and
+          the fact needs checking.</li>
+        <li><b>For steadier answers</b>, use a larger model, keep the question specific, and put standing instructions
+          in the chat's <b>System prompt</b>.</li>
+      </ul>
+    </article>
+
+    <article class="help" id="help-privacy">
+      <h2>Privacy</h2>
+      <ul>
+        <li>Hearthvault sends nothing about you to us or anyone else: no accounts, no analytics, no updates checked behind your back.</li>
+        <li>Your messages go only to the backend you pick. A backend on the internet shows an orange <b>Internet</b>
+          badge.</li>
+        <li>Web searches and pages are read only after you allow them, and every one is listed under
+          <b>Settings → Outbound requests</b>.</li>
+        <li>Nothing is saved to memory without you. API keys never reach the page or exports.</li>
+      </ul>
+      <h3 id="help-sends">What Hearthvault sends, and when</h3>
+      <p>Hearthvault sends nothing about you to us. It has no accounts, analytics, crash reports or automatic
+        update checks. These are the only things that leave this PC, and each one starts with something you do:</p>
+      <ul>
+        <li><b>Your messages, to the backend you pick.</b> Ollama on this PC never leaves it. A backend on another
+          computer gets the chat over your home network; a backend on the internet (orange <b>Internet</b> badge)
+          gets it over the internet, under that service's own rules.</li>
+        <li><b>Web searches</b>, only in chats with Web on and only after you click Allow. Private search passes the
+          words to search engines such as DuckDuckGo or Bing, without your name, chats or memories.
+          <b>Test search</b> in Settings sends the words you type there.</li>
+        <li><b>Web pages read</b>, after you click Allow, or straight away for sites you put on your trusted list.
+          Only the page address is asked for; nothing from your chat goes with it.</li>
+        <li><b>Model downloads</b>, when you click Download in Settings → Models (Ollama fetches them from its
+          library).</li>
+        <li><b>Private search setup</b>, when you click Install: the SearXNG program from GitHub and its parts from
+          pypi.org.</li>
+        <li><b>Home hub</b>, if you turn it on: other computers in your home talk to this one, and only after you
+          pair them. A linked PC connects to the hub only when you click.</li>
+      </ul>
+      <p>Everything in this list except your chats with a backend is recorded in <b>Settings → Outbound
+        requests</b>, with the time, where it went and whether it worked. Requests you declined are listed too, as
+        "not sent". The code is open: anyone can check these claims in <code>hearthvault.py</code>.</p>
+    </article>
+
+    <article class="help" id="help-trouble">
+      <h2>If something goes wrong</h2>
+      <ul>
+        <li><b>"Can't reach the backend"</b>: start Ollama (or your other backend), then try again.</li>
+        <li><b>A banner says to reload or restart</b>: Hearthvault was updated. Reload the page, or restart
+          Hearthvault on that PC.</li>
+        <li><b>The model list is empty</b>: download a model in <b>Settings → Models</b>.</li>
+        <li><b>A device can't reach the hub</b>: check Home hub is on, both are on the home network, and Windows allowed
+          Python on <b>Private networks</b>.</li>
+        <li><b>Find hubs finds nothing</b>: some routers keep Wi-Fi and wired computers apart; type the hub's address
+          instead.</li>
+        <li><b>A reply stopped or failed</b>: <b>Regenerate</b> tries again. Failed replies aren't sent to the model
+          with later questions.</li>
+      </ul>
+    </article>
+  
+</div>
+  </div>
+</main>
+<footer>
+  <div class="wrap">
+    <p>Free under the <a href="https://github.com/leducjjr/hearthvault/blob/main/LICENSE">MIT license</a>.</p>
+    <p>Not affiliated with Ollama or any AI company.</p>
+  </div>
+</footer>
+<script>
+const $ = (sel, root = document) => root.querySelector(sel);
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'html') e.innerHTML = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false)
+    e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return e;
+}
+
+/* Help search: no AI, just the words of the question matched to the Help page's sections (the same simple word
+   stems as memories, rarer words counting more). It can't invent anything, and it's instant on any computer. */
+const HELP_STOP = new Set(('a about above after again all am an and any are as at be because been before being below between ' +
+  'both but by can could did do does doing down during each few for from further had has have having he her here hers ' +
+  'him his how i if in into is it its just me more most my no nor not now of off on once only or other our out over own ' +
+  'same she should so some such than that the their them then there these they this those through to too under until up ' +
+  'very was we were what when where which while who whom why will with would you your tell know please give show find ' +
+  'get make need want like also us one two new hearthvault app program use using used way').split(' '));
+
+function helpWords(text) {
+  const out = new Set();
+  for (let w of (text.toLowerCase().match(/[a-z0-9]+/g) || [])) {
+    if (w.length < 3 || HELP_STOP.has(w)) continue;
+    for (const end of ['ing', 'ies', 'es', 'ed', 's']) {
+      if (w.length > end.length + 2 && w.endsWith(end)) { w = w.slice(0, -end.length) + (end === 'ies' ? 'y' : ''); break; }
+    }
+    out.add(w);
+  }
+  return out;
+}
+
+let helpSections = null;
+function loadHelpSections() {
+  if (helpSections) return helpSections;
+  helpSections = [];
+  document.querySelectorAll('#helpView article.help').forEach(art => {
+    const h2 = art.querySelector('h2'), topic = h2 ? h2.textContent.trim() : '';
+    let cur = { title: topic, at: art, text: '' };
+    const parts = [cur];
+    for (const node of art.children) {
+      if (node.tagName === 'H2') continue;
+      if (node.tagName === 'H3') {
+        cur = { title: topic + ' › ' + node.textContent.trim(), at: node, text: '' };
+        parts.push(cur);
+      } else cur.text += node.textContent + ' ';
+    }
+    for (const p of parts) {
+      p.text = p.text.replace(/\s+/g, ' ').trim();
+      if (p.text) { p.words = helpWords(p.title + ' ' + p.text); helpSections.push(p); }
+    }
+  });
+  return helpSections;
+}
+
+function searchHelp(query, most = 5) {
+  const words = helpWords(query), all = loadHelpSections();
+  if (!words.size) return [];
+  const n = all.length, scored = [];
+  for (const s of all) {
+    let score = 0;
+    for (const w of words) {
+      if (!s.words.has(w)) continue;
+      const df = all.filter(x => x.words.has(w)).length;
+      score += Math.log((n + 1) / (df + 0.5));
+      if (helpWords(s.title).has(w)) score += 1;          // a word in the heading counts a little more
+    }
+    if (score > 0) scored.push([score, s]);
+  }
+  return scored.sort((a, b) => b[0] - a[0]).slice(0, most).map(x => x[1]);
+}
+
+function helpSnippet(s, words) {
+  const sentences = s.text.match(/[^.!?]+[.!?]*/g) || [s.text];
+  const best = sentences.map(t => [[...helpWords(t)].filter(w => words.has(w)).length, t]).sort((a, b) => b[0] - a[0])[0];
+  const t = (best ? best[1] : s.text).trim();
+  return t.length > 220 ? t.slice(0, 217) + '…' : t;
+}
+
+function drawHelpResults() {
+  const q = $('#helpSearch').value.trim(), box = $('#helpResults');
+  if (!q) { box.replaceChildren(); box.hidden = true; return; }
+  const words = helpWords(q), found = searchHelp(q);
+  box.hidden = false;
+  if (!found.length) {
+    box.replaceChildren(el('p', { class: 'muted' }, 'Nothing in Help matches those words. Try other words, or browse the topics below.'));
+    return;
+  }
+  box.replaceChildren(...found.map(s => el('button', { type: 'button', class: 'helphit', onclick: () => {
+    s.at.scrollIntoView({ block: 'start' });
+    s.at.classList.remove('flash'); void s.at.offsetWidth; s.at.classList.add('flash');
+  } }, el('b', {}, s.title), el('span', {}, helpSnippet(s, words)))));
+}
+
+(function () {
+  var box = $('#helpSearch');
+  box.addEventListener('input', drawHelpResults);
+  var q = new URLSearchParams(location.search).get('q');
+  if (q) { box.value = q; drawHelpResults(); }
+})();
+</script>
+</body>
+</html>

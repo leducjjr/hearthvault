@@ -1570,6 +1570,10 @@ def run(tmp):
 
     print("\nHelp page")
     page_html = (Path(app.__file__).parent / "web" / "index.html").read_text("utf-8")
+    site = subprocess.run([sys.executable, str(Path(__file__).parent / "make_site_pages.py"), "--check"],
+                          capture_output=True, text=True)
+    check(site.returncode == 0, "the website's Help, Mission and What's new pages match the app (run tests/make_site_pages.py)"
+          + (": " + site.stdout.strip() if site.returncode else ""))
     check("Still in development" in page_html and "Still in development" in (Path(app.__file__).parent / "README.md").read_text("utf-8")
           and "Still in development" in (Path(app.__file__).parent / "docs" / "index.html").read_text("utf-8"),
           "Help, the README and the website say Hearthvault is still in development")

@@ -1551,6 +1551,7 @@ function openHelp(topic, query) {
   if (query) $('#helpSearch').focus();
 }
 
+// <site-help-search> (tests/make_site_pages.py copies this block into the website's Help page)
 /* Help search: no AI, just the words of the question matched to the Help page's sections (the same simple word
    stems as memories, rarer words counting more). It can't invent anything, and it's instant on any computer. */
 const HELP_STOP = new Set(('a about above after again all am an and any are as at be because been before being below between ' +
@@ -1633,6 +1634,7 @@ function drawHelpResults() {
     s.at.classList.remove('flash'); void s.at.offsetWidth; s.at.classList.add('flash');
   } }, el('b', {}, s.title), el('span', {}, helpSnippet(s, words)))));
 }
+// </site-help-search>
 
 async function openMemories() {
   showView('memoriesView');
