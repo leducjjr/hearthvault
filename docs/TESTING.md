@@ -74,8 +74,8 @@ never as an empty answer, and later answers don't repeat Hearthvault's notes as 
 ## 3b. Exact prompt (translategemma)
 
 1. New chat with **translategemma:12b**. **System prompt** → untick **Add Hearthvault's own instructions**, choose
-   **at the start of each question, then two blank lines**, paste the prompt from ollama.com/library/translategemma
-   with the placeholders filled in (English (en) to French (fr)), **Save**.
+   **directly in front of the question**, paste the prompt from ollama.com/library/translategemma with the
+   placeholders filled in (English (en) to French (fr)), press Enter three times at the end (two blank lines), **Save**.
 2. Send the Romeo passage (without speaker names), then a plain sentence.
 3. Export the chat.
 

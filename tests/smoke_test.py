@@ -1095,12 +1095,17 @@ def run(tmp):
     check(sys_msgs == [exact] and not sent["time_notes"] and not sent.get("tools")
           and sent["messages"][-1]["content"] == "Where shall we dine? Remember that",
           "...then only the chat's prompt is sent, exactly: no app note, all-chats prompt, date, memories, web or memory tools")
-    st, x = c.req("PATCH", f"/api/chats/{pc['id']}", {"prompt_place": "message"})
+    spaced = "  " + exact + "\n\n\n"           # the user's own spacing, kept exactly
+    st, x = c.req("PATCH", f"/api/chats/{pc['id']}", {"prompt_place": "message", "system_prompt": spaced})
     c.stream(pc["id"], {"content": "Good night."})
     sent = FakeAI.seen[-1]
     check(x["prompt_place"] == "message" and not any(m["role"] == "system" for m in sent["messages"])
-          and sent["messages"][-1]["content"] == exact + "\n\n\nGood night." and not sent["time_notes"],
-          "...or at the start of the question, then two blank lines (as translategemma's page asks)")
+          and sent["messages"][-1]["content"] == spaced + "Good night." and not sent["time_notes"],
+          "...or directly in front of the question, unchanged (the user types the blank lines the model asks for)")
+    st, x = c.req("PATCH", f"/api/chats/{pc['id']}", {"prompt_place": ""})
+    c.stream(pc["id"], {"content": "Good morning."})
+    check([m["content"] for m in FakeAI.seen[-1]["messages"] if m["role"] == "system"] == [spaced],
+          "...and as the system message it is unchanged too")
     r, text = c.req("GET", f"/api/chats/{pc['id']}/export?format=md", raw=True)
     check("Hearthvault's own instructions: off" in text and "**System prompt (all chats):**" not in text
           and "**System prompt (this chat):**" in text, "...and the export says so and shows only the chat's prompt")

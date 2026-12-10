@@ -76,8 +76,10 @@
         <li><b>Models that need an exact prompt</b> (such as translategemma, whose page on ollama.com gives the exact
           words to send): in <b>System prompt</b>, untick <b>Add Hearthvault's own instructions</b>. Then only this
           chat's prompt is sent, exactly as written: no app note, date and time, all-chats prompt, memories, web or
-          Help. Choose whether it goes as the system message or at the start of each question (followed by two blank
-          lines, as translategemma asks). Fill in the model's placeholders yourself, for example
+          Help. Choose whether it goes as the system message or directly in front of the question you send. Nothing is added or
+          trimmed, so end the prompt with whatever the model's page asks for (translategemma wants two blank lines
+          before the text: press Enter three times at the end of the prompt). Fill in the model's placeholders
+          yourself, for example
           <code>{TARGET_LANG}</code> → French. Web and Memory stay off in that chat.</li>
         <li><b>Pin</b> keeps a chat at the top. <b>Delete</b> (click twice) removes it; <b>Export</b> in the sidebar
           deletes several at once.</li>

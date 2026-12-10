@@ -7,8 +7,9 @@ User-visible changes. Newest first.
 Since 0.9.4 (in the next release):
 
 - **Exact prompts for models that need them.** A chat's **System prompt** panel has a new box, **Add Hearthvault's
-  own instructions** (ticked by default). Untick it and only the chat's prompt is sent, exactly as written, either as
-  the system message or at the start of each question followed by two blank lines (as translategemma's page asks):
+  own instructions** (ticked by default). Untick it and only the chat's prompt is sent, unchanged (nothing added or
+  trimmed, so you type any blank lines the model asks for), either as the system message or directly in front of
+  the question:
   no app note, date and time, all-chats prompt, memories, web or Help. Web and Memory are off in such a chat, and
   exports say so.
 - **Settings → Models** shows the largest model download that runs fast on this PC's graphics card (and partly on

@@ -4058,8 +4058,8 @@ def chat_markdown(store, chat, include=None, heading="#", period=None):
     if "times" in include:
         out.append(f"- Started: {chat['created']}")
     if plain_prompt(chat):
-        out.append("- Hearthvault's own instructions: off (only this chat's prompt was sent, "
-                   + ("at the start of each question)" if chat.get("prompt_place") == "message" else "as the system message)"))
+        out.append("- Hearthvault's own instructions: off (only this chat's prompt was sent, unchanged, "
+                   + ("directly in front of the newest question)" if chat.get("prompt_place") == "message" else "as the system message)"))
     elif chat.get("web"):
         out.append("- Web search: on (each request approved by the user)")
     left_out = [EXPORT_PARTS[p].lower() for p in EXPORT_PARTS if p not in include]
@@ -4404,8 +4404,8 @@ def system_message(store, chat, use_web, memories=(), machine="", offer_memory=F
     APP_NOTE, so small models don't claim to save or store things. A chat with Hearthvault's instructions off
     (app_prompts 0) gets only its own prompt, as written, and nothing when it goes into the message instead."""
     if plain_prompt(chat):
-        text = chat["system_prompt"].strip()
-        return text if text and chat.get("prompt_place") != "message" else ""
+        text = chat["system_prompt"]           # exactly as written: spaces and blank lines are the user's to choose
+        return text if text.strip() and chat.get("prompt_place") != "message" else ""
     parts = [APP_NOTE]
     if asks_about_app(question):           # a question about the app in an ordinary chat: give it the Help too
         parts.append(app_help_note(question, min(budget or APP_HELP_BUDGET, APP_HELP_BUDGET)))
@@ -4430,10 +4430,10 @@ def plain_prompt(chat):
 
 
 def prompt_into_message(history, prompt):
-    """Put the chat's prompt at the start of the newest user message, then two blank lines (as some model pages
-    ask, translategemma's among them)."""
-    prompt = (prompt or "").strip()
-    if not prompt:
+    """Put the chat's prompt, unchanged, directly in front of the newest user message: nothing is added or trimmed,
+    so blank lines a model's page asks for (translategemma wants two) go at the end of the prompt itself."""
+    prompt = prompt or ""
+    if not prompt.strip():
         return
     for m in reversed(history):
         if m["role"] != "user":
@@ -4441,11 +4441,11 @@ def prompt_into_message(history, prompt):
         if isinstance(m["content"], list):
             part = next((p for p in m["content"] if p.get("type") == "text"), None)
             if part:
-                part["text"] = prompt + "\n\n\n" + part["text"]
+                part["text"] = prompt + part["text"]
             else:
                 m["content"].insert(0, {"type": "text", "text": prompt})
         else:
-            m["content"] = prompt + "\n\n\n" + m["content"]
+            m["content"] = prompt + m["content"]
         return
 
 
