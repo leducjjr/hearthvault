@@ -408,6 +408,19 @@
           uses that. Ollama's own 4k default forgets the start of longer chats.</li>
         <li>Small models make mistakes, invent details and miscount. Check facts that matter.</li>
       </ul>
+      <h3>Finding models on ollama.com</h3>
+      <p><b>Settings → Models</b> shows this PC's graphics card and memory, the largest download that runs fast on it,
+        and which <b>Download size</b> to pick on ollama.com.</p>
+      <ol>
+        <li>On <a href="https://ollama.com/search" target="_blank" rel="noopener noreferrer">ollama.com/search</a>,
+          click <b>Local</b>, tick <b>Tools</b> (and <b>Vision</b> for pictures), and set <b>Download size</b>.</li>
+        <li>Open a model and click its <b>tags</b> (its sizes, such as <code>qwen4:8b</code>); pick the largest that
+          fits.</li>
+        <li>Type the full name with its tag in <b>Settings → Models</b> and click <b>Download</b>.</li>
+      </ol>
+      <p>Models marked <b>cloud</b>, with <b>$</b> signs and numbers like <b>1M</b>, run on Ollama's computers, need an
+        account and can cost money; Hearthvault is for local ones. For "26B parameters, 5.4B active", all 26B must fit
+        in memory: go by the download size.</p>
       <h3>What computer works best</h3>
       <p>Only the hub runs models; other computers just use a browser. The best hub is a PC or laptop with an
         <b>NVIDIA graphics card</b>, often sold as a <b>gaming PC or gaming laptop</b>. What matters most is the
@@ -666,8 +679,31 @@
       <input id="mName" list="mSuggest" placeholder="Model to download, for example gemma4:12b" aria-label="Model to download" spellcheck="false" autocomplete="off">
       <datalist id="mSuggest"></datalist>
       <button type="submit" class="primary">Download</button>
-      <a href="https://ollama.com/library" target="_blank" rel="noopener noreferrer">Browse Ollama's library</a>
+      <a href="https://ollama.com/search" target="_blank" rel="noopener noreferrer">Browse Ollama's library</a>
     </form>
+    <details class="howto" id="ollamaHowto">
+      <summary>Finding models on ollama.com</summary>
+      <ol>
+        <li>Open <a href="https://ollama.com/search" target="_blank" rel="noopener noreferrer">ollama.com/search</a>
+          and click <b>Local</b>, so models that run on Ollama's computers disappear.</li>
+        <li>Tick <b>Tools</b> (lets the model use web search and suggest memories), and <b>Vision</b> if you want to
+          attach pictures.</li>
+        <li>Set <b>Download size</b> to the one shown above for this PC.</li>
+        <li>Open a model and click its <b>tags</b>: the versions, usually different sizes (such as
+          <code>qwen4:4b</code>, <code>qwen4:8b</code>), each with its download size. Pick the largest that fits.</li>
+        <li>Type the full name with its tag in the box below and click <b>Download</b>.</li>
+      </ol>
+      <ul>
+        <li><b>cloud</b>, <b>$</b> signs and numbers like <b>1M</b> belong to cloud models: they run on Ollama's
+          computers (your questions go to Ollama), need an Ollama account and can cost money (the $ signs are the
+          price level; 1M is how much they read at once). Hearthvault is for local models.</li>
+        <li><b>vision</b> reads pictures, <b>tools</b> can use web search and memories, <b>thinking</b> reasons
+          before answering, <b>audio</b> isn't used by Hearthvault yet.</li>
+        <li>Downloads (such as 844.7K) show popularity; "6d" or "3mo" is how long ago it was updated.</li>
+        <li>"26B parameters, 5.4B active" (mixture of experts): speed follows the smaller number, but all 26B must
+          fit in memory. Go by the download size.</li>
+      </ul>
+    </details>
     <div id="downloads"></div>
     </details>
     <details class="sect" id="sec-web" data-sect="web" open>

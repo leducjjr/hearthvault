@@ -321,3 +321,9 @@ td.con .mark, .mark.con { color: #c0392b; }
 .helphit span { display: block; color: var(--muted); font-size: .92em; white-space: normal; overflow-wrap: anywhere; }
 @keyframes helpflash { from { background: var(--accent-soft); } to { background: transparent; } }
 .flash { animation: helpflash 2s ease-out; }
+
+/* "Finding models on ollama.com" in Settings → Models */
+details.howto { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; background: var(--bg2); }
+details.howto > summary { cursor: pointer; font-weight: 600; }
+details.howto ol, details.howto ul { margin: 8px 0; padding-left: 22px; }
+details.howto li { margin: 4px 0; }

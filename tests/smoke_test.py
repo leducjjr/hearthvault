@@ -1574,6 +1574,14 @@ def run(tmp):
                           capture_output=True, text=True)
     check(site.returncode == 0, "the website's Help, Mission and What's new pages match the app (run tests/make_site_pages.py)"
           + (": " + site.stdout.strip() if site.returncode else ""))
+    lim = app.fit_limits({"gpus": [{"name": "GTX 1080 Ti", "memory": 11 * app.GB}], "ram": 64 * app.GB})
+    lim6 = app.fit_limits({"gpus": [{"name": "RTX 4050", "memory": 6 * app.GB}], "ram": 16 * app.GB})
+    none = app.fit_limits({"gpus": [], "ram": 16 * app.GB})
+    check(lim["gpu_gb"] == 8.5 and lim["site_filter"] == "Up to 8 GB" and lim["partly_gb"] > 30
+          and lim6["gpu_gb"] == 4.0 and lim6["site_filter"] == "Up to 8 GB"
+          and none["gpu_gb"] == 0 and none["partly_gb"] == 5.5
+          and all(app.model_fit(lim["gpu_gb"], {"gpus": [{"memory": 11 * app.GB}], "ram": 64 * app.GB}) == "gpu" for _ in [0]),
+          "Settings → Models gives the largest download that runs on the graphics card, and the ollama.com filter")
     hint = app.cant_reach("http://127.0.0.1:11434/api/chat", "refused")
     check("Ollama isn't running on this PC" in hint and "reload" in hint and "refused" in hint
           and "LM Studio isn't answering" in app.cant_reach("http://localhost:1234/v1/models", "refused")

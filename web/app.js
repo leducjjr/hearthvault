@@ -1316,9 +1316,16 @@ async function drawSuggestions(b, installed) {
   const have = new Set(installed.map(m => m.id));
   const hw = r.hardware, gib = n => `${Math.round(n / 2 ** 30)} GB`;   // how cards and RAM are sold
   const gpu = hw.gpus.length ? hw.gpus.map(g => `${g.name} (${gib(g.memory)} graphics memory)`).join(', ') : 'no graphics card found';
-  $('#mHardware').textContent = r.local
-    ? `This PC: ${gpu}${hw.ram ? `, ${gib(hw.ram)} RAM` : ''}. Click the box below for suggestions, best fits first (the biggest that fits is usually the best).`
-    : `${b.name} is on another computer, so its hardware can't be checked from here.`;
+  const lim = r.limits || {};
+  $('#mHardware').replaceChildren(...(r.local ? [
+    el('b', {}, 'This PC: '), `${gpu}${hw.ram ? `, ${gib(hw.ram)} RAM` : ''}.`, el('br'),
+    lim.gpu_gb
+      ? `Runs fast (all on the graphics card): models with a download size up to about ${lim.gpu_gb} GB. `
+      : 'No graphics card found: models run on the processor, slowly. Small ones (under about 3 GB) work best. ',
+    lim.partly_gb > lim.gpu_gb ? `Up to about ${lim.partly_gb} GB runs too, partly on the processor (slower). ` : '',
+    lim.site_filter ? el('span', {}, 'On ollama.com, set ', el('b', {}, 'Download size'), ` to "${lim.site_filter}".`) : '',
+    el('br'), 'Click the box below for suggestions, best fits first (the biggest that fits is usually the best).',
+  ] : [`${b.name} is on another computer, so its hardware can't be checked from here.`]));
   $('#mSuggest').replaceChildren(...r.models.map(m => el('option', {
     value: m.name,
     // some browsers show only the label, so it starts with the name

@@ -1202,6 +1202,20 @@ def model_fit(size_gb, hw):
     return "too_big"
 
 
+def fit_limits(hw):
+    """The largest model downloads (GB) that run fully on the graphics card, and partly on it (the rest on the
+    processor), by the same rule as model_fit; and the matching 'Download size' filter on ollama.com."""
+    vram = max((g["memory"] for g in hw["gpus"]), default=0) / GB
+    ram = hw["ram"] / GB
+    gpu = max(0.0, (vram - 1.5) / 1.1) if vram else 0.0
+    partly = max(0.0, (vram + ram * 0.5 - 1.5) / 1.1) if (vram or ram) else 0.0
+    down = lambda x: int(x * 2) / 2          # round down to half a GB
+    pick = gpu or partly
+    # the largest filter that shows nothing too big (models a little over a step are rare enough to miss)
+    site = f"Up to {max([8] + [n for n in (16, 32, 64) if n <= pick])} GB" if pick else ""
+    return {"gpu_gb": down(gpu), "partly_gb": down(partly), "site_filter": site}
+
+
 def model_suggestions(hw):
     order = {"gpu": 0, "partly": 1, "unknown": 2, "too_big": 3}
     out = [{"name": n, "size_gb": size, "use": use, "fit": model_fit(size, hw)} for n, (size, use) in SUGGESTED_MODELS.items()]
@@ -5546,7 +5560,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(404, "No such backend.")
         local = where_is(b["base_url"]) == "local"
         hw = detect_hardware() if local else {"gpus": [], "ram": 0, "unified": False}
-        self.send_json({"local": local, "hardware": hw, "models": model_suggestions(hw)})
+        self.send_json({"local": local, "hardware": hw, "limits": fit_limits(hw), "models": model_suggestions(hw)})
 
     def api_get_chats(self):
         self.send_json(self.store.chats())

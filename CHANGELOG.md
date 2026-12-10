@@ -6,6 +6,9 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- **Settings → Models** shows the largest model download that runs fast on this PC's graphics card (and partly on
+  the processor), and which **Download size** to pick on ollama.com. A new **Finding models on ollama.com** guide
+  there (and in Help) explains Local, Tools and Vision, tags, and what cloud, $ and 1M mean.
 - Help and README: "Keeping the hub available": the hub works only while someone is signed in to Windows,
   Hearthvault's window is open, Ollama is running and the PC is awake, with how to stop it sleeping. Starting by
   itself after a restart is on the roadmap.
