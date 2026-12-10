@@ -2,7 +2,7 @@
 
 GitHub pages open the GitHub app (and its sign-in screen) on phones, so the website keeps its own copies:
 docs/help.html, docs/mission.html and docs/changes.html. They are made from web/index.html, web/app.js and
-CHANGELOG.md; never edit them by hand. Run after changing Help, Mission or the changelog:
+CHANGELOG.md; never edit them by hand. It also writes docs/sitemap.xml (from SITE_PAGES) and docs/robots.txt. Run after changing Help, Mission or the changelog:
 
     python tests/make_site_pages.py            (writes the pages)
     python tests/make_site_pages.py --check    (exit code 1 if they are out of date; the smoke test runs this)
@@ -13,6 +13,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SITE = "https://hearthvault.org"
+# Every public page of the website, for sitemap.xml. Add a new page here (the smoke test checks that every
+# docs/*.html file is listed).
+SITE_PAGES = ("index.html", "help.html", "mission.html", "changes.html")
 DOCS = ROOT / "docs"
 sys.path.insert(0, str(ROOT))
 
@@ -160,10 +164,24 @@ def pages():
     }
 
 
+def sitemap():
+    """docs/sitemap.xml: every public page, the home page as the bare domain. No lastmod dates, so --check doesn't
+    go stale every day."""
+    urls = "".join(f"  <url><loc>{SITE}/{'' if page == 'index.html' else page}</loc></url>\n" for page in SITE_PAGES)
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
+
+
+def robots():
+    """docs/robots.txt: everything but the developer notes (docs/*.md) and the fonts folder."""
+    notes = "".join(f"Disallow: /{p.name}\n" for p in sorted(DOCS.glob("*.md")))
+    return f"User-agent: *\n{notes}Disallow: /fonts/\n\nSitemap: {SITE}/sitemap.xml\n"
+
+
 def main():
     check = "--check" in sys.argv
     stale = []
-    for name, text in pages().items():
+    for name, text in {**pages(), "sitemap.xml": sitemap(), "robots.txt": robots()}.items():
         path = DOCS / name
         if check:
             if not path.exists() or path.read_text("utf-8") != text:

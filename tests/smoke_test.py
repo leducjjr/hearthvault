@@ -1598,6 +1598,15 @@ def run(tmp):
     page_html = (Path(app.__file__).parent / "web" / "index.html").read_text("utf-8")
     site = subprocess.run([sys.executable, str(Path(__file__).parent / "make_site_pages.py"), "--check"],
                           capture_output=True, text=True)
+    docs = Path(app.__file__).parent / "docs"
+    sitemap_text = (docs / "sitemap.xml").read_text("utf-8")
+    robots_text = (docs / "robots.txt").read_text("utf-8")
+    unlisted = [p.name for p in docs.glob("*.html")
+                if f"<loc>https://hearthvault.org/{'' if p.name == 'index.html' else p.name}</loc>" not in sitemap_text]
+    check(not unlisted and "Sitemap: https://hearthvault.org/sitemap.xml" in robots_text
+          and "Disallow: /ROADMAP.md" in robots_text and "Disallow: /fonts/" in robots_text,
+          "every website page is in sitemap.xml (add new ones to SITE_PAGES) and robots.txt points to it"
+          + (": missing " + ", ".join(unlisted) if unlisted else ""))
     check(site.returncode == 0, "the website's Help, Mission and What's new pages match the app (run tests/make_site_pages.py)"
           + (": " + site.stdout.strip() if site.returncode else ""))
     lim = app.fit_limits({"gpus": [{"name": "GTX 1080 Ti", "memory": 11 * app.GB}], "ram": 64 * app.GB})

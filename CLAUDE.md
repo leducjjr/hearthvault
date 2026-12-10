@@ -271,7 +271,11 @@ GitHub Pages serves `docs/` from `main` (`docs/index.html` + `docs/site.css`, pl
 recent releases, community. **`docs/help.html`, `docs/mission.html`, `docs/changes.html` are generated** by
 `tests/make_site_pages.py` from `#helpView`/`#missionView` in `web/index.html`, the `// <site-help-search>` block of
 `app.js` and `CHANGELOG.md` (GitHub links open a sign-in screen on phones, so the site links to these instead). Re-run it
-after changing Help, Mission or the changelog; the smoke test fails when they're out of date. Font: Atkinson Hyperlegible, self-hosted in `docs/fonts` (OFL); no analytics and
+after changing Help, Mission or the changelog; the smoke test fails when they're out of date. It also writes
+**`docs/sitemap.xml`** (from `SITE_PAGES` in that script: add every new public page there; the smoke test fails if a
+`docs/*.html` page is missing; no lastmod dates) and **`docs/robots.txt`** (allows all but `docs/*.md` and `fonts/`,
+points to the sitemap); don't edit either by hand. The sitemap is submitted in **Google Search Console** as a Domain
+property for hearthvault.org, verified with a TXT record at Bluehost. Font: Atkinson Hyperlegible, self-hosted in `docs/fonts` (OFL); no analytics and
 no outside requests, by design. **At each release, add it to "What's new"** (newest first, three shown).
 Custom domain **hearthvault.org** (Bluehost DNS: A records to GitHub Pages, `www` CNAME to leducjjr.github.io;
 `docs/CNAME` holds the name). Feedback: Issues with forms (`.github/ISSUE_TEMPLATE/`, blank issues off),

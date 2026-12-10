@@ -6,6 +6,8 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- The website has a **sitemap.xml** and a **robots.txt**, so search engines can find every page (the developer notes
+  and fonts are left out).
 - Help, the README and the System prompt panel say plainly to follow the model's own page for how it must be asked:
   Hearthvault doesn't adjust prompts for particular models. With Hearthvault's instructions unticked, the panel links
   to the chat's model page on ollama.com.
