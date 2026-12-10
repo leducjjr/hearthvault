@@ -1084,6 +1084,27 @@ def run(tmp):
     sys_all = [m for m in FakeAI.seen[-1]["messages"] if m["role"] == "system"]
     check(len(sys_all) == 1 and "web_search" in sys_all[0]["content"] and "Report as a table." in sys_all[0]["content"]
           and "follow them" in sys_all[0]["content"], "with Web on, the web note joins the same single message and points to the chat's instructions")
+    print("\nHearthvault's own instructions off (an exact prompt for models that need one)")
+    exact = "You are a professional English (en) to French (fr) translator. Please translate the following text:"
+    st, pc = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny", "system_prompt": exact, "web": True,
+                                          "memory": 1, "app_prompts": 0})
+    check(pc["app_prompts"] == 0 and pc["prompt_place"] == "", "a chat can turn off Hearthvault's own instructions")
+    c.stream(pc["id"], {"content": "Where shall we dine? Remember that"})
+    sent = FakeAI.seen[-1]
+    sys_msgs = [m["content"] for m in sent["messages"] if m["role"] == "system"]
+    check(sys_msgs == [exact] and not sent["time_notes"] and not sent.get("tools")
+          and sent["messages"][-1]["content"] == "Where shall we dine? Remember that",
+          "...then only the chat's prompt is sent, exactly: no app note, all-chats prompt, date, memories, web or memory tools")
+    st, x = c.req("PATCH", f"/api/chats/{pc['id']}", {"prompt_place": "message"})
+    c.stream(pc["id"], {"content": "Good night."})
+    sent = FakeAI.seen[-1]
+    check(x["prompt_place"] == "message" and not any(m["role"] == "system" for m in sent["messages"])
+          and sent["messages"][-1]["content"] == exact + "\n\n\nGood night." and not sent["time_notes"],
+          "...or at the start of the question, then two blank lines (as translategemma's page asks)")
+    r, text = c.req("GET", f"/api/chats/{pc['id']}/export?format=md", raw=True)
+    check("Hearthvault's own instructions: off" in text and "**System prompt (all chats):**" not in text
+          and "**System prompt (this chat):**" in text, "...and the export says so and shows only the chat's prompt")
+    c.req("DELETE", f"/api/chats/{pc['id']}")
     c.req("PUT", "/api/settings", {"global_system_prompt": ""})
 
     print("\nFixes from the first week of use")

@@ -6,6 +6,11 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- **Exact prompts for models that need them.** A chat's **System prompt** panel has a new box, **Add Hearthvault's
+  own instructions** (ticked by default). Untick it and only the chat's prompt is sent, exactly as written, either as
+  the system message or at the start of each question followed by two blank lines (as translategemma's page asks):
+  no app note, date and time, all-chats prompt, memories, web or Help. Web and Memory are off in such a chat, and
+  exports say so.
 - **Settings → Models** shows the largest model download that runs fast on this PC's graphics card (and partly on
   the processor), and which **Download size** to pick on ollama.com. A new **Finding models on ollama.com** guide
   there (and in Help) explains Local, Tools and Vision, tags, and what cloud, $ and 1M mean.

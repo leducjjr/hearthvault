@@ -510,6 +510,22 @@ def main():
             page.wait_for_selector(f"#m{old_mid}", state="visible")
             check(page.evaluate("document.querySelector('details.earlier').open"),
                   "a search result from before Start fresh opens the earlier messages and shows it")
+            # System prompt panel: Hearthvault's own instructions can be turned off for a chat
+            page.goto(f"http://127.0.0.1:{port}/#/chat/{fc}")
+            page.wait_for_selector("#chatView:not([hidden])")
+            page.click("#sysBtn")
+            check(page.is_checked("#sysAppPrompts") and page.is_hidden("#sysPlainNote"),
+                  "the System prompt panel starts with Hearthvault's own instructions ticked")
+            page.uncheck("#sysAppPrompts")
+            check(page.is_visible("#sysPlainNote") and page.is_hidden("#sysGlobalRow"),
+                  "...unticking shows where the chat's prompt goes and hides the all-chats prompt")
+            page.select_option("#sysPlace", "message")
+            page.fill("#sysText", "Translate into French:")
+            page.click("#sysSave")
+            page.wait_for_function("document.querySelector('#webBtn').disabled")
+            check(page.is_disabled("#memBtn") and "exact" in page.inner_text("#sysBtn")
+                  and store.chat(fc)["app_prompts"] == 0 and store.chat(fc)["prompt_place"] == "message",
+                  "...and once saved, Web and Memory are off for that chat and the button says so")
             page.goto(f"http://127.0.0.1:{port}/#/chat/{fc}/m999999")
             page.wait_for_selector("#toast:not([hidden])")
             check("no longer in this chat" in page.inner_text("#toast"), "...and a deleted one says so")

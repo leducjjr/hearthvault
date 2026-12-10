@@ -71,6 +71,19 @@ this**; the button is still there when the answer is done; it opens Help with th
 messages, each with a screenshot. If a reply runs out of room it shows as a failure that says so (with Regenerate),
 never as an empty answer, and later answers don't repeat Hearthvault's notes as their own words.
 
+## 3b. Exact prompt (translategemma)
+
+1. New chat with **translategemma:12b**. **System prompt** → untick **Add Hearthvault's own instructions**, choose
+   **at the start of each question, then two blank lines**, paste the prompt from ollama.com/library/translategemma
+   with the placeholders filled in (English (en) to French (fr)), **Save**.
+2. Send the Romeo passage (without speaker names), then a plain sentence.
+3. Export the chat.
+
+**Expected:** Web and Memory are greyed out; answers are only the French translation, with no "(Sent on…)" note
+translated into it and no "can't use web tools" note; the export says "Hearthvault's own instructions: off".
+
+**Report:** the export.
+
 ## 4. Date and time
 
 1. With **Web: off**, ask: "What day of the week is Christmas this year?" and "How many days until New Year?"

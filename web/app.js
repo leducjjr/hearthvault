@@ -282,7 +282,7 @@ function bulkTable(opts, { deleteIds, noun }) {
 const S = {
   settings: {}, backends: [], presets: [], dataFile: '',
   chats: [], chat: null,                      // chat = saved chat with messages
-  draft: { backend_id: null, model: '', system_prompt: '', web: 0, think: '', use_global: 1, memory: 1 },   // a new chat before its first message
+  draft: { backend_id: null, model: '', system_prompt: '', web: 0, think: '', use_global: 1, memory: 1, app_prompts: 1, prompt_place: '' },   // a new chat before its first message
   web: null,                                  // web search settings and private-search status
   models: {},                                 // backend id -> [{id, size, params, quant}]
   modelErr: {},                               // backend id -> error text
@@ -393,7 +393,7 @@ function newChat() {
   const from = S.chat || S.draft;     // the chat (or unsaved new chat) that was open
   S.chat = null;
   S.draft = { backend_id: Number(S.settings.default_backend_id) || (S.backends[0] && S.backends[0].id) || null,
-    model: S.settings.default_model || '', system_prompt: '', use_global: 1,
+    model: S.settings.default_model || '', system_prompt: '', use_global: 1, app_prompts: 1, prompt_place: '',
     web: S.settings.default_web === '1' ? 1 : 0, think: S.settings.default_think === 'off' ? 'off' : '',
     memory: S.settings.default_memory === '0' ? 0 : 1 };
   if (from && S.settings.new_chat_copies !== '0') {
@@ -420,18 +420,26 @@ function drawChatHeader() {
   $('#freshBtn').disabled = !lastId || (S.chat.fresh_from || 0) >= lastId;
   $('#pinBtn').textContent = S.chat && S.chat.pinned ? 'Unpin' : 'Pin';
   const glob = (S.settings.global_system_prompt || '').trim();
-  const useGlobal = c.use_global !== 0;
+  const plain = c.app_prompts === 0;               // only the chat's own prompt is sent
+  const useGlobal = c.use_global !== 0 && !plain;
   $('#sysBtn').classList.toggle('on', !!(c.system_prompt || '').trim() || (useGlobal && !!glob));
-  $('#sysBtn').title = [useGlobal && glob ? 'Uses the system prompt for all chats' : '', (c.system_prompt || '').trim() ? 'has its own system prompt' : '']
-    .filter(Boolean).join(' and ') || 'No system prompt';
-  $('#sysUseGlobal').checked = useGlobal;
+  $('#sysBtn').title = plain ? "Only this chat's prompt is sent (Hearthvault's own instructions are off)"
+    : [useGlobal && glob ? 'Uses the system prompt for all chats' : '', (c.system_prompt || '').trim() ? 'has its own system prompt' : '']
+      .filter(Boolean).join(' and ') || 'No system prompt';
+  $('#sysBtn').textContent = plain ? 'System prompt (exact)' : 'System prompt';
+  $('#sysAppPrompts').checked = !plain;
+  $('#sysPlace').value = c.prompt_place === 'message' ? 'message' : '';
+  showPlainOptions(plain);
+  $('#sysUseGlobal').checked = c.use_global !== 0;
   $('#sysGlobalText').textContent = glob || 'There is no system prompt for all chats yet. Add one in Settings.';
   $('#sysGlobalText').classList.toggle('off', !useGlobal && !!glob);
-  $('#webBtn').setAttribute('aria-pressed', c.web ? 'true' : 'false');
-  $('#webBtn').textContent = c.web ? 'Web: on' : 'Web: off';
-  const memOn = c.memory !== 0;
+  const webOn = !!c.web && !plain, memOn = c.memory !== 0 && !plain;
+  $('#webBtn').setAttribute('aria-pressed', webOn ? 'true' : 'false');
+  $('#webBtn').textContent = webOn ? 'Web: on' : 'Web: off';
   $('#memBtn').setAttribute('aria-pressed', memOn ? 'true' : 'false');
   $('#memBtn').textContent = memOn ? 'Memory: on' : 'Memory: off';
+  $('#webBtn').disabled = $('#memBtn').disabled = plain;
+  $('#webBtn').title = $('#memBtn').title = plain ? "Off while Hearthvault's own instructions are off (System prompt)" : '';
   $('#thinkSel').value = c.think === 'off' ? 'off' : '';
   $('#sysText').value = c.system_prompt || '';
   const b = backendById(c.backend_id);
@@ -603,6 +611,15 @@ function attachmentsEl(list) {
 function setStatus(text, bad = false) {
   const s = $('#status');
   s.replaceChildren(bad ? el('span', { class: 'bad' }, text) : text);
+}
+
+/* System prompt panel: with Hearthvault's own instructions off, show where the chat's prompt goes and hide the
+   all-chats prompt (it isn't sent). */
+function showPlainOptions(plain) {
+  $('#sysPlainNote').hidden = !plain;
+  $('#sysGlobalRow').hidden = $('#sysGlobalText').hidden = plain;
+  $('label[for="sysText"]').textContent = plain ? "This chat's prompt (sent exactly as written)"
+    : 'System prompt for this chat (sent after the one for all chats)';
 }
 
 async function patchChat(fields) {
@@ -837,7 +854,7 @@ function nearBottom(box) { return box.scrollHeight - box.scrollTop - box.clientH
 async function ensureChat() {
   if (S.chat) return S.chat;
   const d = S.draft;
-  const c = await api('POST', '/api/chats', { backend_id: d.backend_id, model: d.model, system_prompt: d.system_prompt, web: d.web, think: d.think, use_global: d.use_global });
+  const c = await api('POST', '/api/chats', { backend_id: d.backend_id, model: d.model, system_prompt: d.system_prompt, web: d.web, think: d.think, use_global: d.use_global, app_prompts: d.app_prompts, prompt_place: d.prompt_place });
   c.messages = [];
   S.chat = c;
   S.chats.unshift({ id: c.id, title: c.title, pinned: 0, updated: c.updated, model: c.model, backend_id: c.backend_id, message_count: 0 });
@@ -2141,10 +2158,12 @@ function wire() {
   $('#sysClose').addEventListener('click', () => { $('#sysPanel').hidden = true; });
   $('#sysSave').addEventListener('click', async () => {
     try {
-      await patchChat({ system_prompt: $('#sysText').value, use_global: $('#sysUseGlobal').checked ? 1 : 0 });
+      await patchChat({ system_prompt: $('#sysText').value, use_global: $('#sysUseGlobal').checked ? 1 : 0,
+        app_prompts: $('#sysAppPrompts').checked ? 1 : 0, prompt_place: $('#sysPlace').value });
       $('#sysPanel').hidden = true; toast('System prompt saved for this chat.');
     } catch (e) { toast(e.message, true); }
   });
+  $('#sysAppPrompts').addEventListener('change', e => showPlainOptions(!e.target.checked));
   $('#sysUseGlobal').addEventListener('change', e => {
     $('#sysGlobalText').classList.toggle('off', !e.target.checked && !!(S.settings.global_system_prompt || '').trim());
   });

@@ -73,6 +73,12 @@
           send anything itself.</li>
         <li><b>System prompt</b>: standing instructions for this chat. <b>Settings → System prompt for all chats</b>
           applies to every chat.</li>
+        <li><b>Models that need an exact prompt</b> (such as translategemma, whose page on ollama.com gives the exact
+          words to send): in <b>System prompt</b>, untick <b>Add Hearthvault's own instructions</b>. Then only this
+          chat's prompt is sent, exactly as written: no app note, date and time, all-chats prompt, memories, web or
+          Help. Choose whether it goes as the system message or at the start of each question (followed by two blank
+          lines, as translategemma asks). Fill in the model's placeholders yourself, for example
+          <code>{TARGET_LANG}</code> → French. Web and Memory stay off in that chat.</li>
         <li><b>Pin</b> keeps a chat at the top. <b>Delete</b> (click twice) removes it; <b>Export</b> in the sidebar
           deletes several at once.</li>
         <li>Under each answer: tokens, speed, time to the first word, and whether the model ran on the graphics card

@@ -32,6 +32,9 @@ OpenAI-compatible chat API. Your chats are saved in a file on your PC and go now
   saves a prompt the AI wrote for you.
 - **Resizable layout:** drag the chat list's edge, and **Wide view** for wide tables.
 - **Stop** and **Regenerate**, a **system prompt for all chats** plus one per chat, light and dark themes.
+- **Exact prompts** for models that need one (such as translategemma): a chat's **System prompt** can leave out
+  Hearthvault's own instructions, so only the chat's prompt is sent, as the system message or at the start of
+  each question.
 - Standard-library Python only. Nothing to `pip install`. MIT license.
 
 ## What computer you need

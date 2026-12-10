@@ -198,6 +198,8 @@ MIGRATIONS = [
     ("chats", "use_global", "INTEGER NOT NULL DEFAULT 1"),
     ("chats", "fresh_from", "INTEGER NOT NULL DEFAULT 0"),   # messages up to this id aren't sent to the model
     ("chats", "memory", "INTEGER NOT NULL DEFAULT 1"),       # use saved memories and offer to save new ones
+    ("chats", "app_prompts", "INTEGER NOT NULL DEFAULT 1"),  # 0: send only the chat's own prompt (plain_prompt)
+    ("chats", "prompt_place", "TEXT NOT NULL DEFAULT ''"),   # with app_prompts 0: '' system message, 'message'
     ("messages", "memories", "TEXT NOT NULL DEFAULT ''"),    # JSON: the memories sent with this reply's question
     ("chats", "kind", "TEXT NOT NULL DEFAULT ''"),           # was 'support' for Ask Hearthvault (removed; see retire_support_chat)
     ("devices", "kind", "TEXT NOT NULL DEFAULT 'browser'"),  # browser | pc (another PC's Hearthvault, linked)
@@ -342,17 +344,22 @@ class Store:
         t = now()
         with self.connect() as c:
             cur = c.execute(
-                "INSERT INTO chats(title, backend_id, model, system_prompt, web, think, use_global, memory, created, updated) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO chats(title, backend_id, model, system_prompt, web, think, use_global, memory, app_prompts, "
+                "prompt_place, created, updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 ((data.get("title") or "New chat").strip()[:200] or "New chat", data.get("backend_id"),
                  data.get("model") or "", data.get("system_prompt") or "", 1 if data.get("web") else 0,
                  "off" if data.get("think") == "off" else "", 0 if data.get("use_global") in (0, False) else 1,
-                 0 if data.get("memory") in (0, False) else 1, t, t))
+                 0 if data.get("memory") in (0, False) else 1, 0 if data.get("app_prompts") in (0, False) else 1,
+                 "message" if data.get("prompt_place") == "message" else "", t, t))
             return cur.lastrowid
 
     def update_chat(self, chat_id, data, touch=False):
         fields = {k: data[k] for k in ("title", "backend_id", "model", "system_prompt", "pinned", "web", "think",
-                                       "use_global", "memory") if k in data}
+                                       "use_global", "memory", "app_prompts", "prompt_place") if k in data}
+        if "app_prompts" in fields:
+            fields["app_prompts"] = 1 if fields["app_prompts"] else 0
+        if "prompt_place" in fields:
+            fields["prompt_place"] = "message" if fields["prompt_place"] == "message" else ""
         if "memory" in fields:
             fields["memory"] = 1 if fields["memory"] else 0
         if "use_global" in fields:
@@ -4050,7 +4057,10 @@ def chat_markdown(store, chat, include=None, heading="#", period=None):
         out.append(f"- Messages {period_text(period)}")
     if "times" in include:
         out.append(f"- Started: {chat['created']}")
-    if chat.get("web"):
+    if plain_prompt(chat):
+        out.append("- Hearthvault's own instructions: off (only this chat's prompt was sent, "
+                   + ("at the start of each question)" if chat.get("prompt_place") == "message" else "as the system message)"))
+    elif chat.get("web"):
         out.append("- Web search: on (each request approved by the user)")
     left_out = [EXPORT_PARTS[p].lower() for p in EXPORT_PARTS if p not in include]
     if left_out:
@@ -4108,7 +4118,7 @@ def system_prompts(store, chat):
     """The system prompts this chat uses, in order: [(label, text)]."""
     out = []
     glob = store.settings().get("global_system_prompt", "")
-    if chat.get("use_global", 1) and glob.strip():
+    if chat.get("use_global", 1) and chat.get("app_prompts", 1) and glob.strip():
         out.append(("all chats", glob))
     if chat["system_prompt"].strip():
         out.append(("this chat", chat["system_prompt"]))
@@ -4391,7 +4401,11 @@ APP_NOTE = (
 def system_message(store, chat, use_web, memories=(), machine="", offer_memory=False, question="", budget=None):
     """Everything the model should know before the conversation, as ONE system message: many model
     templates (Ollama's Qwen template among them) only use the first system message. It always starts with
-    APP_NOTE, so small models don't claim to save or store things."""
+    APP_NOTE, so small models don't claim to save or store things. A chat with Hearthvault's instructions off
+    (app_prompts 0) gets only its own prompt, as written, and nothing when it goes into the message instead."""
+    if plain_prompt(chat):
+        text = chat["system_prompt"].strip()
+        return text if text and chat.get("prompt_place") != "message" else ""
     parts = [APP_NOTE]
     if asks_about_app(question):           # a question about the app in an ordinary chat: give it the Help too
         parts.append(app_help_note(question, min(budget or APP_HELP_BUDGET, APP_HELP_BUDGET)))
@@ -4407,6 +4421,32 @@ def system_message(store, chat, use_web, memories=(), machine="", offer_memory=F
     if offer_memory:
         parts.append(MEMORY_NOTE)
     return "\n\n".join(parts)
+
+
+def plain_prompt(chat):
+    """True when the chat sends only its own prompt: no app note, all-chats prompt, date and time, memories, web
+    or help (for models whose page asks for an exact prompt, such as translategemma)."""
+    return not chat.get("app_prompts", 1)
+
+
+def prompt_into_message(history, prompt):
+    """Put the chat's prompt at the start of the newest user message, then two blank lines (as some model pages
+    ask, translategemma's among them)."""
+    prompt = (prompt or "").strip()
+    if not prompt:
+        return
+    for m in reversed(history):
+        if m["role"] != "user":
+            continue
+        if isinstance(m["content"], list):
+            part = next((p for p in m["content"] if p.get("type") == "text"), None)
+            if part:
+                part["text"] = prompt + "\n\n\n" + part["text"]
+            else:
+                m["content"].insert(0, {"type": "text", "text": prompt})
+        else:
+            m["content"] = prompt + "\n\n\n" + m["content"]
+        return
 
 
 def message_tools(m):
@@ -6273,8 +6313,9 @@ class Handler(BaseHTTPRequestHandler):
             self.store.update_fresh_from(cid, last_user["id"] - 1)
             chat = self.store.chat(cid)
         history = []
-        use_web = bool(chat["web"])
-        use_memory = bool(chat.get("memory", 1))
+        plain = plain_prompt(chat)                 # only the chat's own prompt: no web, memories, notes or help
+        use_web = bool(chat["web"]) and not plain
+        use_memory = bool(chat.get("memory", 1)) and not plain
         machine = self.machine()
         recalled = recall_memories(self.store, last_user["content"] if last_user else "", machine) if use_memory else []
         tool_key = (backend["id"], chat["model"])
@@ -6282,12 +6323,13 @@ class Handler(BaseHTTPRequestHandler):
                         and bool(REMEMBER_WORDS.search(last_user["content"])))
         users = [m for m in chat["messages"] if m["role"] == "user"]
         asked = users[-1]["content"] if users else ""
+        app_q = asks_about_app(asked) and not plain
         kept = [m for m in chat["messages"]
                 if m["status"] != "error" and m["role"] in ("user", "assistant") and m["id"] > chat["fresh_from"]]
         budget = None
         num_ctx = chosen_context(self.store, backend, chat["model"])
         context = None
-        if asks_about_app(asked):
+        if app_q:
             context = model_context(backend, chat["model"], num_ctx)
             pictures = sum(1 for a in (self.store.attachments_for([last_user["id"]]).get(last_user["id"]) or [])
                            if a["kind"] == "image") if last_user else 0
@@ -6307,7 +6349,10 @@ class Handler(BaseHTTPRequestHandler):
                 history.append({"role": "assistant", "content": without_notes(m["content"])})
             else:
                 history.append({"role": m["role"], "content": m["content"]})
-        add_time_note(history)
+        if not plain:
+            add_time_note(history)
+        elif chat.get("prompt_place") == "message":
+            prompt_into_message(history, chat["system_prompt"])
 
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -6338,7 +6383,7 @@ class Handler(BaseHTTPRequestHandler):
         send_event({"type": "start", "chat": {k: chat[k] for k in ("id", "title")}, "user_message": user_msg})
 
         texts, thinking, tools_done, notes = [], [], [], []
-        if asks_about_app(asked):
+        if app_q:
             notes.append("This answer may get Hearthvault's own buttons, screens or settings wrong. For the exact steps, "
                          "search the Help page.")
             send_event({"type": "note", "text": notes[-1], "help_search": asked})

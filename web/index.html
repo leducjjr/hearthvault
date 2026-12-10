@@ -63,7 +63,15 @@
         <datalist id="modelList"></datalist>
       </div>
       <div id="sysPanel" class="panel" hidden>
-        <label class="check"><input id="sysUseGlobal" type="checkbox"> Use the system prompt for all chats
+        <label class="check"><input id="sysAppPrompts" type="checkbox"> Add Hearthvault's own instructions
+          (the app note, date and time, memories, web search and Help)</label>
+        <p id="sysPlainNote" class="muted small-note" hidden>Only this chat's prompt below is sent, exactly as written,
+          for models whose page asks for an exact prompt. Web and Memory are off for this chat while this is unticked.
+          <label>Send it <select id="sysPlace" aria-label="Where this chat's prompt goes">
+            <option value="">as the system message (most models)</option>
+            <option value="message">at the start of each question, then two blank lines</option>
+          </select></label></p>
+        <label class="check" id="sysGlobalRow"><input id="sysUseGlobal" type="checkbox"> Use the system prompt for all chats
           (<a href="#/settings" id="sysGlobalLink">change it in Settings</a>)</label>
         <div id="sysGlobalText" class="globalprompt"></div>
         <label for="sysText">System prompt for this chat (sent after the one for all chats)</label>
@@ -244,6 +252,12 @@
           send anything itself.</li>
         <li><b>System prompt</b>: standing instructions for this chat. <b>Settings → System prompt for all chats</b>
           applies to every chat.</li>
+        <li><b>Models that need an exact prompt</b> (such as translategemma, whose page on ollama.com gives the exact
+          words to send): in <b>System prompt</b>, untick <b>Add Hearthvault's own instructions</b>. Then only this
+          chat's prompt is sent, exactly as written: no app note, date and time, all-chats prompt, memories, web or
+          Help. Choose whether it goes as the system message or at the start of each question (followed by two blank
+          lines, as translategemma asks). Fill in the model's placeholders yourself, for example
+          <code>{TARGET_LANG}</code> → French. Web and Memory stay off in that chat.</li>
         <li><b>Pin</b> keeps a chat at the top. <b>Delete</b> (click twice) removes it; <b>Export</b> in the sidebar
           deletes several at once.</li>
         <li>Under each answer: tokens, speed, time to the first word, and whether the model ran on the graphics card
