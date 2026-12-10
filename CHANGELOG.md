@@ -6,6 +6,9 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- Help, the README and the System prompt panel say plainly to follow the model's own page for how it must be asked:
+  Hearthvault doesn't adjust prompts for particular models. With Hearthvault's instructions unticked, the panel links
+  to the chat's model page on ollama.com.
 - **Exact prompts for models that need them.** A chat's **System prompt** panel has a new box, **Add Hearthvault's
   own instructions** (ticked by default). Untick it and only the chat's prompt is sent, unchanged (nothing added or
   trimmed, so you type any blank lines the model asks for), either as the system message or directly in front of

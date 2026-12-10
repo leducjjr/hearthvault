@@ -519,6 +519,8 @@ def main():
             page.uncheck("#sysAppPrompts")
             check(page.is_visible("#sysPlainNote") and page.is_hidden("#sysGlobalRow"),
                   "...unticking shows where the chat's prompt goes and hides the all-chats prompt")
+            check(page.get_attribute("#sysModelPage", "href").startswith("https://ollama.com/library"),
+                  "...and links to the model's own page, which says how it must be asked")
             page.select_option("#sysPlace", "message")
             page.fill("#sysText", "Translate into French:")
             page.click("#sysSave")

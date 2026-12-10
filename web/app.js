@@ -617,6 +617,11 @@ function setStatus(text, bad = false) {
    all-chats prompt (it isn't sent). */
 function showPlainOptions(plain) {
   $('#sysPlainNote').hidden = !plain;
+  // the model's own page, where its makers say how it must be asked (Ollama's library; other backends: the library)
+  const c = S.chat || S.draft, b = c && backendById(c.backend_id);
+  const name = c && c.model && b && b.kind === 'ollama' ? c.model.split(':')[0] : '';
+  $('#sysModelPage').href = !name || !/^[\w.\-\/]+$/.test(name) ? 'https://ollama.com/library'
+    : name.includes('/') ? `https://ollama.com/${name}` : `https://ollama.com/library/${name}`;   // user/model: no /library
   $('#sysGlobalRow').hidden = $('#sysGlobalText').hidden = plain;
   $('label[for="sysText"]').textContent = plain ? "This chat's prompt (sent exactly as written)"
     : 'System prompt for this chat (sent after the one for all chats)';

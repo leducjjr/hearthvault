@@ -191,7 +191,9 @@ complete.
    `global_system_prompt`, unless the chat's `use_global` or `app_prompts` is 0) then the chat's own; chats with
    `app_prompts` 0 (`plain_prompt`) send ONLY the chat's prompt as written: `system_message` returns it alone (or ""
    when `prompt_place` is 'message', then `prompt_into_message` puts it, unchanged, directly before the newest
-   question; nothing is added or trimmed), no time note, memories, web, tools or app-question help; used by
+   question; nothing is added or trimmed), no time note, memories, web, tools or app-question help; **The owner's rule: no
+   model-specific prompt fixes in code** (makers change their formats); docs point users to the model's own page
+   (`#sysModelPage` links to ollama.com/library/<model>); used by
    `api_send` and both exports. `default_system_prompt` is obsolete (moved once, see `Store.__init__`).
 3. **Export**: `EXPORT_PARTS` (thinking, web, prompts, stats, times, failed, memories, attachments; all by default; setting
    `export_include`), optional period (`from`/`to` ISO times, `parse_time`, `in_period`, `period_text`;

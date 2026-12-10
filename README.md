@@ -34,7 +34,8 @@ OpenAI-compatible chat API. Your chats are saved in a file on your PC and go now
 - **Stop** and **Regenerate**, a **system prompt for all chats** plus one per chat, light and dark themes.
 - **Exact prompts** for models that need one (such as translategemma): a chat's **System prompt** can leave out
   Hearthvault's own instructions, so only the chat's prompt is sent, unchanged, as the system message or directly in
-  front of the question.
+  front of the question. Hearthvault doesn't adjust prompts for particular models: the model's own page (for
+  example on ollama.com) says how it must be asked, and its makers can change that, so check it there.
 - Standard-library Python only. Nothing to `pip install`. MIT license.
 
 ## What computer you need
