@@ -1605,24 +1605,26 @@ function helpWords(text) {
   return out;
 }
 
-/* The words to look for. Whole words match whole Help words (stemmed). The last word, while it's still being typed
-   (no space or punctuation after it), also matches any Help word that starts with it, so "encr" finds
-   "encrypted": it needs 2 or more letters and mustn't be a stop word. */
+/* The words to look for (the same rules as the archive's Help in export-iphone-messages). Whole words match whole
+   Help words (stemmed). The last word, while it's still being typed (no space or punctuation after it), also
+   matches any Help word that starts with it, so "encr" finds "encrypted"; it needs 2 or more letters and mustn't
+   be a stop word. Finished, it matches exactly as it will once a space is typed. */
 function helpTerms(query) {
   const q = query.toLowerCase(), raw = q.match(/[a-z0-9]+/g) || [];
   const typing = raw.length && /[a-z0-9]$/.test(q) ? raw.pop() : '';
-  const terms = [...helpWords(raw.join(' '))].map(w => ({ w, prefix: false }));
+  const terms = [...helpWords(raw.join(' '))].map(w => ({ w }));
   if (typing.length >= 2 && !HELP_STOP.has(typing)) {
-    const stem = helpStem(typing);
-    if (!terms.some(t => t.w === stem)) terms.push({ w: stem.length >= 2 ? stem : typing, prefix: true });
+    const whole = [...helpWords(typing)][0] || '';          // the word as a finished word ('' if under 3 letters)
+    if (!terms.some(t => t.w === whole)) terms.push({ w: whole, prefix: typing });
   }
   return terms;
 }
 
 /* Whether a set of Help words has a term: the one test used for scoring, rarity, headings and snippets. */
 function helpHas(words, term) {
-  if (!term.prefix) return words.has(term.w);
-  for (const w of words) if (w.startsWith(term.w)) return true;
+  if (term.w && words.has(term.w)) return true;
+  if (!term.prefix) return false;
+  for (const w of words) if (w.startsWith(term.prefix)) return true;
   return false;
 }
 
