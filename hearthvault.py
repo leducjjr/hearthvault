@@ -3010,6 +3010,184 @@ def pdf_text(data):
     return text[:MAX_DOC_CHARS], len(pages)
 
 
+# CCITT fax decoding (ITU T.4 and T.6, as in fax machines and many black-and-white scanners), standard library only
+_WHITE_TERM = ("00110101 000111 0111 1000 1011 1100 1110 1111 10011 10100 00111 01000 001000 000011 110100 110101 "
+               "101010 101011 0100111 0001100 0001000 0010111 0000011 0000100 0101000 0101011 0010011 0100100 0011000 "
+               "00000010 00000011 00011010 00011011 00010010 00010011 00010100 00010101 00010110 00010111 00101000 "
+               "00101001 00101010 00101011 00101100 00101101 00000100 00000101 00001010 00001011 01010010 01010011 "
+               "01010100 01010101 00100100 00100101 01011000 01011001 01011010 01011011 01001010 01001011 00110010 "
+               "00110011 00110100")
+_WHITE_MAKEUP = ("11011 10010 010111 0110111 00110110 00110111 01100100 01100101 01101000 01100111 011001100 011001101 "
+                 "011010010 011010011 011010100 011010101 011010110 011010111 011011000 011011001 011011010 011011011 "
+                 "010011000 010011001 010011010 011000 010011011")
+_BLACK_TERM = ("0000110111 010 11 10 011 0011 0010 00011 000101 000100 0000100 0000101 0000111 00000100 00000111 "
+               "000011000 0000010111 0000011000 0000001000 00001100111 00001101000 00001101100 00000110111 00000101000 "
+               "00000010111 00000011000 000011001010 000011001011 000011001100 000011001101 000001101000 000001101001 "
+               "000001101010 000001101011 000011010010 000011010011 000011010100 000011010101 000011010110 "
+               "000011010111 000001101100 000001101101 000011011010 000011011011 000001010100 000001010101 "
+               "000001010110 000001010111 000001100100 000001100101 000001010010 000001010011 000000100100 "
+               "000000110111 000000111000 000000100111 000000101000 000001011000 000001011001 000000101011 "
+               "000000101100 000001011010 000001100110 000001100111")
+_BLACK_MAKEUP = ("0000001111 000011001000 000011001001 000001011011 000000110011 000000110100 000000110101 0000001101100 "
+                 "0000001101101 0000001001010 0000001001011 0000001001100 0000001001101 0000001110010 0000001110011 "
+                 "0000001110100 0000001110101 0000001110110 0000001110111 0000001010010 0000001010011 0000001010100 "
+                 "0000001010101 0000001011010 0000001011011 0000001100100 0000001100101")
+_EXT_MAKEUP = ("00000001000 00000001100 00000001101 000000010010 000000010011 000000010100 000000010101 000000010110 "
+               "000000010111 000000011100 000000011101 000000011110 000000011111")
+
+
+def _ccitt_table(term, makeup):
+    """{(bit length, value): run length} for one colour."""
+    table = {}
+    for runs, codes in ((range(0, 64), term), (range(64, 1729, 64), makeup), (range(1792, 2561, 64), _EXT_MAKEUP)):
+        for run, code in zip(runs, codes.split()):
+            table[(len(code), int(code, 2))] = run
+    return table
+
+
+_CCITT_RUNS = (_ccitt_table(_WHITE_TERM, _WHITE_MAKEUP), _ccitt_table(_BLACK_TERM, _BLACK_MAKEUP))
+_CCITT_MODES = {(4, 0b0001): "P", (3, 0b001): "H", (1, 0b1): 0, (3, 0b011): 1, (6, 0b000011): 2, (7, 0b0000011): 3,
+                (3, 0b010): -1, (6, 0b000010): -2, (7, 0b0000010): -3}
+
+
+class _CcittError(ValueError):
+    pass
+
+
+class _Bits:
+    def __init__(self, data):
+        self.data = bytes(data) + b"\x00" * 8          # reads past the end see zeros
+        self.size = len(data) * 8
+        self.pos = 0
+
+    def peek(self, k):
+        """The next k bits (k <= 32) as a number."""
+        i = self.pos >> 3
+        chunk = int.from_bytes(self.data[i:i + 5], "big")
+        return (chunk >> (40 - (self.pos & 7) - k)) & ((1 << k) - 1)
+
+    def code(self, table, longest):
+        for k in range(1, longest + 1):
+            v = table.get((k, self.peek(k)))
+            if v is not None:
+                self.pos += k
+                return v
+        raise _CcittError("bad code")
+
+    def align(self):
+        self.pos = (self.pos + 7) // 8 * 8
+
+    def eol(self):
+        """Skips an end-of-line code (eleven or more 0 bits, then a 1), with any fill bits before it."""
+        start, zeros = self.pos, 0
+        while self.pos < self.size and self.peek(1) == 0 and zeros < 64:
+            self.pos += 1
+            zeros += 1
+        if zeros >= 11 and self.pos < self.size:
+            self.pos += 1
+            return True
+        self.pos = start
+        return False
+
+
+def _run(bits, colour):
+    total = 0
+    while True:
+        r = bits.code(_CCITT_RUNS[colour], 13)
+        total += r
+        if r < 64:
+            return total
+
+
+def _row_1d(bits, width):
+    changes, a0, colour = [], 0, 0
+    while a0 < width:
+        a0 += _run(bits, colour)
+        changes.append(min(a0, width))
+        colour ^= 1
+    return changes
+
+
+def _row_2d(bits, ref, width):
+    changes, a0, colour, i = [], -1, 0, 0
+    n = len(ref)
+    while a0 < width:
+        while i < n and (ref[i] <= a0 if a0 >= 0 else ref[i] < 0):
+            i += 1
+        if i < n and (i & 1) != colour:          # b1 must change to the opposite colour
+            i += 1
+        b1 = ref[i] if i < n else width
+        b2 = ref[i + 1] if i + 1 < n else width
+        mode = bits.code(_CCITT_MODES, 7)
+        if mode == "P":
+            a0 = b2
+        elif mode == "H":
+            start = max(a0, 0)
+            a1 = start + _run(bits, colour)
+            a2 = a1 + _run(bits, colour ^ 1)
+            changes += [min(a1, width), min(a2, width)]
+            a0 = a2
+        else:
+            a1 = b1 + mode
+            if a1 < max(a0, 0) or a1 > width:
+                raise _CcittError("bad vertical code")
+            changes.append(a1)
+            a0 = a1
+            colour ^= 1
+        if i > 0:
+            i -= 1
+    return changes
+
+
+def ccitt_decode(data, width, rows, k=0, black_is_1=False, byte_align=False, invert=False):
+    """A CCITT fax picture as rows of packed bits for a 1-bit grey PNG (0 = black). k < 0: Group 4; 0: Group 3 1D;
+    > 0: Group 3 with 2D rows. `invert` flips black and white (the picture's Decode array)."""
+    bits = _Bits(data)
+    stride = (width + 7) // 8
+    full = (1 << (stride * 8)) - 1
+    out, ref = bytearray(), []
+    want = rows if rows and rows > 0 else 1 << 30
+    count = 0
+    while count < want and bits.pos < bits.size:
+        if k < 0:
+            if byte_align:
+                bits.align()
+            if bits.peek(24) == 0x001001:         # end of block (two end-of-line codes)
+                break
+            try:
+                changes = _row_2d(bits, ref, width)
+            except _CcittError:
+                break
+        else:
+            found = bits.eol()
+            if found and bits.eol():               # repeated end-of-line codes: end of the page
+                break
+            if byte_align:
+                bits.align()
+            try:
+                if k > 0:
+                    one_d = bits.peek(1) == 1
+                    bits.pos += 1
+                    changes = _row_1d(bits, width) if one_d else _row_2d(bits, ref, width)
+                else:
+                    changes = _row_1d(bits, width)
+            except _CcittError:
+                break
+        mask, colour, prev = 0, 0, 0
+        for c in changes:
+            c = min(max(c, prev), width)
+            if colour:                              # a black stretch from prev to c
+                mask |= ((1 << (c - prev)) - 1) << (stride * 8 - c)
+            prev, colour = c, colour ^ 1
+        black = mask if not (black_is_1 ^ invert) else full ^ mask
+        out += (full ^ black).to_bytes(stride, "big")
+        ref = changes
+        count += 1
+    if rows and rows > 0 and count < rows:
+        out += b"\xff" * (stride * (rows - count))
+    return bytes(out), count
+
+
 def _png(width, height, depth, color, rows, palette=None):
     """A PNG file from raw rows (each padded to a whole byte, as in PDF pictures)."""
     def chunk(kind, body):
@@ -3024,19 +3202,33 @@ def _png(width, height, depth, color, rows, palette=None):
 
 
 def _pdf_picture(pdf, s):
-    """A page picture as (mime, bytes): JPEGs as they are, plain bitmaps (grey, colour, CMYK, palette) as PNG.
-    None for kinds that would need their own decoder (CCITT and JBIG2 black-and-white scans, JPEG 2000)."""
+    """A page picture as (mime, bytes): JPEGs as they are; plain bitmaps (grey, colour, CMYK, palette) and CCITT fax
+    black-and-white scans as PNG. None for kinds that would need a much bigger decoder (JBIG2, JPEG 2000)."""
     get = lambda k: pdf.get(s, k)
-    if get("ImageMask") is True:
-        return None
+    mask = get("ImageMask") is True                 # a stencil: painted (black) where the sample is 0
     filters = get("Filter")
     filters = [pdf.resolve(f) for f in (filters if isinstance(filters, list) else [filters] if filters else [])]
     if filters and filters[-1] in ("DCTDecode", "DCT"):
-        return ("image/jpeg", s.raw) if len(filters) == 1 else None
+        return ("image/jpeg", s.raw) if len(filters) == 1 and not mask else None
     width, height, bpc = get("Width"), get("Height"), get("BitsPerComponent") or 8
     if not (isinstance(width, int) and isinstance(height, int) and 0 < width <= 20000 and 0 < height <= 20000):
         return None
-    cs = get("ColorSpace")
+    decode = get("Decode")
+    if filters and filters[-1] in ("CCITTFaxDecode", "CCF"):
+        if len(filters) != 1:
+            return None
+        params = get("DecodeParms") or get("DP")
+        params = pdf.resolve(params[-1]) if isinstance(params, list) and params else params
+        param = lambda k, default: pdf.resolve(params.get(k)) if isinstance(params, dict) and k in params else default
+        k = param("K", 0)
+        rows, _ = ccitt_decode(s.raw, width, height, k=k if isinstance(k, int) else 0,
+                               black_is_1=param("BlackIs1", False) is True,
+                               byte_align=param("EncodedByteAlign", False) is True,
+                               invert=isinstance(decode, list) and decode[:2] == [1, 0])
+        return "image/png", _png(width, height, 1, 0, rows)
+    if mask:
+        bpc, cs = 1, "DeviceGray"
+    cs = cs if mask else get("ColorSpace")
     cs = pdf.resolve(cs[0]) if isinstance(cs, list) and len(cs) == 1 else cs
     palette, comps = None, None
     if isinstance(cs, list) and cs and pdf.resolve(cs[0]) in ("Indexed", "I") and len(cs) >= 4:
@@ -3060,7 +3252,6 @@ def _pdf_picture(pdf, s):
     data = pdf.decode(s)            # None for filters this reader can't undo
     if data is None:
         return None
-    decode = get("Decode")
     if comps == 1 and not palette and isinstance(decode, list) and decode[:2] == [1, 0]:
         data = bytes(255 - b for b in data)       # "white is 0" scans
     if comps == 4:                                 # CMYK, 8 bits: to RGB
@@ -3074,8 +3265,7 @@ def _pdf_picture(pdf, s):
     return "image/png", _png(width, height, bpc, color, data, palette)
 
 
-PICTURE_FORMATS = {"CCITTFaxDecode": "CCITT fax black-and-white", "CCF": "CCITT fax black-and-white",
-                   "JBIG2Decode": "JBIG2 black-and-white", "JPXDecode": "JPEG 2000"}
+PICTURE_FORMATS = {"JBIG2Decode": "JBIG2 black-and-white", "JPXDecode": "JPEG 2000"}
 
 
 def pdf_picture_format(pdf, s):

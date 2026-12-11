@@ -139,8 +139,8 @@ the unticked one stays; folded messages are in the file only when that box is un
 
 **Expected:** text files are read and answered from; the scanned PDF is attached as "scan · N pages, read as
 pictures" with one picture per page (up to 6), a model that reads pictures reads it and its answer has the "check
-them against the original" note (a black-and-white fax-style scan, if you have one, is refused with what to do
-instead); a picture works
+them against the original" note (a black-and-white office scan in fax format works too; only JBIG2 and JPEG 2000
+scans are refused, naming the format); a picture works
 with a model that reads pictures, and is refused (with a reason) by one that doesn't; a document too long for the
 model gets the "filled the context" note.
 

@@ -121,8 +121,8 @@ Each file shows as a chip above the message box until you send it; ✕ removes i
   and gives it to the model with your question (up to 60,000 characters of each, about 15,000 tokens).
   **Scanned PDFs** (pictures of pages, such as a doctor's office scan) are attached as pictures instead: the first 6
   pages, for a model that reads pictures, with a note under the answer to check names and numbers against the
-  original. Black-and-white scans in fax formats (CCITT, JBIG2) and password-locked PDFs can't be read; snip those
-  pages and paste them instead.
+  original. Colour, grey and black-and-white scans work, including the CCITT fax format many office scanners
+  use. Scans in JBIG2 or JPEG 2000 and password-locked PDFs can't be read; snip those pages and paste them instead.
 
 Attached files stay with the chat (in the `data\attachments` folder) and are listed in exports; the JSON
 export can carry the pictures themselves. A model only sees as much as its **context length** allows (see

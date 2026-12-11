@@ -106,8 +106,9 @@
         <li><b>Scanned PDFs</b> (pictures of pages, such as a scan from a doctor's office) are attached as pictures
           instead: the first 6 pages, each shown as its own picture. They need a model that reads pictures. Small
           models can misread letters and numbers in a scan, so an answer from one carries a note to check names,
-          dates and numbers against the original. A few black-and-white scans use fax formats Hearthvault can't
-          take apart; it says so, and you can snip each page (Windows+Shift+S) and paste it instead.</li>
+          dates and numbers against the original. Colour, grey and black-and-white scans all work, including the fax
+          format (CCITT) many office scanners use. A few scans use formats Hearthvault can't take apart (JBIG2,
+          JPEG 2000); it says which, and you can snip each page (Windows+Shift+S) and paste it instead.</li>
         <li>A model only reads as much as its <b>context length</b> allows (Ollama's settings). If a question doesn't
           fit, the answer says so.</li>
       </ul>

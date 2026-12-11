@@ -8,8 +8,9 @@ Since 0.9.4 (in the next release):
 
 - **Scanned PDFs can be read.** A PDF with no text (pictures of pages, such as a doctor's office scan) is now
   attached as pictures: the first 6 pages, for a model that reads pictures. Answers carry a note to check names,
-  dates and numbers against the original. Black-and-white fax-format scans (CCITT, JBIG2) still can't be taken
-  apart; Hearthvault says so and suggests snipping the pages.
+  dates and numbers against the original. Colour, grey and black-and-white scans work, including the CCITT fax
+  format many office scanners use (decoded by Hearthvault itself). Scans in JBIG2 or JPEG 2000 can't be taken
+  apart yet; Hearthvault names the format and suggests snipping the pages.
 - **Help search shows results while you type a word**: "encr" already finds the encrypted section (the last word, once it
   has 2 letters and isn't a word like "the", matches Help words that start with it). An empty box, one letter or just
   "the" shows nothing instead of "Nothing matches". Snippets keep the spaces between table cells and list items. The

@@ -16,6 +16,7 @@ import os
 import re
 import sqlite3
 import urllib.parse
+import zlib
 import shutil
 import socket
 import subprocess
@@ -294,6 +295,21 @@ class FakeAI(BaseHTTPRequestHandler):
 
 
 # ---------------------------------------------------------------------------------- helpers
+
+def png_rows(png):
+    """The rows of a 1-bit PNG Hearthvault wrote (filter 0 on every row), packed, without the filter bytes."""
+    import struct
+    i, idat, width, height = 8, b"", 0, 0
+    while i < len(png):
+        n, kind = struct.unpack(">I", png[i:i + 4])[0], png[i + 4:i + 8]
+        if kind == b"IHDR":
+            width, height = struct.unpack(">II", png[i + 8:i + 16])
+        elif kind == b"IDAT":
+            idat += png[i + 8:i + 8 + n]
+        i += 12 + n
+    raw, stride = zlib.decompress(idat), (width + 7) // 8
+    return b"".join(raw[r * (stride + 1) + 1:(r + 1) * (stride + 1)] for r in range(height))
+
 
 def make_pdf(lines, compress=False, encrypt=False):
     """A small PDF with one page of text in Helvetica (no lines: a page with no text, like a scan)."""
@@ -1888,9 +1904,15 @@ def run(tmp):
     check(bw["scan"]["missed"] == 0 and base64.b64decode(bw["scan"]["pictures"][0]["data"])[:4] == b"\x89PNG",
           "...a black-and-white bitmap scan too")
     c.req("DELETE", f"/api/attachments/{bw['id']}")
-    st, err = c.req("POST", "/api/attachments", {"name": "fax.pdf", "data": b64((data_dir / "scan-ccitt.pdf").read_bytes())})
-    check(st == 400 and "Snip each page" in err["error"] and "CCITT fax black-and-white pictures" in err["error"],
-          "...a scan in a form it can't take out (CCITT fax) names the format and suggests snipping the pages")
+    st, fax = c.req("POST", "/api/attachments", {"name": "fax.pdf", "data": b64((data_dir / "scan-fax.pdf").read_bytes())})
+    expected = zlib.decompress((data_dir / "scan-fax.expected").read_bytes())
+    got = b"".join(png_rows(base64.b64decode(p["data"])) for p in fax["scan"]["pictures"])
+    check(st == 201 and fax["scan"]["missed"] == 0 and got == expected,
+          "...and a fax-format (CCITT Group 4 and Group 3, as an image and as a stencil) scan, pixel for pixel")
+    c.req("DELETE", f"/api/attachments/{fax['id']}")
+    st, err = c.req("POST", "/api/attachments", {"name": "j.pdf", "data": b64((data_dir / "scan-jbig2.pdf").read_bytes())})
+    check(st == 400 and "Snip each page" in err["error"] and "JBIG2 black-and-white pictures" in err["error"],
+          "...a scan in a form it can't take out (JBIG2) names the format and suggests snipping the pages")
     page_atts = [c.req("POST", "/api/attachments", {"name": p["name"], "data": p["data"]})[1] for p in pics]
     st, schat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "seer:1b"})
     st, ev = c.stream(schat["id"], {"content": "What is the lot number?",

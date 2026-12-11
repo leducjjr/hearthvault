@@ -163,7 +163,9 @@ complete.
    `_FontDecoder` with ToUnicode/Differences/widths, `_TextWriter` placing text by position incl. `cm`/Type3),
    `pdf_text` (refuses locked/damaged with a `DocumentError` reason; no text at all raises `ScannedPdf`:
    `pdf_page_pictures` takes each page's largest picture out, JPEG (DCT) as is, Flate/LZW bitmaps (grey, RGB, CMYK,
-   palette, 1-16 bit) via `_png`; CCITT/JBIG2/JPX are refused with "snip the pages"; `Handler.scanned_pdf` saves the PDF with
+   palette, 1-16 bit) via `_png`, CCITT fax (G3 1D/2D, G4; also as ImageMask) via `ccitt_decode` (pure Python, checked pixel
+   for pixel against libtiff output; `tests/make_scan_samples.py` makes the samples, needs Pillow); JBIG2/JPX are refused
+   naming the format (`PICTURE_FORMATS`) with "snip the pages"; `Handler.scanned_pdf` saves the PDF with
    a `SCAN_PREFIX` note as its text and returns the first `SCAN_MAX_PAGES` pictures in `scan`, which the page shrinks
    and attaches as pictures (`addScanPages`); answers get a check-the-numbers note; samples `tests/data/scan-*.pdf`, made up), `docx_text`, `plain_text`,
    `read_document` (returns text, pages/sheets/slides, mime; `DOC_KINDS` names them), `office_document`
