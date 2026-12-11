@@ -93,8 +93,8 @@ them together, and double-click the `.bat` (or run `python3 hearthvault.py`).
 3. Type your question. **Enter** sends, **Shift+Enter** starts a new line, **Esc** or **Stop** ends
    a reply early.
 
-Stuck? **Help** (sidebar) has a search box: type a few words and it shows the matching parts of Help straight away,
-with no AI involved, so it can't make anything up. Ask a chat about the app and the answer gets a **Search Help for
+Stuck? **Help** (sidebar) has a search box: it shows the matching parts of Help as you type, even before a word is
+finished ("encr" finds "encrypted"), with no AI involved, so it can't make anything up. Ask a chat about the app and the answer gets a **Search Help for
 this** button, because a model can get the app's buttons and screens wrong. **Mission** (sidebar) explains what
 Hearthvault is for and compares it with a paid AI subscription.
 

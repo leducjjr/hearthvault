@@ -371,14 +371,53 @@ const HELP_STOP = new Set(('a about above after again all am an and any are as a
   'very was we were what when where which while who whom why will with would you your tell know please give show find ' +
   'get make need want like also us one two new hearthvault app program use using used way').split(' '));
 
+function helpStem(w) {
+  for (const end of ['ing', 'ies', 'es', 'ed', 's']) {
+    if (w.length > end.length + 2 && w.endsWith(end)) return w.slice(0, -end.length) + (end === 'ies' ? 'y' : '');
+  }
+  return w;
+}
+
 function helpWords(text) {
   const out = new Set();
-  for (let w of (text.toLowerCase().match(/[a-z0-9]+/g) || [])) {
-    if (w.length < 3 || HELP_STOP.has(w)) continue;
-    for (const end of ['ing', 'ies', 'es', 'ed', 's']) {
-      if (w.length > end.length + 2 && w.endsWith(end)) { w = w.slice(0, -end.length) + (end === 'ies' ? 'y' : ''); break; }
+  for (const w of (text.toLowerCase().match(/[a-z0-9]+/g) || [])) {
+    if (w.length >= 3 && !HELP_STOP.has(w)) out.add(helpStem(w));
+  }
+  return out;
+}
+
+/* The words to look for. Whole words match whole Help words (stemmed). The last word, while it's still being typed
+   (no space or punctuation after it), also matches any Help word that starts with it, so "encr" finds
+   "encrypted": it needs 2 or more letters and mustn't be a stop word. */
+function helpTerms(query) {
+  const q = query.toLowerCase(), raw = q.match(/[a-z0-9]+/g) || [];
+  const typing = raw.length && /[a-z0-9]$/.test(q) ? raw.pop() : '';
+  const terms = [...helpWords(raw.join(' '))].map(w => ({ w, prefix: false }));
+  if (typing.length >= 2 && !HELP_STOP.has(typing)) {
+    const stem = helpStem(typing);
+    if (!terms.some(t => t.w === stem)) terms.push({ w: stem.length >= 2 ? stem : typing, prefix: true });
+  }
+  return terms;
+}
+
+/* Whether a set of Help words has a term: the one test used for scoring, rarity, headings and snippets. */
+function helpHas(words, term) {
+  if (!term.prefix) return words.has(term.w);
+  for (const w of words) if (w.startsWith(term.w)) return true;
+  return false;
+}
+
+/* Text of a Help element with a space between blocks, list items and table cells (so a snippet never reads
+   "--verify FOLDERCheck"), the same whether the page is shown or not. */
+const HELP_BLOCKS = /^(P|LI|TD|TH|TR|UL|OL|DIV|DT|DD|H\d|TABLE|THEAD|TBODY|PRE|BLOCKQUOTE|BR|DETAILS|SUMMARY)$/;
+function helpText(node) {
+  let out = '';
+  for (const c of node.childNodes) {
+    if (c.nodeType === 3) out += c.nodeValue;
+    else if (c.nodeType === 1) {
+      const block = HELP_BLOCKS.test(c.tagName);
+      out += (block ? ' ' : '') + helpText(c) + (block ? ' ' : '');
     }
-    out.add(w);
   }
   return out;
 }
@@ -396,44 +435,45 @@ function loadHelpSections() {
       if (node.tagName === 'H3') {
         cur = { title: topic + ' › ' + node.textContent.trim(), at: node, text: '' };
         parts.push(cur);
-      } else cur.text += node.textContent + ' ';
+      } else cur.text += helpText(node) + ' ';
     }
     for (const p of parts) {
       p.text = p.text.replace(/\s+/g, ' ').trim();
-      if (p.text) { p.words = helpWords(p.title + ' ' + p.text); helpSections.push(p); }
+      if (p.text) { p.words = helpWords(p.title + ' ' + p.text); p.titleWords = helpWords(p.title); helpSections.push(p); }
     }
   });
   return helpSections;
 }
 
 function searchHelp(query, most = 5) {
-  const words = helpWords(query), all = loadHelpSections();
-  if (!words.size) return [];
+  const terms = helpTerms(query), all = loadHelpSections();
+  if (!terms.length) return [];
   const n = all.length, scored = [];
   for (const s of all) {
     let score = 0;
-    for (const w of words) {
-      if (!s.words.has(w)) continue;
-      const df = all.filter(x => x.words.has(w)).length;
+    for (const t of terms) {
+      if (!helpHas(s.words, t)) continue;
+      const df = all.filter(x => helpHas(x.words, t)).length;
       score += Math.log((n + 1) / (df + 0.5));
-      if (helpWords(s.title).has(w)) score += 1;          // a word in the heading counts a little more
+      if (helpHas(s.titleWords, t)) score += 1;          // a word in the heading counts a little more
     }
     if (score > 0) scored.push([score, s]);
   }
   return scored.sort((a, b) => b[0] - a[0]).slice(0, most).map(x => x[1]);
 }
 
-function helpSnippet(s, words) {
+function helpSnippet(s, terms) {
   const sentences = s.text.match(/[^.!?]+[.!?]*/g) || [s.text];
-  const best = sentences.map(t => [[...helpWords(t)].filter(w => words.has(w)).length, t]).sort((a, b) => b[0] - a[0])[0];
+  const best = sentences.map(t => { const w = helpWords(t); return [terms.filter(x => helpHas(w, x)).length, t]; })
+    .sort((a, b) => b[0] - a[0])[0];
   const t = (best ? best[1] : s.text).trim();
   return t.length > 220 ? t.slice(0, 217) + '…' : t;
 }
 
 function drawHelpResults() {
-  const q = $('#helpSearch').value.trim(), box = $('#helpResults');
-  if (!q) { box.replaceChildren(); box.hidden = true; return; }
-  const words = helpWords(q), found = searchHelp(q);
+  const q = $('#helpSearch').value, box = $('#helpResults'), terms = helpTerms(q);
+  if (!terms.length) { box.replaceChildren(); box.hidden = true; return; }   // nothing to look for yet
+  const found = searchHelp(q);
   box.hidden = false;
   if (!found.length) {
     box.replaceChildren(el('p', { class: 'muted' }, 'Nothing in Help matches those words. Try other words, or browse the topics below.'));
@@ -442,7 +482,7 @@ function drawHelpResults() {
   box.replaceChildren(...found.map(s => el('button', { type: 'button', class: 'helphit', onclick: () => {
     s.at.scrollIntoView({ block: 'start' });
     s.at.classList.remove('flash'); void s.at.offsetWidth; s.at.classList.add('flash');
-  } }, el('b', {}, s.title), el('span', {}, helpSnippet(s, words)))));
+  } }, el('b', {}, s.title), el('span', {}, helpSnippet(s, terms)))));
 }
 
 (function () {

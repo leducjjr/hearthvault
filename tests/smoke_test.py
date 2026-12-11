@@ -1599,6 +1599,11 @@ def run(tmp):
     site = subprocess.run([sys.executable, str(Path(__file__).parent / "make_site_pages.py"), "--check"],
                           capture_output=True, text=True)
     docs = Path(app.__file__).parent / "docs"
+    app_js = (Path(app.__file__).parent / "web" / "app.js").read_text("utf-8")
+    block = re.search(r"// <site-help-search>.*?\n(.*?)// </site-help-search>", app_js, re.S).group(1)
+    check(block in (docs / "help.html").read_text("utf-8") and "function helpTerms" in block
+          and "prefix" in block and "helpText(node)" in block,
+          "the website's Help search is the app's, word for word (matches the word being typed; keeps table spaces)")
     sitemap_text = (docs / "sitemap.xml").read_text("utf-8")
     robots_text = (docs / "robots.txt").read_text("utf-8")
     unlisted = [p.name for p in docs.glob("*.html")

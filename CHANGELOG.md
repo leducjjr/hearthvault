@@ -6,6 +6,10 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- **Help search shows results while you type a word**: "encr" already finds the encrypted section (the last word, once it
+  has 2 letters and isn't a word like "the", matches Help words that start with it). An empty box, one letter or just
+  "the" shows nothing instead of "Nothing matches". Snippets keep the spaces between table cells and list items. The
+  website's Help search works the same way.
 - The website has a **sitemap.xml** and a **robots.txt**, so search engines can find every page (the developer notes
   and fonts are left out).
 - Help, the README and the System prompt panel say plainly to follow the model's own page for how it must be asked:

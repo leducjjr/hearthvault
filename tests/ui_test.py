@@ -542,6 +542,27 @@ def main():
             page.click("#helpResults .helphit >> nth=0")
             page.wait_for_selector("#helpView .flash")
             check(True, "...and clicking a result shows that part of Help")
+            # while a word is still being typed, it matches Help words that start with it
+            page.fill("#helpSearch", "encr")
+            enc = page.inner_text("#helpResults")
+            first = page.inner_text("#helpResults .helphit >> nth=0")
+            check("Home hub" in enc and "encrypted" in enc,
+                  "Help search matches the word being typed: 'encr' finds the encrypted section")
+            for typed in ("encrypted", "encrypted "):
+                page.fill("#helpSearch", typed)
+                check(page.inner_text("#helpResults .helphit >> nth=0") == first, f"...and {typed!r} keeps the same result")
+            page.fill("#helpSearch", "pair the lap")
+            check("Home hub" in page.inner_text("#helpResults"), "...also as the last word of a phrase")
+            page.fill("#helpSearch", "memor")
+            check("Memories" in page.inner_text("#helpResults .helphit >> nth=0"), "...'memor' finds Memories")
+            for nothing in ("a", "the", "", "x "):
+                page.fill("#helpSearch", nothing)
+                check(page.is_hidden("#helpResults"), f"...{nothing!r} is nothing to search for yet: no results, no 'Nothing matches'")
+            spaced = page.evaluate("""() => { const d = document.createElement('div');
+                d.innerHTML = '<table><tr><td>--verify FOLDER</td><td>Check it</td></tr></table><ul><li>One</li><li>Two</li></ul>';
+                return helpText(d).replace(/\\s+/g, ' ').trim(); }""")
+            check(spaced == "--verify FOLDER Check it One Two",
+                  "the text Help search reads keeps spaces between table cells and list items")
             page.fill("#helpSearch", "zzzz qqqq")
             check("Nothing in Help matches" in page.inner_text("#helpResults"), "...and says so when nothing matches")
             page.fill("#helpSearch", "")

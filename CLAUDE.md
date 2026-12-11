@@ -180,8 +180,10 @@ complete.
 2b3. **Help for app questions** (Ask Hearthvault, a pinned help chat, was removed after 0.9.4: small models answered
    too unreliably; `Store.retire_support_chat` turns an old `kind='support'` chat into an ordinary unpinned one at
    start). **Help search** is page-only, no AI: `#helpSearch`/`#helpResults` in `#helpView`, `searchHelp` in app.js
-   (`loadHelpSections` cuts Help articles at `h3`; `helpWords` = the same stems as `memory_words`; rarer words and
-   heading words count more), route `#/help?q=`. In chats, `asks_about_app` (`APP_QUESTION`) adds `app_help_note`
+   (`loadHelpSections` cuts Help articles at `h3`, text via `helpText` (spaces between blocks, cells and list items);
+   `helpWords` = the same stems as `memory_words`; `helpTerms`: whole words match exactly, the last word while still
+   being typed (2+ letters, not a stop word) matches as a prefix; `helpHas` is the one match test for score, rarity,
+   heading bonus and snippet; no terms = results hidden; rarer words and heading words count more), route `#/help?q=`. In chats, `asks_about_app` (`APP_QUESTION`) adds `app_help_note`
    (`HelpDocs`: Help articles + README sections, `APP_HELP_BUDGET`, sized by `help_budget(model_context(...))`,
    pictures counted as `PICTURE_CHARS`) to the one system message, and a `note` event with `help_search` (the page's
    `helpSearchButton`; saved answers starting with that note keep the button in their footer). Notes saved in front
