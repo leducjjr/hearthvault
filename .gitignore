@@ -1,5 +1,5 @@
 # Your chats and API keys - never commit them
-data/
+/data/
 *.db
 *.db-shm
 *.db-wal
