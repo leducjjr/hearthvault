@@ -45,6 +45,29 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
    phone-friendly layout.
 4. **Side-by-side comparison.** One prompt sent to two or more models (or backends) at once, with
    their speed and answers next to each other.
+5. **Household files: bills and receipts.** Keep files in memory and ask about them in a general way later.
+   Test case (from a friend of the owner): with a trip's receipts kept, "When did we go visit the Grand Canyon?"
+   answers with the dates and lists the receipts it used. Plan:
+   - A **Keep** button on an attached file (and its scan pages) adds it to a **Files** tab on the Memories screen;
+     a whole folder or a batch of phone photos can be added at once and read in the background.
+   - Text files (PDF, Word, Excel) keep their text. Scans and photos keep the vision model's transcription, which
+     the user reviews and corrects before it counts, plus the original file to open again.
+   - When a file is kept, its date, place, business and total are pulled out and confirmed once, so "when" and
+     "how much" questions rest on checked facts, not a fresh reading of a picture. Answers list the files used,
+     with those facts, rather than having a small model add things up.
+   - Finding files: the memories' word matching first; then meaning-based search with a small Ollama embedding
+     model (such as nomic-embed-text), so a Flagstaff hotel bill is found for "Grand Canyon". Everything stays on
+     the hub.
+   - **Built for ordinary hardware, not servers.** The heavy work (reading a picture) happens once per file, when
+     it's kept, never at question time; questions only search and send a few short passages. So:
+     - *Any PC, even without a graphics card:* keeping text files, word search, and facts typed in by hand.
+     - *Gaming laptop (6-8 GB graphics memory):* everything, with photos read one at a time in the background
+       (roughly 20-40 seconds a page with a 4B vision model; a shoebox of receipts is an overnight job). Embedding
+       models are small (about 0.3 GB) and fast even without a graphics card.
+     - *Bigger graphics cards:* the same, faster, with a larger and more accurate vision model.
+     Settings shows which tier this PC is in and how long a batch will take before it starts.
+   - Limits to say plainly: faded thermal receipts may need typing in; answers that need many files list them
+     rather than summarise; small models still misread, which is what the review step is for.
 
 ## Planned: the PC link (peer-to-peer between a PC's Hearthvault and the hub)
 
@@ -57,8 +80,7 @@ exported for a public AI of the owner's choice. Works on Windows, Mac and Linux;
 ## Ideas
 
 - HTTPS on the home network (also lets paired devices take screenshots).
-- Old PowerPoint (.ppt) files; reading scanned PDFs (would need a
-  picture-reading model per page).
+- Old PowerPoint (.ppt) files. (Scanned PDFs: done, read as pictures; JBIG2 and JPEG 2000 scans still to do.)
 - Per-chat context length (Ollama's OpenAI-compatible API can't set it; would need its own API).
 - Import chats from a JSON export (to move chats between PCs).
 - Per-chat temperature.
