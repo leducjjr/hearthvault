@@ -1727,8 +1727,10 @@ def read_page(url, stay_on=None):
             raise WebError(f"That PDF is larger than {MAX_PDF_BYTES // 1_000_000} MB, too large to read.")
         try:
             text, pages = pdf_text(raw)
-        except DocumentError as e:          # a scanned or locked PDF: the site itself isn't refusing readers
+        except DocumentError as e:          # a locked or damaged PDF: the site itself isn't refusing readers
             raise WebError(str(e)) from None
+        except ScannedPdf:
+            raise WebError("This PDF has no text to read: its pages are scanned pictures.") from None
         name = urllib.parse.unquote(urllib.parse.urlsplit(final_url).path.rsplit("/", 1)[-1]) or final_url
         return {"url": final_url, "title": f"PDF: {name} ({pages} page{'s' if pages != 1 else ''})",
                 "text": text[:MAX_PDF_CHARS], "truncated": len(text) > MAX_PDF_CHARS, "pdf": True}
@@ -2171,6 +2173,10 @@ class Approvals:
 # below is small and standard-library only: it gets the words out of ordinary PDFs (it can't read
 # scanned pages, which are pictures, or locked PDFs).
 
+class ScannedPdf(Exception):
+    """A PDF with no text: its pages are pictures (see pdf_page_pictures)."""
+
+
 class DocumentError(ValueError):
     pass
 
@@ -2178,7 +2184,9 @@ class DocumentError(ValueError):
 MAX_BODY = 20_000_000              # largest request the page sends, except attachments
 MAX_ATTACHMENT_BYTES = 25_000_000  # one attached file
 MAX_UPLOAD_BODY = MAX_ATTACHMENT_BYTES * 4 // 3 + 100_000     # the same file, as base64 inside JSON
-MAX_ATTACHMENTS = 10               # per message
+MAX_ATTACHMENTS = 20               # per message (a scanned PDF adds its pages as pictures)
+SCAN_MAX_PAGES = 6                 # pages of a scanned PDF sent as pictures (each takes a lot of a model's context)
+SCAN_PREFIX = "(This PDF is a scan"   # starts the note saved as a scanned PDF's text
 DOC_CHARS_TO_MODEL = 60_000        # of one attached document (about 15,000 tokens)
 
 
@@ -2996,9 +3004,111 @@ def pdf_text(data):
         raise DocumentError("This PDF couldn't be read (it may be damaged).") from None
     text = "\n\n".join(parts)
     if len(re.sub(r"\[Page \d+\]|\s", "", text)) < 3:
-        raise DocumentError("This PDF has no text to read: its pages are probably scanned pictures."
-                            if pages else "This PDF couldn't be read (it may be damaged).")
+        if pages:
+            raise ScannedPdf()
+        raise DocumentError("This PDF couldn't be read (it may be damaged).")
     return text[:MAX_DOC_CHARS], len(pages)
+
+
+def _png(width, height, depth, color, rows, palette=None):
+    """A PNG file from raw rows (each padded to a whole byte, as in PDF pictures)."""
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+    stride = (width * depth * {0: 1, 2: 3, 3: 1}[color] + 7) // 8
+    rows = rows[:stride * height].ljust(stride * height, b"\x00")
+    raw = b"".join(b"\x00" + rows[i:i + stride] for i in range(0, stride * height, stride))
+    out = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth, color, 0, 0, 0))
+    if palette:
+        out += chunk(b"PLTE", palette)
+    return out + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
+
+
+def _pdf_picture(pdf, s):
+    """A page picture as (mime, bytes): JPEGs as they are, plain bitmaps (grey, colour, CMYK, palette) as PNG.
+    None for kinds that would need their own decoder (CCITT and JBIG2 black-and-white scans, JPEG 2000)."""
+    get = lambda k: pdf.get(s, k)
+    if get("ImageMask") is True:
+        return None
+    filters = get("Filter")
+    filters = [pdf.resolve(f) for f in (filters if isinstance(filters, list) else [filters] if filters else [])]
+    if filters and filters[-1] in ("DCTDecode", "DCT"):
+        return ("image/jpeg", s.raw) if len(filters) == 1 else None
+    width, height, bpc = get("Width"), get("Height"), get("BitsPerComponent") or 8
+    if not (isinstance(width, int) and isinstance(height, int) and 0 < width <= 20000 and 0 < height <= 20000):
+        return None
+    cs = get("ColorSpace")
+    cs = pdf.resolve(cs[0]) if isinstance(cs, list) and len(cs) == 1 else cs
+    palette, comps = None, None
+    if isinstance(cs, list) and cs and pdf.resolve(cs[0]) in ("Indexed", "I") and len(cs) >= 4:
+        base, lookup = pdf.resolve(cs[1]), pdf.resolve(cs[3])
+        base_n = 3 if base in ("DeviceRGB", "RGB", "CalRGB") else 1 if base in ("DeviceGray", "G", "CalGray") else 0
+        if isinstance(base, list) and base and pdf.resolve(base[0]) == "ICCBased":
+            base_n = pdf.get(pdf.resolve(base[1]), "N") or 0
+        lookup = pdf.decode(lookup) if isinstance(lookup, _Stream) else lookup
+        if base_n not in (1, 3) or not isinstance(lookup, bytes) or bpc not in (1, 2, 4, 8):
+            return None
+        palette = lookup if base_n == 3 else bytes(v for b in lookup for v in (b, b, b))
+        palette = palette[:768][:len(palette) // 3 * 3]
+        comps = 1
+    elif isinstance(cs, list) and cs and pdf.resolve(cs[0]) == "ICCBased":
+        comps = pdf.get(pdf.resolve(cs[1]), "N")
+    else:
+        comps = {"DeviceGray": 1, "G": 1, "CalGray": 1, "DeviceRGB": 3, "RGB": 3, "CalRGB": 3,
+                 "DeviceCMYK": 4, "CMYK": 4}.get(cs)
+    if comps not in (1, 3, 4) or bpc not in (1, 2, 4, 8, 16) or (comps != 1 and bpc not in (8, 16)):
+        return None
+    data = pdf.decode(s)            # None for filters this reader can't undo
+    if data is None:
+        return None
+    decode = get("Decode")
+    if comps == 1 and not palette and isinstance(decode, list) and decode[:2] == [1, 0]:
+        data = bytes(255 - b for b in data)       # "white is 0" scans
+    if comps == 4:                                 # CMYK, 8 bits: to RGB
+        if bpc != 8:
+            return None
+        data = bytes(v for i in range(0, len(data) - 3, 4)
+                     for c, m, y, k in [data[i:i + 4]] for v in (255 - min(255, c + k), 255 - min(255, m + k),
+                                                                   255 - min(255, y + k)))
+        comps = 3
+    color = 3 if palette else 0 if comps == 1 else 2
+    return "image/png", _png(width, height, bpc, color, data, palette)
+
+
+def pdf_page_pictures(data, most=SCAN_MAX_PAGES):
+    """The scanned pictures of a PDF's first pages: ([(mime, bytes), ...], pages in the file, pages whose
+    picture couldn't be taken out). Each page gives its largest picture."""
+    pdf = _Pdf(data)
+    pages = pdf.pages()
+    out, missed = [], 0
+
+    def largest(resources, depth=0):
+        best = None
+        for ref in (pdf.get(resources, "XObject") or {}).values() if isinstance(pdf.get(resources, "XObject"), dict) else []:
+            x = pdf.resolve(ref)
+            if not isinstance(x, _Stream):
+                continue
+            if x.dict.get("Subtype") == "Image":
+                area = (pdf.get(x, "Width") or 0) * (pdf.get(x, "Height") or 0) if isinstance(pdf.get(x, "Width"), int) \
+                    and isinstance(pdf.get(x, "Height"), int) else 0
+                if not best or area > best[0]:
+                    best = (area, x)
+            elif x.dict.get("Subtype") == "Form" and depth < 3:
+                inner = largest(pdf.get(x, "Resources"), depth + 1)
+                if inner and (not best or inner[0] > best[0]):
+                    best = inner
+        return best
+
+    for page, res in pages[:most]:
+        try:
+            found = largest(pdf.resolve(res))
+            picture = _pdf_picture(pdf, found[1]) if found else None
+        except (DocumentError, ValueError, TypeError, IndexError, KeyError, RecursionError, zlib.error):
+            picture = None
+        if picture:
+            out.append(picture)
+        else:
+            missed += 1
+    return out, len(pages), missed
 
 
 def docx_text(data):
@@ -3779,6 +3889,7 @@ def attachment_info(row, with_text=False):
     """What the page and exports show of an attachment (the document's text only when asked)."""
     info = {k: row[k] for k in ("id", "kind", "name", "mime", "size", "pages", "message_id", "created")}
     info["chars"] = len(row.get("text") or "")
+    info["scan"] = (row.get("text") or "").startswith(SCAN_PREFIX)
     if with_text:
         info["text"] = row.get("text") or ""
         info["file"] = row.get("file") or ""
@@ -4309,7 +4420,7 @@ def step_down_context(store, backend, model, used, loaded_models):
 # Notes Hearthvault puts in front of a saved answer ("*...*" paragraphs). They are for the user, so they are taken out
 # of the history sent back to the model, which would otherwise take them for its own words.
 SAVED_NOTE = re.compile(r"\*(?:This model reads only|Questions about Hearthvault itself|This answer may get Hearthvault's own|This model can't use web tools|"
-                        r"With [\d,]+ tokens of context|Two models are loaded|The conversation(?: and its attached files)? "
+                        r"With [\d,]+ tokens of context|Two models are loaded|The model read the scanned pages|The conversation(?: and its attached files)? "
                         r"filled|The answer was cut off|The model stopped before)[^\n]*\*(?:\n\n|$)")
 
 
@@ -5685,9 +5796,35 @@ class Handler(BaseHTTPRequestHandler):
             att = self.store.add_attachment("image", name, picture[0], raw)
         else:
             name = clean_attachment_name(data.get("name"), "document.txt")
-            text, pages, mime = read_document(name, raw)
+            try:
+                text, pages, mime = read_document(name, raw)
+            except ScannedPdf:
+                return self.send_json(self.scanned_pdf(name, raw), 201)
             att = self.store.add_attachment("document", name, mime, raw, text, pages)
         self.send_json(att, 201)
+
+    def scanned_pdf(self, name, raw):
+        """A PDF with no text: saved with a note for the model, and its first pages' pictures handed back to the
+        page, which shrinks them and attaches them as pictures for a model that reads pictures."""
+        try:
+            pictures, total, missed = pdf_page_pictures(raw)
+        except (ValueError, TypeError, IndexError, KeyError, RecursionError):
+            pictures, total, missed = [], 0, 0
+        if not pictures:
+            raise DocumentError("This PDF is a scan, and its pictures are in a form Hearthvault can't take out "
+                                "(often black-and-white scans). Snip each page (Windows+Shift+S) and paste it into "
+                                "the chat instead, with a model that reads pictures.")
+        shown = len(pictures)
+        note = (f"{SCAN_PREFIX} with no text: its first {shown} of {total} pages are attached as pictures, in order."
+                if shown < total else f"{SCAN_PREFIX} with no text: its {total} page{'s are' if total > 1 else ' is'} "
+                f"attached as pictures, in order.") + (" Read them carefully, and say when something is hard to read "
+                                                       "rather than guessing.)")
+        att = self.store.add_attachment("document", name, "application/pdf", raw, note, total)
+        stem = re.sub(r"\.pdf$", "", name, flags=re.I)
+        att["scan"] = {"pages": total, "shown": shown, "missed": missed, "pictures": [
+            {"name": f"{stem} - page {i}{'.jpg' if mime == 'image/jpeg' else '.png'}", "mime": mime,
+             "data": base64.b64encode(b).decode("ascii")} for i, (mime, b) in enumerate(pictures, 1)]}
+        return att
 
     def api_get_attachment(self, aid):
         att = self.store.attachment(aid, with_text=True)
@@ -6250,6 +6387,9 @@ class Handler(BaseHTTPRequestHandler):
             if a["kind"] != "document":
                 continue
             text = a.get("text") or ""
+            if text.startswith(SCAN_PREFIX):          # a scanned PDF: the pictures come after the question
+                parts.append(f"The user attached the file \"{a['name']}\". {text}")
+                continue
             unit = DOC_KINDS.get(a.get("mime"), ("", ""))[1] or "page"
             pages = f", {a['pages']} {unit}s" if a.get("pages") else ""
             more = (f"\n(The file is longer: only its first {DOC_CHARS_TO_MODEL:,} of {len(text):,} characters "
@@ -6383,6 +6523,11 @@ class Handler(BaseHTTPRequestHandler):
         send_event({"type": "start", "chat": {k: chat[k] for k in ("id", "title")}, "user_message": user_msg})
 
         texts, thinking, tools_done, notes = [], [], [], []
+        newest = sent_atts.get(kept[-1]["id"], []) if kept and kept[-1]["role"] == "user" else []
+        if images_ok and any(a["kind"] == "document" and (a.get("text") or "").startswith(SCAN_PREFIX) for a in newest):
+            notes.append("The model read the scanned pages from pictures. Small models can misread letters and numbers "
+                         "(names, dates, lot or account numbers): check them against the original.")
+            send_event({"type": "note", "text": notes[-1]})
         if app_q:
             notes.append("This answer may get Hearthvault's own buttons, screens or settings wrong. For the exact steps, "
                          "search the Help page.")

@@ -137,7 +137,10 @@ the unticked one stays; folded messages are in the file only when that box is un
 1. Attach a text PDF, a scanned PDF, a Word file, an Excel file, and paste a screenshot (Ctrl+V).
 2. Ask a question about each (one that needs something deep inside a long document too).
 
-**Expected:** text files are read and answered from; the scanned PDF is refused with a reason; a picture works
+**Expected:** text files are read and answered from; the scanned PDF is attached as "scan · N pages, read as
+pictures" with one picture per page (up to 6), a model that reads pictures reads it and its answer has the "check
+them against the original" note (a black-and-white fax-style scan, if you have one, is refused with what to do
+instead); a picture works
 with a model that reads pictures, and is refused (with a reason) by one that doesn't; a document too long for the
 model gets the "filled the context" note.
 

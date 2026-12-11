@@ -646,6 +646,18 @@ def main():
             check("clip.txt" in page.inner_text("#attachRow"), "pasting a file attaches it")
             page.click("#attachRow .chip button")
             check(page.is_hidden("#attachRow"), "...and ✕ removes it again")
+            scan_pdf = (Path(__file__).resolve().parent / "data" / "scan-clinic.pdf").read_bytes()
+            page.set_input_files("#fileInp", files=[{"name": "Clinic visit.pdf", "mimeType": "application/pdf",
+                                                    "buffer": scan_pdf}])
+            page.wait_for_function("document.querySelectorAll('#attachRow .chip:not(.busy)').length === 3")
+            chips = page.inner_text("#attachRow")
+            check("scan · 2 pages, read as pictures" in chips and "Clinic visit - page 1.jpg" in chips
+                  and page.locator("#attachRow .chip img").count() == 2,
+                  "a scanned PDF is attached with its pages as pictures, each with a preview")
+            check("is a scan" in page.inner_text("#toast"), "...and a message says what happened")
+            for _ in range(3):
+                page.click("#attachRow .chip button")
+            check(page.is_hidden("#attachRow"), "...and the chips can be removed")
 
             # Settings export and import
             page.goto(f"http://127.0.0.1:{port}/#/settings/data")

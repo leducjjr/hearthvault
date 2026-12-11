@@ -9,6 +9,7 @@ Regenerate, errors, search, export, backends, API keys and the security checks.
 Also runs tests/markdown_test.js when Node.js is installed.
 """
 
+import base64
 import http.client
 import json
 import os
@@ -1796,8 +1797,10 @@ def run(tmp):
         try:
             app.pdf_text(bad)
             check(False, f"a {what} PDF is explained, not read as nonsense")
+        except app.ScannedPdf:
+            check(what == "scanned", f"a {what} PDF is explained, not read as nonsense")
         except app.DocumentError as e:
-            check(any(w in str(e) for w in ("scanned", "locked", "damaged")), f"a {what} PDF is explained, not read as nonsense")
+            check(any(w in str(e) for w in ("locked", "damaged")), f"a {what} PDF is explained, not read as nonsense")
     helv = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
     shifted = b"<< /Type /Font /Subtype /Type1 /BaseFont /Odd /Encoding << /Differences [65 /Z] >> >>"
     text, _ = app.pdf_text(make_raw_pdf(b"BT /F1 12 Tf 72 700 Td (Before) Tj ET q BT /F2 12 Tf 72 680 Td (A) Tj ET Q "
@@ -1872,7 +1875,38 @@ def run(tmp):
     st, pdf = c.req("POST", "/api/attachments", {"name": "report.pdf", "data": b64(make_pdf(["Span 3 welds are cracked."]))})
     check(st == 201 and pdf["pages"] == 1 and pdf["mime"] == "application/pdf", "a PDF is read when attached")
     st, err = c.req("POST", "/api/attachments", {"name": "scan.pdf", "data": b64(make_pdf([]))})
-    check(st == 400 and "scanned" in err["error"], "a scanned PDF is refused with the reason")
+    check(st == 400 and "scan" in err["error"] and "Snip" in err["error"],
+          "a PDF with no text and no pictures to take out is refused with the reason and what to do")
+    data_dir = Path(__file__).resolve().parent / "data"
+    st, scan = c.req("POST", "/api/attachments", {"name": "Clinic visit.pdf", "data": b64((data_dir / "scan-clinic.pdf").read_bytes())})
+    pics = scan.get("scan", {}).get("pictures", [])
+    check(st == 201 and scan["scan"]["pages"] == 2 and len(pics) == 2 and pics[0]["mime"] == "image/jpeg"
+          and pics[1]["mime"] == "image/png" and pics[0]["name"] == "Clinic visit - page 1.jpg"
+          and base64.b64decode(pics[0]["data"])[:3] == b"\xff\xd8\xff" and base64.b64decode(pics[1]["data"])[:4] == b"\x89PNG",
+          "a scanned PDF hands back its page pictures (a JPEG page as it is, a grey bitmap page as PNG)")
+    bw = c.req("POST", "/api/attachments", {"name": "bw.pdf", "data": b64((data_dir / "scan-bw.pdf").read_bytes())})[1]
+    check(bw["scan"]["missed"] == 0 and base64.b64decode(bw["scan"]["pictures"][0]["data"])[:4] == b"\x89PNG",
+          "...a black-and-white bitmap scan too")
+    c.req("DELETE", f"/api/attachments/{bw['id']}")
+    st, err = c.req("POST", "/api/attachments", {"name": "fax.pdf", "data": b64((data_dir / "scan-ccitt.pdf").read_bytes())})
+    check(st == 400 and "Snip each page" in err["error"],
+          "...a scan in a form it can't take out (CCITT fax) says so and suggests snipping the pages")
+    page_atts = [c.req("POST", "/api/attachments", {"name": p["name"], "data": p["data"]})[1] for p in pics]
+    st, schat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "seer:1b"})
+    st, ev = c.stream(schat["id"], {"content": "What is the lot number?",
+                                    "attachments": [scan["id"]] + [a["id"] for a in page_atts]})
+    sent = FakeAI.seen[-1]["messages"][-1]["content"]
+    check(isinstance(sent, list) and sum(1 for p in sent if p.get("type") == "image_url") == 2
+          and "is a scan with no text" in sent[0]["text"] and "Its text:" not in sent[0]["text"],
+          "the model gets the scan's note and its pages as pictures")
+    reply = ev[-1]["message"]["content"]
+    check("check them against the original" in reply and scan["scan"] and app.attachment_info(
+          {**scan, "text": app.SCAN_PREFIX + " ...)", "file": ""})["scan"],
+          "...and the answer carries a note to check names and numbers against the original")
+    c.stream(schat["id"], {"content": "Thanks"})
+    check(not any("scanned pages from pictures" in str(m["content"]) for m in FakeAI.seen[-1]["messages"]
+                  if m["role"] == "assistant"), "...a note the model never sees again")
+    c.req("DELETE", f"/api/chats/{schat['id']}")
     st, err = c.req("POST", "/api/attachments", {"name": "song.mp3", "data": b64(b"ID3\x03\x00\x00\x00binary\x00\x01")})
     check(st == 400 and "Excel" in err["error"], "files it can't read are refused with what it can read")
     st, xl = c.req("POST", "/api/attachments", {"name": "Budget.xlsx", "data": b64((Path(__file__).resolve().parent / "data" / "sample-book.xlsx").read_bytes())})

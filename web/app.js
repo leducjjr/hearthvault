@@ -492,6 +492,7 @@ function showModelInfo() {
 /* ============================================================================ attachments */
 
 const MAX_SIDE = 1600;          // pictures are shrunk to this many pixels on the longest side before sending
+const MAX_PENDING = 20;         // files with one message (a scanned PDF adds its pages as pictures)
 const currentModel = () => (S.models[current().backend_id] || []).find(x => x.id === current().model);
 
 function readDataURL(blob) {
@@ -518,6 +519,7 @@ async function shrinkPicture(dataUrl, type) {
 
 function attachmentMeta(a) {
   if (a.kind === 'image') return '';
+  if (a.scan) return `scan · ${a.pages} page${a.pages === 1 ? '' : 's'}, read as pictures`;
   const bits = [];
   if (a.pages) bits.push(`${a.pages} page${a.pages === 1 ? '' : 's'}`);
   if (a.chars) bits.push(`about ${Math.max(1, Math.round(a.chars / 4)).toLocaleString()} tokens`);
@@ -526,7 +528,7 @@ function attachmentMeta(a) {
 
 async function addFiles(files) {
   for (const file of files) {
-    if (S.pending.length >= 10) { toast('At most 10 files go with one message.', true); break; }
+    if (S.pending.length >= MAX_PENDING) { toast(`At most ${MAX_PENDING} files go with one message.`, true); break; }
     const picture = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
     const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '-');
     const name = file.name || (picture ? `Pasted picture ${stamp}.png` : `Pasted text ${stamp}.txt`);
@@ -538,13 +540,39 @@ async function addFiles(files) {
       let url = await readDataURL(file);
       if (picture && file.type !== 'image/gif') url = await shrinkPicture(url, file.type);
       const att = await api('POST', '/api/attachments', { name, data: url.slice(url.indexOf(',') + 1) });
+      const scan = att.scan && att.scan.pictures ? att.scan : null;     // a scanned PDF: its page pictures
+      if (scan) att.scan = true;
       Object.assign(item, att, { busy: false, preview: picture ? url : null });
+      if (scan) await addScanPages(name, scan);
     } catch (e) {
       S.pending = S.pending.filter(x => x !== item);
       toast(`${name}: ${e.message}`, true);
     }
     drawAttachRow();
   }
+}
+
+/* A scanned PDF: the server took its page pictures out; shrink them like any picture and attach them. */
+async function addScanPages(name, scan) {
+  for (const p of scan.pictures) {
+    if (S.pending.length >= MAX_PENDING) { toast(`At most ${MAX_PENDING} files go with one message.`, true); return; }
+    const item = { key: Math.random(), name: p.name, kind: 'image', busy: true };
+    S.pending.push(item);
+    drawAttachRow();
+    try {
+      const url = await shrinkPicture(`data:${p.mime};base64,${p.data}`, 'image/jpeg');
+      const att = await api('POST', '/api/attachments', { name: p.name, data: url.slice(url.indexOf(',') + 1) });
+      Object.assign(item, att, { busy: false, preview: url });
+    } catch (e) {
+      S.pending = S.pending.filter(x => x !== item);
+      toast(`${p.name}: ${e.message}`, true);
+    }
+    drawAttachRow();
+  }
+  const left = scan.pages - scan.shown, missed = scan.missed;
+  toast(`${name} is a scan: ${scan.pictures.length} page${scan.pictures.length === 1 ? '' : 's'} attached as pictures` +
+    (left > 0 ? `, the first ${scan.shown} of ${scan.pages} (attach the rest in another message)` : '') +
+    (missed ? `; ${missed} couldn't be taken out (snip and paste ${missed === 1 ? 'it' : 'them'} instead)` : '') + '.');
 }
 
 function removePending(item) {

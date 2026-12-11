@@ -161,7 +161,11 @@ complete.
    `pages_done` reuses a page already read or tried instead of asking or fetching again.
 2b2. **Documents and pictures** (section "documents and pictures"): a small stdlib PDF reader (`_Pdf`, `_Lexer`,
    `_FontDecoder` with ToUnicode/Differences/widths, `_TextWriter` placing text by position incl. `cm`/Type3),
-   `pdf_text` (refuses scanned/locked/damaged with a `DocumentError` reason), `docx_text`, `plain_text`,
+   `pdf_text` (refuses locked/damaged with a `DocumentError` reason; no text at all raises `ScannedPdf`:
+   `pdf_page_pictures` takes each page's largest picture out, JPEG (DCT) as is, Flate/LZW bitmaps (grey, RGB, CMYK,
+   palette, 1-16 bit) via `_png`; CCITT/JBIG2/JPX are refused with "snip the pages"; `Handler.scanned_pdf` saves the PDF with
+   a `SCAN_PREFIX` note as its text and returns the first `SCAN_MAX_PAGES` pictures in `scan`, which the page shrinks
+   and attaches as pictures (`addScanPages`); answers get a check-the-numbers note; samples `tests/data/scan-*.pdf`, made up), `docx_text`, `plain_text`,
    `read_document` (returns text, pages/sheets/slides, mime; `DOC_KINDS` names them), `office_document`
    (`xlsx_text`, `xls_text` + `_Compound` OLE2 reader + `_read_sst`, `doc_text` (piece table), `pptx_text`,
    `opendocument_text`, `rtf_text`; XML parts via `_xml`, which refuses DOCTYPE/ENTITY; spreadsheets as CSV rows per

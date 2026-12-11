@@ -102,7 +102,12 @@
         <li><b>Documents</b>: text, code and CSV files, PDFs, Word (.docx and .doc), Excel (.xlsx and .xls), PowerPoint
           (.pptx), OpenDocument (.odt, .ods, .odp) and RTF. Spreadsheets arrive as rows of values, sheet by sheet, with
           dates as dates and formulas as their results. The text goes to the model with your question
-          (up to 60,000 characters each). Scanned and password-locked PDFs can't be read.</li>
+          (up to 60,000 characters each). Password-locked PDFs can't be read.</li>
+        <li><b>Scanned PDFs</b> (pictures of pages, such as a scan from a doctor's office) are attached as pictures
+          instead: the first 6 pages, each shown as its own picture. They need a model that reads pictures. Small
+          models can misread letters and numbers in a scan, so an answer from one carries a note to check names,
+          dates and numbers against the original. A few black-and-white scans use fax formats Hearthvault can't
+          take apart; it says so, and you can snip each page (Windows+Shift+S) and paste it instead.</li>
         <li>A model only reads as much as its <b>context length</b> allows (Ollama's settings). If a question doesn't
           fit, the answer says so.</li>
       </ul>

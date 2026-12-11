@@ -119,7 +119,10 @@ Each file shows as a chip above the message box until you send it; ✕ removes i
   OpenDocument (.odt, .ods, .odp) and RTF files. Spreadsheets become rows of values, sheet by sheet (dates as
   dates, formulas as their results). Old PowerPoint (.ppt) and password-protected files can't be read. Hearthvault reads the text out of them
   and gives it to the model with your question (up to 60,000 characters of each, about 15,000 tokens).
-  Scanned PDFs (pictures of pages) and password-locked PDFs can't be read.
+  **Scanned PDFs** (pictures of pages, such as a doctor's office scan) are attached as pictures instead: the first 6
+  pages, for a model that reads pictures, with a note under the answer to check names and numbers against the
+  original. Black-and-white scans in fax formats (CCITT, JBIG2) and password-locked PDFs can't be read; snip those
+  pages and paste them instead.
 
 Attached files stay with the chat (in the `data\attachments` folder) and are listed in exports; the JSON
 export can carry the pictures themselves. A model only sees as much as its **context length** allows (see
