@@ -6,6 +6,12 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- **"Please save…" and "Can you save…" now count as asking to remember**, so the chat offers a Save card (before, only
+  "save this/that/it" did, and a model could claim a save it couldn't make).
+- **When a model claims it saved something and nothing was saved**, a note under its answer says so and how to
+  save for real. Small models sometimes say "I've saved that to your household memory" without a Save card.
+- A scanned PDF's note to the model now reads as Hearthvault's own, so models no longer argue that "the user" was
+  wrong about the scan having no text.
 - **Scanned PDFs can be read.** A PDF with no text (pictures of pages, such as a doctor's office scan) is now
   attached as pictures: the first 6 pages, for a model that reads pictures. Answers carry a note to check names,
   dates and numbers against the original. Colour, grey and black-and-white scans work, including the CCITT fax

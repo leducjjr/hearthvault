@@ -147,7 +147,9 @@ complete.
 2a. **Household memory**: `machine_name` (setting `machine_name` or the network name), `clean_memory`,
    `recall_memories` (all `always` ones, then the top `MEMORY_RECALL` by simple stemmed-word overlap
    weighted by rarity; machine memories only for this machine or when the question names it),
-   `memory_block`, `MEMORY_TOOL` / `MEMORY_NOTE` / `REMEMBER_WORDS`, `memories_markdown`, `memories_json`
+   `memory_block`, `MEMORY_TOOL` / `MEMORY_NOTE` / `REMEMBER_WORDS` (incl. "please/can you save", "save the/my"),
+   `claims_save` (a sentence with a saving verb and memory words, or a bare "I've saved that"; advice and negations
+   don't count) adds `NOT_SAVED_NOTE` to answers that claim a save when no `save_memory` was done in that reply, `memories_markdown`, `memories_json`
    (kind `hearthvault-memories`). `computer_memories` (`os_description`, `cpu_description`, `drive_sizes`,
    `ollama_version`, `detect_hardware`) makes the standard PC-detail memories with fixed uids `pc-<name>-hardware|role|drives`,
    saved by `Store.set_memory` (source `system`) via `POST /api/memories/computer`. Routes `/api/memories` (GET, POST), `/api/memories/<id>` (PATCH),

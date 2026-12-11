@@ -221,6 +221,11 @@ class FakeAI(BaseHTTPRequestHandler):
                 chunk({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 3}})
                 finish()
                 return
+            if model == "claimer":                 # says it saved something, without saving anything
+                chunk({"choices": [{"delta": {"content": "Okay, I\u2019ve saved that to your household memory."}}]})
+                chunk({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 3}})
+                finish()
+                return
             if model == "rememberer" and "save_memory" in names:
                 tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
                 if not tool_msgs:            # suggest one memory per sentence after "remember that"
@@ -1276,6 +1281,20 @@ def run(tmp):
     saved = json.loads(events[-1]["message"]["tools"])
     check([t["status"] for t in saved] == ["done", "denied"] and "now in the household memory" in events[-1]["message"]["content"],
           "the model is told what was saved and what wasn't")
+    check("Nothing was saved" not in events[-1]["message"]["content"], "...and a real save gets no 'nothing was saved' note")
+    st, cchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "claimer"})
+    st, ev = c.stream(cchat["id"], {"content": "Please save the contractor's email address"})
+    check("save_memory" in [t["function"]["name"] for t in (FakeAI.seen[-1].get("tools") or [])],
+          "'Please save the…' counts as asking to remember (the save tool is offered)")
+    check(ev[-1]["message"]["content"].startswith("*Nothing was saved: the model can't save by itself."),
+          "a model that claims it saved something, when nothing was saved, gets a note saying so")
+    c.stream(cchat["id"], {"content": "Thanks"})
+    check(not any("Nothing was saved" in str(m["content"]) for m in FakeAI.seen[-1]["messages"] if m["role"] == "assistant"),
+          "...a note the model never sees again")
+    check(not app.claims_save("Those weren\u2019t saved unless you click Save.") and not app.claims_save(
+          "The file was saved in your Downloads folder.") and app.claims_save("This has been saved to your memories."),
+          "...and only real claims of a save count, not advice about saving")
+    c.req("DELETE", f"/api/chats/{cchat['id']}")
     r, text = c.req("GET", f"/api/chats/{rchat['id']}/export?format=md", raw=True)
     check("Memories suggested:" in text and "Saved: Our dog" in text and "Web activity" not in text,
           "chat exports list suggested memories")
@@ -1919,7 +1938,8 @@ def run(tmp):
                                     "attachments": [scan["id"]] + [a["id"] for a in page_atts]})
     sent = FakeAI.seen[-1]["messages"][-1]["content"]
     check(isinstance(sent, list) and sum(1 for p in sent if p.get("type") == "image_url") == 2
-          and "is a scan with no text" in sent[0]["text"] and "Its text:" not in sent[0]["text"],
+          and "a note from Hearthvault, not the user" in sent[0]["text"] and "Its text is only in the pictures" in sent[0]["text"]
+          and "Its text:" not in sent[0]["text"],
           "the model gets the scan's note and its pages as pictures")
     reply = ev[-1]["message"]["content"]
     check("check them against the original" in reply and scan["scan"] and app.attachment_info(

@@ -4161,7 +4161,28 @@ MEMORY_NOTE = ("If the user is asking you to remember something (not just asking
 # The save tool is offered only when the message asks to remember something, so ordinary questions stay lean
 # and small models don't suggest memories all the time.
 REMEMBER_WORDS = re.compile(r"\b(remember|memori[sz]e|don'?t forget|do not forget|keep in mind|note that|make a note|"
-                            r"save (this|that|it)|for future reference)\b", re.I)
+                            r"save (this|that|it|these|those|the|my|our)|(please|can you|could you|would you) save|"
+                            r"for future reference)\b", re.I)
+
+# An answer claiming a save ("I've saved…", "has been saved to your memory") when no memory was saved in that reply:
+# a sentence with a saving verb that also talks about memory, or a bare "I've saved that".
+_SAVE_VERB = re.compile(r"\b(saved|stored|remembered|recorded|added|noted|saving)\b", re.I)
+_MEMORY_WORD = re.compile(r"\b(memory|memories|household|remember)", re.I)
+_BARE_SAVE = re.compile(r"\bi(?:'?ve| have)?\s+(?:just\s+|now\s+|already\s+)?saved\s+(?:it|that|this|them|both|those)\b", re.I)
+
+
+def claims_save(text):
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", (text or "").replace("\u2019", "'")):
+        if _BARE_SAVE.search(sentence) or (_SAVE_VERB.search(sentence) and _MEMORY_WORD.search(sentence)
+                                           and not re.search(r"\b(click|start|use|say|type|tell|ask|if you|"
+                                                             r"can't|cannot|couldn't|not|weren't|wasn't|won't|earlier|previous|before|ago)\b",
+                                                             sentence, re.I)):
+            return True
+    return False
+
+
+NOT_SAVED_NOTE = ("Nothing was saved: the model can't save by itself. Only memories you click Save on (or add on the "
+                  "Memories screen) are kept; start a message with \"Remember that\" to get a Save card.")
 
 
 def machine_name(store):
@@ -4627,7 +4648,7 @@ def step_down_context(store, backend, model, used, loaded_models):
 # Notes Hearthvault puts in front of a saved answer ("*...*" paragraphs). They are for the user, so they are taken out
 # of the history sent back to the model, which would otherwise take them for its own words.
 SAVED_NOTE = re.compile(r"\*(?:This model reads only|Questions about Hearthvault itself|This answer may get Hearthvault's own|This model can't use web tools|"
-                        r"With [\d,]+ tokens of context|Two models are loaded|The model read the scanned pages|The conversation(?: and its attached files)? "
+                        r"With [\d,]+ tokens of context|Two models are loaded|The model read the scanned pages|Nothing was saved: the model|The conversation(?: and its attached files)? "
                         r"filled|The answer was cut off|The model stopped before)[^\n]*\*(?:\n\n|$)")
 
 
@@ -6026,10 +6047,11 @@ class Handler(BaseHTTPRequestHandler):
             raise DocumentError(f"This PDF has no text: {what}. Snip each page (Windows+Shift+S) and paste it into "
                                 "the chat instead, with a model that reads pictures.")
         shown = len(pictures)
-        note = (f"{SCAN_PREFIX} with no text: its first {shown} of {total} pages are attached as pictures, in order."
-                if shown < total else f"{SCAN_PREFIX} with no text: its {total} page{'s are' if total > 1 else ' is'} "
-                f"attached as pictures, in order.") + (" Read them carefully, and say when something is hard to read "
-                                                       "rather than guessing.)")
+        pages_said = (f"the pictures of its first {shown} of {total} pages, attached in order" if shown < total
+                      else f"the picture{'s' if total > 1 else ''} of its {total} page{'s' if total > 1 else ''}, "
+                      "attached in order")
+        note = (f"{SCAN_PREFIX}: a note from Hearthvault, not the user. Its text is only in {pages_said}. Read them "
+                "carefully, and say when something is hard to read rather than guessing.)")
         att = self.store.add_attachment("document", name, "application/pdf", raw, note, total)
         stem = re.sub(r"\.pdf$", "", name, flags=re.I)
         att["scan"] = {"pages": total, "shown": shown, "missed": missed, "pictures": [
@@ -6599,7 +6621,7 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             text = a.get("text") or ""
             if text.startswith(SCAN_PREFIX):          # a scanned PDF: the pictures come after the question
-                parts.append(f"The user attached the file \"{a['name']}\". {text}")
+                parts.append(f"The user attached the scanned file \"{a['name']}\". {text}")
                 continue
             unit = DOC_KINDS.get(a.get("mime"), ("", ""))[1] or "page"
             pages = f", {a['pages']} {unit}s" if a.get("pages") else ""
@@ -7012,6 +7034,10 @@ class Handler(BaseHTTPRequestHandler):
         t1 = time.monotonic()
 
         content_out, thinking_out = "\n\n".join(texts), "".join(thinking)
+        if not any(t.get("name") == "save_memory" and t.get("status") == "done" for t in tools_done) \
+                and claims_save(content_out):
+            notes.append(NOT_SAVED_NOTE)
+            send_event({"type": "note", "text": NOT_SAVED_NOTE})
         out_of_room = finish == "length"
         if status == "ok" and not content_out.strip() and not tools_done:
             status = "error"
