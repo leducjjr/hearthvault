@@ -6,6 +6,7 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- "First word after" no longer counts the time a Save card or a web request waited for you.
 - **"Please save…" and "Can you save…" now count as asking to remember**, so the chat offers a Save card (before, only
   "save this/that/it" did, and a model could claim a save it couldn't make).
 - **When a model claims it saved something and nothing was saved**, a note under its answer says so and how to

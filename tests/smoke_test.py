@@ -1266,6 +1266,7 @@ def run(tmp):
 
     def answer(t):
         asked.append(t)
+        time.sleep(1.2)                     # the user takes a moment over each card
         if "dog" in t["memory"]["text"]:
             return {"allow": True, "memory": {"text": "Our dog is a three-year-old Labrador.", "scope": "household", "always": 1}}
         return False
@@ -1282,6 +1283,10 @@ def run(tmp):
     check([t["status"] for t in saved] == ["done", "denied"] and "now in the household memory" in events[-1]["message"]["content"],
           "the model is told what was saved and what wasn't")
     check("Nothing was saved" not in events[-1]["message"]["content"], "...and a real save gets no 'nothing was saved' note")
+    st, rfull = c.req("GET", f"/api/chats/{rchat['id']}")
+    last_reply = [m for m in rfull["messages"] if m["role"] == "assistant"][-1]
+    check(last_reply["first_token_ms"] is not None and last_reply["first_token_ms"] < 1000,
+          "time spent on a Save card doesn't count as waiting for the model's first word")
     st, cchat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "claimer"})
     st, ev = c.stream(cchat["id"], {"content": "Please save the contractor's email address"})
     check("save_memory" in [t["function"]["name"] for t in (FakeAI.seen[-1].get("tools") or [])],

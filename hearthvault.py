@@ -6775,6 +6775,7 @@ class Handler(BaseHTTPRequestHandler):
         first_token = None
         gen_seconds = 0.0
         wait_seconds = 0.0
+        first_wait = 0.0             # time spent waiting for the user (Allow, Save) before the first word
         offer_web = use_web and tool_key not in NO_TOOL_MODELS
         pages_done = {}       # page address or "search:<words>" -> (status, record fields, text): done once per reply
         user_away = False     # after one request goes unanswered, don't ask again in this reply
@@ -6801,7 +6802,8 @@ class Handler(BaseHTTPRequestHandler):
                     round_last = time.monotonic()
                     if round_first is None:
                         round_first = round_last
-                        first_token = first_token or round_first
+                        if first_token is None:
+                            first_token, first_wait = round_first, wait_seconds
                     (thinking if kind == "thinking" else round_text).append(value)
                     if not send_event({"type": kind, "text": value}):
                         status = "stopped"          # the Stop button closes the connection
@@ -7079,7 +7081,7 @@ class Handler(BaseHTTPRequestHandler):
         mid = self.store.add_message(
             cid, "assistant", content_out, thinking=thinking_out, model=chat["model"], backend=backend["name"],
             prompt_tokens=prompt_tokens or None, completion_tokens=completion_tokens or None,
-            tokens_estimated=estimated, first_token_ms=round(1000 * (first_token - t0)) if first_token else None,
+            tokens_estimated=estimated, first_token_ms=round(1000 * max(0.0, first_token - t0 - first_wait)) if first_token else None,
             duration_ms=round(1000 * max(0.0, t1 - t0 - wait_seconds)), tokens_per_sec=tps, gpu_percent=gpu,
             status=status, error=error, tools=json.dumps(tools_done) if tools_done else "",
             memories=json.dumps([{k: m[k] for k in ("id", "text", "scope", "about", "always")} for m in recalled])
