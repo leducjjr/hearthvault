@@ -1875,7 +1875,7 @@ def run(tmp):
     st, pdf = c.req("POST", "/api/attachments", {"name": "report.pdf", "data": b64(make_pdf(["Span 3 welds are cracked."]))})
     check(st == 201 and pdf["pages"] == 1 and pdf["mime"] == "application/pdf", "a PDF is read when attached")
     st, err = c.req("POST", "/api/attachments", {"name": "scan.pdf", "data": b64(make_pdf([]))})
-    check(st == 400 and "scan" in err["error"] and "Snip" in err["error"],
+    check(st == 400 and "no page pictures" in err["error"] and "Snip" in err["error"],
           "a PDF with no text and no pictures to take out is refused with the reason and what to do")
     data_dir = Path(__file__).resolve().parent / "data"
     st, scan = c.req("POST", "/api/attachments", {"name": "Clinic visit.pdf", "data": b64((data_dir / "scan-clinic.pdf").read_bytes())})
@@ -1889,8 +1889,8 @@ def run(tmp):
           "...a black-and-white bitmap scan too")
     c.req("DELETE", f"/api/attachments/{bw['id']}")
     st, err = c.req("POST", "/api/attachments", {"name": "fax.pdf", "data": b64((data_dir / "scan-ccitt.pdf").read_bytes())})
-    check(st == 400 and "Snip each page" in err["error"],
-          "...a scan in a form it can't take out (CCITT fax) says so and suggests snipping the pages")
+    check(st == 400 and "Snip each page" in err["error"] and "CCITT fax black-and-white pictures" in err["error"],
+          "...a scan in a form it can't take out (CCITT fax) names the format and suggests snipping the pages")
     page_atts = [c.req("POST", "/api/attachments", {"name": p["name"], "data": p["data"]})[1] for p in pics]
     st, schat = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "seer:1b"})
     st, ev = c.stream(schat["id"], {"content": "What is the lot number?",

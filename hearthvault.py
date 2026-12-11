@@ -3074,9 +3074,24 @@ def _pdf_picture(pdf, s):
     return "image/png", _png(width, height, bpc, color, data, palette)
 
 
-def pdf_page_pictures(data, most=SCAN_MAX_PAGES):
+PICTURE_FORMATS = {"CCITTFaxDecode": "CCITT fax black-and-white", "CCF": "CCITT fax black-and-white",
+                   "JBIG2Decode": "JBIG2 black-and-white", "JPXDecode": "JPEG 2000"}
+
+
+def pdf_picture_format(pdf, s):
+    """What kind of picture a page has, in words, for the message when it can't be taken out."""
+    filters = pdf.get(s, "Filter")
+    filters = [pdf.resolve(f) for f in (filters if isinstance(filters, list) else [filters] if filters else [])]
+    for f in reversed(filters):
+        if f in PICTURE_FORMATS:
+            return PICTURE_FORMATS[f]
+    return "an unusual"
+
+
+def pdf_page_pictures(data, most=SCAN_MAX_PAGES, formats=None):
     """The scanned pictures of a PDF's first pages: ([(mime, bytes), ...], pages in the file, pages whose
-    picture couldn't be taken out). Each page gives its largest picture."""
+    picture couldn't be taken out). Each page gives its largest picture. `formats`, if given, collects the kinds
+    of picture that couldn't be taken out."""
     pdf = _Pdf(data)
     pages = pdf.pages()
     out, missed = [], 0
@@ -3108,6 +3123,8 @@ def pdf_page_pictures(data, most=SCAN_MAX_PAGES):
             out.append(picture)
         else:
             missed += 1
+            if formats is not None:
+                formats.add(pdf_picture_format(pdf, found[1]) if found else "no")
     return out, len(pages), missed
 
 
@@ -5806,13 +5823,17 @@ class Handler(BaseHTTPRequestHandler):
     def scanned_pdf(self, name, raw):
         """A PDF with no text: saved with a note for the model, and its first pages' pictures handed back to the
         page, which shrinks them and attaches them as pictures for a model that reads pictures."""
+        formats = set()
         try:
-            pictures, total, missed = pdf_page_pictures(raw)
+            pictures, total, missed = pdf_page_pictures(raw, formats=formats)
         except (ValueError, TypeError, IndexError, KeyError, RecursionError):
             pictures, total, missed = [], 0, 0
         if not pictures:
-            raise DocumentError("This PDF is a scan, and its pictures are in a form Hearthvault can't take out "
-                                "(often black-and-white scans). Snip each page (Windows+Shift+S) and paste it into "
+            kinds = sorted(formats - {"no", "an unusual"})
+            what = (f"its pages are {' and '.join(kinds)} pictures, which Hearthvault can't take apart yet" if kinds
+                    else "Hearthvault found no page pictures it can take out" if formats <= {"no"}
+                    else "its pictures are in a form Hearthvault can't take out")
+            raise DocumentError(f"This PDF has no text: {what}. Snip each page (Windows+Shift+S) and paste it into "
                                 "the chat instead, with a model that reads pictures.")
         shown = len(pictures)
         note = (f"{SCAN_PREFIX} with no text: its first {shown} of {total} pages are attached as pictures, in order."
