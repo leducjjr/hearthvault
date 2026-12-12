@@ -839,6 +839,48 @@ def open_url(url, body=None, api_key="", timeout=600, method=None):
         raise BackendError(cant_reach(url, e)) from None
 
 
+# ---------------------------------------------------------------------------- updates (only when the user clicks)
+
+UPDATE_RAW = os.environ.get("HEARTHVAULT_UPDATE_RAW", "https://raw.githubusercontent.com/leducjjr/hearthvault/main")
+UPDATE_FILES = ("hearthvault.py", "web/index.html", "web/app.js", "web/style.css")
+UPDATE_COMMAND = None        # tests set a harmless command instead of the installer
+
+
+def same_program_file(a, b):
+    """Whether two copies of a program file are the same, whichever line endings they were saved with."""
+    return a.replace(b"\r\n", b"\n") == b.replace(b"\r\n", b"\n")
+
+
+def version_key(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
+
+
+def changelog_items(text):
+    """The changelog's bullet points, each joined onto one line."""
+    items = []
+    for line in text.splitlines():
+        if re.match(r"- ", line):
+            items.append(line[2:].strip())
+        elif items and line.startswith("  ") and line.strip():
+            items[-1] += " " + line.strip()
+        elif not line.strip():
+            continue
+        elif items and not line.startswith("  "):
+            items.append(None)                   # a heading or paragraph ends the item before it
+    return [i for i in items if i]
+
+
+def update_command():
+    """The installer, as the user would run it: on Windows in its own PowerShell window (it stops this copy, updates
+    the files and starts Hearthvault again), elsewhere with curl and sh."""
+    if UPDATE_COMMAND:
+        return UPDATE_COMMAND
+    if sys.platform == "win32":
+        return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-Command",
+                f"irm {UPDATE_RAW}/install.ps1 | iex"]
+    return ["sh", "-c", f"curl -fsSL {UPDATE_RAW}/install.sh | sh"]
+
+
 def cant_reach(url, reason):
     """What to say when a backend doesn't answer: for the usual programs on this PC, how to start them."""
     base = url.split("/v1")[0].split("/api/")[0]
@@ -5245,7 +5287,7 @@ PAIR_TRIES = 5
 DEVICE_COOKIE = "hv_device"
 # What a paired device may not do: only someone at the hub PC can change where chats go, the hub itself,
 # or the program.
-REMOTE_DENIED = {"shutdown", "put_settings", "post_backend", "put_backend", "delete_backend", "pull_model",
+REMOTE_DENIED = {"shutdown", "update_check", "update_run", "put_settings", "post_backend", "put_backend", "delete_backend", "pull_model",
                  "delete_model", "settings_import", "websearch_setup", "websearch_start", "websearch_stop",
                  "websearch_remove", "delete_requests", "get_hub", "put_hub", "hub_code", "hub_devices_delete",
                  "get_link", "make_link", "delete_link", "link_details", "link_discover", "link_join",
@@ -5721,6 +5763,8 @@ class Handler(BaseHTTPRequestHandler):
     ROUTES = [
         ("GET", r"/api/ping", "ping"),
         ("POST", r"/api/shutdown", "shutdown"),
+        ("POST", r"/api/update/check", "update_check"),
+        ("POST", r"/api/update/run", "update_run"),
         ("GET", r"/api/state", "state"),
         ("PUT", r"/api/settings", "put_settings"),
         ("GET", r"/api/backends", "get_backends"),
@@ -5864,6 +5908,58 @@ class Handler(BaseHTTPRequestHandler):
         """Also tells open pages which build is running, so they can say when to reload."""
         self.send_json({"app": APP_ID, "version": VERSION, "build": (STARTED_FINGERPRINT or "")[:12],
                         "restart_needed": restart_needed()})
+
+    def api_update_check(self):
+        """Compares this copy with the latest on GitHub: only when the user clicks Check for updates (logged)."""
+        t0 = time.monotonic()
+        remote = {}
+        try:
+            for f in UPDATE_FILES + ("CHANGELOG.md",):
+                with open_url(f"{UPDATE_RAW}/{f}", timeout=30) as r:
+                    remote[f] = r.read(16 * 1024 * 1024)
+        except BackendError as e:
+            self.store.log_request("update", f"{UPDATE_RAW}/", "GitHub", status="error", detail=str(e),
+                                   duration_ms=round(1000 * (time.monotonic() - t0)))
+            return self.error(502, f"Couldn't check for updates: {e}")
+        self.store.log_request("update", f"{UPDATE_RAW}/", "GitHub", status="checked",
+                               detail="Check for updates (program files and changelog)",
+                               duration_ms=round(1000 * (time.monotonic() - t0)))
+        m = re.search(rb'^VERSION = "([^"]+)"', remote["hearthvault.py"], re.M)
+        latest = m.group(1).decode("ascii", "replace") if m else ""
+        changed = []
+        for f in UPDATE_FILES:
+            try:
+                mine = (SCRIPT_DIR / f).read_bytes()
+            except OSError:
+                mine = b""
+            if not same_program_file(mine, remote[f]):
+                changed.append(f)
+        try:
+            known = set(changelog_items((SCRIPT_DIR / "CHANGELOG.md").read_text("utf-8")))
+        except OSError:
+            known = set()
+        news = [i for i in changelog_items(remote["CHANGELOG.md"].decode("utf-8", "replace")) if i not in known]
+        self.send_json({"this_version": VERSION, "latest_version": latest,
+                        "newer_version": version_key(latest) > version_key(VERSION),
+                        "changed": changed, "news": news[:15], "more_news": max(0, len(news) - 15),
+                        "windows": sys.platform == "win32"})
+
+    def api_update_run(self):
+        """Starts the installer, as the user would, after they click Update now (twice)."""
+        cmd = update_command()
+        log = self.store.path.parent / "update.log"
+        try:
+            if sys.platform == "win32" and not UPDATE_COMMAND:
+                subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0), close_fds=True)
+            else:
+                with open(log, "wb") as out:
+                    subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                     start_new_session=True, close_fds=True)
+        except OSError as e:
+            return self.error(500, f"Couldn't start the installer: {e}")
+        target = f"{UPDATE_RAW}/install.ps1" if sys.platform == "win32" else f"{UPDATE_RAW}/install.sh"
+        self.store.log_request("update", target, "GitHub", status="started", detail="Update now: the installer")
+        self.send_json({"started": True, "windows": sys.platform == "win32", "log": str(log)})
 
     def api_shutdown(self):
         """Used by the installer to stop this copy before updating it."""

@@ -72,8 +72,9 @@ irm https://raw.githubusercontent.com/leducjjr/hearthvault/main/install.ps1 | ie
 
 It installs Python if needed, offers to install Ollama, puts the program in
 `%LOCALAPPDATA%\Programs\Hearthvault` and adds a **Hearthvault** shortcut to the Start menu and
-desktop. Run the same command again to update. Answer **U** at the first question to uninstall
-(your chats are kept).
+desktop. Run the same command again to update, or use **Settings → Updates**: **Check for updates** compares
+this copy with the latest on GitHub (only when you click), and **Update now** runs this same command for you.
+Answer **U** at the first question to uninstall (your chats are kept).
 
 **Mac or Linux:**
 
@@ -335,6 +336,8 @@ Only these leave the PC, and each starts with something you do:
   your trusted sites). Private search passes the words to search engines, without your name, chats or memories.
 - **Model downloads** from the Ollama library, when you click Download.
 - **Private search setup** (SearXNG from GitHub, its parts from pypi.org), when you click Install.
+- **Update checks and updates** (from GitHub), only when you click **Check for updates** or **Update now** in
+  Settings → Updates.
 - **Home hub** traffic inside your home network, if you turn the hub on and pair devices.
 
 All of these except your chats with a backend are listed in **Settings → Outbound requests**, including

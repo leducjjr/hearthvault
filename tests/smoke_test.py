@@ -59,6 +59,7 @@ class FakeAI(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     seen = []
     pulled = []          # models "downloaded" through /api/pull
+    update_files = {}    # "GitHub" files for Check for updates
 
     def log_message(self, *a):
         pass
@@ -72,6 +73,17 @@ class FakeAI(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
+        if self.path.startswith("/updates/"):          # stands in for raw.githubusercontent.com in update checks
+            body = FakeAI.update_files.get(self.path[len("/updates/"):])
+            if body is None:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/secure/") and self.headers.get("Authorization") != "Bearer " + SECRET:
             return self.send_json({"error": {"message": "bad key"}}, 401)
         if self.path.endswith("/v1/models"):
@@ -1106,6 +1118,42 @@ def run(tmp):
     sys_all = [m for m in FakeAI.seen[-1]["messages"] if m["role"] == "system"]
     check(len(sys_all) == 1 and "web_search" in sys_all[0]["content"] and "Report as a table." in sys_all[0]["content"]
           and "follow them" in sys_all[0]["content"], "with Web on, the web note joins the same single message and points to the chat's instructions")
+    print("\nUpdates (only when the user clicks)")
+    root = Path(app.__file__).resolve().parent
+    files = {f: (root / f).read_bytes() for f in app.UPDATE_FILES + ("CHANGELOG.md",)}
+    app.UPDATE_RAW = f"http://127.0.0.1:{fake_port}/updates"
+    FakeAI.update_files = dict(files)
+    st, u = c.req("POST", "/api/update/check", {})
+    check(st == 200 and not u["newer_version"] and u["changed"] == [] and u["news"] == [],
+          "Check for updates: the same files are 'the latest' (line endings don't matter)")
+    newer = files["hearthvault.py"].replace(f'VERSION = "{app.VERSION}"'.encode(), b'VERSION = "99.0.0"')
+    FakeAI.update_files = dict(files, **{"hearthvault.py": newer.replace(b"\n", b"\r\n"),
+                                        "CHANGELOG.md": files["CHANGELOG.md"].replace(
+                                            b"## Unreleased\n", b"## Unreleased\n\n- **A brand new thing** for testing.\n", 1)})
+    st, u = c.req("POST", "/api/update/check", {})
+    check(st == 200 and u["newer_version"] and u["latest_version"] == "99.0.0" and u["changed"] == ["hearthvault.py"]
+          and u["news"] == ["**A brand new thing** for testing."], "...a newer version is found, with what's new in it")
+    FakeAI.update_files = dict(files, **{"web/app.js": files["web/app.js"] + b"\n// newer\n"})
+    st, u = c.req("POST", "/api/update/check", {})
+    check(st == 200 and not u["newer_version"] and u["changed"] == ["web/app.js"],
+          "...and newer changes that aren't a numbered release yet")
+    st, reqs = c.req("GET", "/api/requests")
+    logged = [r for r in (reqs["requests"] if isinstance(reqs, dict) else reqs) if r["kind"] == "update"]
+    check(len(logged) >= 3 and all(r["provider"] == "GitHub" for r in logged), "...each check is listed under Outbound requests")
+    FakeAI.update_files = {}
+    st, err = c.req("POST", "/api/update/check", {})
+    check(st == 502 and "Couldn't check for updates" in err["error"], "...and a failed check says so")
+    marker = tmp / "installer-ran.txt"
+    app.UPDATE_COMMAND = [sys.executable, "-c", f"open({str(marker)!r}, 'w').write('ran')"]
+    st, r = c.req("POST", "/api/update/run", {})
+    for _ in range(50):
+        if marker.exists():
+            break
+        time.sleep(0.1)
+    check(st == 200 and r["started"] and marker.exists(), "Update now starts the installer")
+    check({"update_check", "update_run"} <= app.REMOTE_DENIED, "...and paired devices can't check or update")
+    app.UPDATE_COMMAND = None
+
     print("\nHearthvault's own instructions off (an exact prompt for models that need one)")
     exact = "You are a professional English (en) to French (fr) translator. Please translate the following text:"
     st, pc = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tiny", "system_prompt": exact, "web": True,

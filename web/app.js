@@ -1589,6 +1589,8 @@ function wireLink() {
     $('#linkFind').disabled = false;
   });
   $('#memSendPc').addEventListener('click', sendPcDetails);
+  $('#updCheck').addEventListener('click', checkForUpdates);
+  $('#updRun').addEventListener('click', () => confirmClick($('#updRun'), 'Update now', runUpdate));
   $('#linkUnlink').addEventListener('click', () => confirmClick($('#linkUnlink'), 'Unlink', async () => {
     try { drawLink(await api('DELETE', '/api/link')); toast('Unlinked. The hub keeps what was already sent.'); }
     catch (e) { toast(e.message, true); }
@@ -1931,6 +1933,52 @@ function drawExportTable() {
 // Delete only ever acts on ticked chats you can see (a filter can hide ticked ones).
 function exDeleteIds() { return exportShown.filter(r => exportSel.has(r.id)).map(r => r.id); }
 function exDeleteLabel() { const n = exDeleteIds().length; return n > 1 ? `Delete ${n} chats` : 'Delete selected'; }
+
+/* Settings → Updates: only when the user clicks. Check compares this copy with GitHub's; Update now runs the
+   installer, as the user would (Windows: its own PowerShell window, which restarts Hearthvault). */
+async function checkForUpdates() {
+  $('#updCheck').disabled = true;
+  $('#updStatus').textContent = 'Checking GitHub…';
+  $('#updResult').hidden = true;
+  try {
+    const r = await api('POST', '/api/update/check', {});
+    const newer = r.newer_version, changed = r.changed.length > 0;
+    $('#updSummary').replaceChildren(
+      newer ? el('b', {}, `Hearthvault ${r.latest_version} is available`) :
+      changed ? el('b', {}, 'Newer changes are available') : el('b', {}, 'You have the latest.'),
+      newer ? ` (this copy is ${r.this_version}).` :
+      changed ? ` They aren't a numbered release yet (both are ${r.this_version}); Hearthvault is still in development.` : '');
+    $('#updNews').replaceChildren(...(newer || changed ? r.news : []).map(n => {
+      const li = el('li');
+      li.innerHTML = mdInline(n);          // the changelog's bold and code; mdInline escapes everything first
+      return li;
+    }));
+    if ((newer || changed) && r.more_news) $('#updNews').append(el('li', { class: 'muted' }, `…and ${r.more_news} more (see What's new on hearthvault.org).`));
+    $('#updRunBox').hidden = !(newer || changed);
+    $('#updRunNote').textContent = 'Update now downloads and runs the installer from github.com/leducjjr/hearthvault, ' +
+      'the same command you would type yourself. ' + (r.windows
+        ? 'It opens in its own window, stops Hearthvault, updates it and starts it again; this page reloads by itself.'
+        : 'When it has finished, restart Hearthvault (a banner here will say so).');
+    $('#updResult').hidden = false;
+    $('#updStatus').textContent = `Checked ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`;
+  } catch (e) {
+    $('#updStatus').textContent = e.message;
+  } finally {
+    $('#updCheck').disabled = false;
+  }
+}
+
+async function runUpdate() {
+  try {
+    const r = await api('POST', '/api/update/run', {});
+    $('#updRun').disabled = true;
+    $('#updStatus').textContent = r.windows
+      ? 'Updating in the installer window… this page reloads when the new copy is running.'
+      : `Updating… (progress is written to ${r.log}). Restart Hearthvault when the banner asks.`;
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
 
 /* A question about the app asked in a chat: search the Help page for it. */
 function helpSearchButton(question) {

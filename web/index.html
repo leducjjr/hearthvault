@@ -501,6 +501,9 @@
           library).</li>
         <li><b>Private search setup</b>, when you click Install: the SearXNG program from GitHub and its parts from
           pypi.org.</li>
+        <li><b>Update checks</b>, when you click <b>Check for updates</b> in Settings → Updates: Hearthvault's program
+          files and changelog from GitHub, to compare with this copy. <b>Update now</b> runs the installer from GitHub.
+          Neither ever happens by itself.</li>
         <li><b>Home hub</b>, if you turn it on: other computers in your home talk to this one, and only after you
           pair them. A linked PC connects to the hub only when you click.</li>
       </ul>
@@ -517,6 +520,10 @@
           PC, so this is common after Windows restarts for an update while nobody is there.</li>
         <li><b>A banner says to reload or restart</b>: Hearthvault was updated. Reload the page, or restart
           Hearthvault on that PC.</li>
+        <li><b>Updating</b>: <b>Settings → Updates → Check for updates</b> says whether GitHub has a newer version (or
+          newer changes, while Hearthvault is in development) and what's new; <b>Update now</b> (click twice) runs the
+          installer for you. On Windows it opens in its own window, stops Hearthvault, updates it and starts it
+          again. Running the install command yourself does the same.</li>
         <li><b>The model list is empty</b>: download a model in <b>Settings → Models</b>.</li>
         <li><b>A device can't reach the hub</b>: check Home hub is on, both are on the home network, and Windows allowed
           Python on <b>Private networks</b>.</li>
@@ -844,6 +851,22 @@
       <p><a class="button" href="/api/settings/export" download>Export settings</a>
         <button type="button" id="importBtn">Import settings…</button>
         <input type="file" id="importFile" accept=".json,application/json" hidden></p>
+    </div>
+    </details>
+    <details class="sect" id="sec-updates" data-sect="updates" open>
+      <summary><h2>Updates <span class="count" id="count-updates"></span></h2></summary>
+    <div class="panel">
+      <p>Hearthvault never checks for updates by itself. <b>Check for updates</b> compares this copy with the latest
+        on GitHub (it's listed under Outbound requests); nothing is installed unless you then click <b>Update now</b>.</p>
+      <p><button type="button" id="updCheck">Check for updates</button> <span id="updStatus" class="muted"></span></p>
+      <div id="updResult" hidden>
+        <p id="updSummary"></p>
+        <ul id="updNews"></ul>
+        <div id="updRunBox" hidden>
+          <p class="muted" id="updRunNote"></p>
+          <p><button type="button" id="updRun">Update now</button></p>
+        </div>
+      </div>
     </div>
     </details>
     <details class="sect" id="sec-privacy" data-sect="privacy" open>

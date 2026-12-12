@@ -6,6 +6,10 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- **Settings → Updates.** **Check for updates** compares this copy with the latest on GitHub and lists what's new;
+  **Update now** (click twice) runs the installer for you (on Windows in its own window, which restarts
+  Hearthvault). Both happen only when you click, are listed under Outbound requests, and aren't available to paired
+  devices. Hearthvault still never checks for updates by itself.
 - "First word after" no longer counts the time a Save card or a web request waited for you.
 - **"Please save…" and "Can you save…" now count as asking to remember**, so the chat offers a Save card (before, only
   "save this/that/it" did, and a model could claim a save it couldn't make).

@@ -214,6 +214,15 @@ def main():
             page.click("#exClear")
             check("from=" not in (page.get_attribute("#exDownload", "href") or ""), "Any time clears the period")
             check(page.locator("#exportTable th", has_text="Models used").count() == 1, "the export table shows the models used")
+            # Updates: only on a click; this copy compared with itself is "the latest"
+            app.UPDATE_RAW = Path(app.__file__).resolve().parent.as_uri()
+            page.goto(f"http://127.0.0.1:{port}/#/settings/updates")
+            page.wait_for_selector("#updCheck")
+            check(page.is_hidden("#updResult"), "Settings → Updates checks nothing until you click")
+            page.click("#updCheck")
+            page.wait_for_selector("#updResult:not([hidden])")
+            check("You have the latest" in page.inner_text("#updSummary") and page.is_hidden("#updRunBox"),
+                  "...Check for updates says when this copy is the latest, with no Update button")
             # Models section
             page.goto(f"http://127.0.0.1:{port}/#/settings/models")
             page.wait_for_selector("#modelTable table")

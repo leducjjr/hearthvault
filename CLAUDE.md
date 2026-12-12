@@ -80,6 +80,12 @@ complete.
   user can edit it on the card. Only the user's own adds (Memories screen, Remember...) and imports save
   directly. Memories go to the model inside the one system message (`memory_block`). Test data and
   screenshots use made-up households (the repo is public).
+- **Updates only when the user clicks** (Help promises no update checks behind their back): Settings → Updates,
+  `api_update_check` (fetches `UPDATE_FILES` + CHANGELOG.md from `UPDATE_RAW`, compares with `same_program_file`,
+  lists new `changelog_items`; logged as kind `update`) and `api_update_run` (`update_command`: Windows
+  `powershell -NoExit -Command "irm …/install.ps1 | iex"` in a new console, which stops and restarts this copy;
+  elsewhere `curl … | sh` detached, output in `data/update.log`); both in `REMOTE_DENIED`. Never add an automatic or
+  scheduled check. Tests point `UPDATE_RAW` at the fake server and set `UPDATE_COMMAND`.
 - **API keys never reach the page** (`Store.backends` drops them; exports leave them out).
 - **Standard library only**, Python 3.9+. Plain HTML/CSS/JS in `web/`, no build step, no libraries.
   If a library is ever needed, vendor it and list it in `THIRD_PARTY_NOTICES.md`.

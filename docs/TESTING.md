@@ -84,6 +84,18 @@ translated into it and no "can't use web tools" note; the export says "Hearthvau
 
 **Report:** the export.
 
+## 3c. Check for updates and Update now (Windows)
+
+1. On a PC that hasn't been updated for a while: **Settings → Updates → Check for updates**.
+2. Click **Update now**, then again to confirm.
+
+**Expected:** step 1 says a newer version or newer changes are available and lists what's new, and Outbound
+requests shows a GitHub "update" line; nothing is installed yet. Step 2 opens a PowerShell window running the
+installer, which stops Hearthvault, updates it and starts it again; the page reloads with the new version beside the
+name. On an up-to-date PC, step 1 says "You have the latest" and shows no Update button.
+
+**Report:** whether the installer window opened and Hearthvault came back by itself (and anything the window said).
+
 ## 4. Date and time
 
 1. With **Web: off**, ask: "What day of the week is Christmas this year?" and "How many days until New Year?"
