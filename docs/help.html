@@ -127,9 +127,12 @@
         <li>Hearthvault asks for a page the way a browser does. If the site refuses (Wikipedia, for one, refuses
           programs that pose as browsers), it asks once more as <b>Hearthvault</b>, saying who it is. Only a site
           that refuses both goes on the do-not-use list. If a site you need is on that list, delete it there.</li>
-        <li><b>Long pages are read in parts</b>, as much at a time as the model can hold (more for models with a
-          longer context length). The page is fetched and approved once; the model asks for the next part when it
-          needs it, and earlier parts make way for the next.</li>
+        <li><b>Long pages become notes.</b> A page the model can hold is given to it as is (more for models with a
+          longer context length). A longer one is gone through part by part: for each part, the same model is asked
+          in a short request to copy out what this chat's task needs, and the model answers from those notes. The
+          card shows the progress ("taking notes: part 2 of 4"). The page is fetched and approved once; the notes
+          take a little longer, and nothing more leaves your PC. Notes can miss things, so the model is told to say
+          when something isn't in them.</li>
         <li>Everything sent is listed in <b>Settings → Outbound requests</b>.</li>
       </ul>
     </article>

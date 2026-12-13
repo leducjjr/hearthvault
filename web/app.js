@@ -790,7 +790,8 @@ function fillToolState(card, t, working) {
   const isSearch = t.name === 'web_search';
   let text;
   const trustedNote = t.auto ? `Trusted site ${t.auto}, read without asking. ` : '';
-  if (working) text = isSearch ? 'Allowed. Searching…' : (t.auto ? `Trusted site ${t.auto}: reading without asking…` : 'Allowed. Reading the page…');
+  if (working && t.progress) text = t.progress;      // taking notes from a long page, part by part
+  else if (working) text = isSearch ? 'Allowed. Searching…' : (t.auto ? `Trusted site ${t.auto}: reading without asking…` : 'Allowed. Reading the page…');
   else if (t.status === 'blocked') text = `Skipped: ${t.blocked} is on your do-not-use list. Nothing was sent.`;
   else if (t.repeat && t.status === 'done') text = 'Already read above, so it was not read again.';
   else if (t.repeat) text = 'Already tried above: ' + (t.error || "it didn't work") + ' Not tried again.';

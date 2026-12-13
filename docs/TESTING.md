@@ -91,11 +91,12 @@ translated into it and no "can't use web tools" note; the export says "Hearthvau
    performances and list his films from the 1990s".
 3. Allow the search and the page.
 
-**Expected:** the page card says "part 1 of N"; the model asks for more parts without new Allow cards; Outbound
-requests shows the page once (maybe after a "refused … asking once more as Hearthvault" line); Wikipedia doesn't
-end up on the do-not-use list; the answer includes 1990s films, which used to be past the cut-off.
+**Expected:** the page card shows "Taking notes for this task: part 1 of N…" counting up, then "Read … characters in N
+parts; notes taken for this task"; only one Allow for the page; Outbound requests shows the page once (maybe after a
+"refused … asking once more as Hearthvault" line); Wikipedia doesn't end up on the do-not-use list; the answer
+includes 1990s films from the middle of the page.
 
-**Report:** how many parts it read, and whether it stopped early.
+**Report:** how long the notes took, and any credit the answer missed or got wrong.
 
 ## 3e. Using Hearthvault on a phone
 

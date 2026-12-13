@@ -9,10 +9,11 @@ Since 0.9.4 (in the next release):
 - **Fixed: Wikipedia ended up on the do-not-use list.** When a site refuses a page, Hearthvault now asks once more
   as itself ("Hearthvault/<version> (+https://hearthvault.org; …)"), as Wikipedia asks of automated readers. Only a
   site that refuses both goes on the do-not-use list automatically; both tries are listed under Outbound requests.
-- **Long pages are read in parts.** The model used to see only the first 8,000 characters of a page. It now gets a
-  part sized to its context length (about 12,000 characters at 16k), is told how many parts there are, and asks for
-  the next one; the page is fetched and approved once, and earlier parts make way for the next. A reply can now
-  use up to 8 rounds of searches and reads (was 5).
+- **Long pages become notes.** The model used to see only the first 8,000 characters of a page. A page that fits
+  its context length (about 12,000 characters at 16k) is now given as is; a longer one is gone through part by part,
+  with the same model copying out what the chat's task needs in short requests (thinking off), and the model answers
+  from those notes. The card shows the progress; the page is fetched and approved once. A reply can now use up to 8
+  rounds of searches and reads (was 5).
 - **Exports say what Hearthvault added.** Each chat now has a line "Hearthvault's own instructions: on (…)" naming what
   was sent besides the prompts (its note, the date and time, memories, web tools), or "off" when only the chat's
   prompt was sent.

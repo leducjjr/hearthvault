@@ -154,8 +154,10 @@ any page from that site without asking. Manage the list in **Settings → Truste
 delete). Searches always ask.
 
 Hearthvault asks for a page as a browser does; if the site refuses, it asks once more as Hearthvault (saying
-who it is, as Wikipedia asks of automated readers). Long pages are read in parts sized to the model's context
-length: the page is fetched and approved once, and the model asks for the next part when it needs it.
+who it is, as Wikipedia asks of automated readers). A page the model can hold (sized to its context length) is
+given to it as is. A longer page becomes notes: Hearthvault goes through it part by part, asking the same model in
+short requests to copy out what the chat's task needs, and the model answers from those notes. The page is fetched
+and approved once.
 
 **Do-not-use sites:** sites that refuse both tries (some movie and shopping sites, for
 example) are added to this list automatically, so the model stops trying them; **Never use

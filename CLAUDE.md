@@ -64,9 +64,12 @@ complete.
   asked about (logged as `skipped`) and their search results are filtered out in `run_tool`. `read_page` asks with
   `READER_HEADERS` (browser) first; on a refusal it calls `on_retry` (logged as `refused`) and asks once more with
   `HONEST_HEADERS` (Hearthvault/<version> +https://hearthvault.org, as Wikipedia's policy asks); only a refusal of
-  both raises `SiteBlocksReaders`. Pages keep up to `MAX_PAGE_TEXT`; the model gets `page_part` pieces of
-  `page_part_chars(context)` (`read_page` takes `part`); `pages_read` serves later parts without a new fetch or
-  approval, and `page_messages` blanks earlier parts' tool messages; `MAX_TOOL_ROUNDS` 8. A domain
+  both raises `SiteBlocksReaders`. Pages keep up to `MAX_PAGE_TEXT`; `Handler.page_answer` gives text up to
+  `page_part_chars(context)` as is, else **notes**: `page_parts` of `note_part_chars(context)` (at most
+  `MAX_NOTE_PARTS`), each sent with `NOTE_PROMPT` (the chat's prompt + question as the task, `page_task`) to the same
+  model, thinking off, no tools; `clean_notes`; progress via `tool_status` working events with `tool.progress`.
+  (Reading in parts with the model asking for part N was tried and dropped: thinking models keep their notes in
+  thinking, which isn't sent back.) `MAX_TOOL_ROUNDS` 8. A domain
   is on one list at most (`Store.add_site` removes it from the other). API: `/api/sites/<trusted|blocked>`. Log every outbound request
   (`Store.log_request`), including declined ones ("not sent") and setup downloads.
 - **read_page can't reach this PC or the user's network** (`check_public`, re-checked on every

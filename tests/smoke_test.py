@@ -60,7 +60,8 @@ class FakeAI(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     seen = []
     pulled = []          # models "downloaded" through /api/pull
-    update_files = {}    # "GitHub" files for Check for updates
+    update_files = {}
+    note_requests = []    # "GitHub" files for Check for updates
 
     def log_message(self, *a):
         pass
@@ -243,6 +244,15 @@ class FakeAI(BaseHTTPRequestHandler):
 
         try:
             names = [t["function"]["name"] for t in body.get("tools") or []]
+            if body["messages"][0]["content"].startswith("You are taking notes from part"):   # notes from a long page
+                said = body["messages"][0]["content"]
+                FakeAI.note_requests.append({"think": body.get("reasoning_effort") != "none", "tools": bool(body.get("tools")), "text": said})
+                lines = re.findall(r"LINE (\d{4})", said)
+                keep = [f"Credit {n}" for n in lines if int(n) % 50 == 0]
+                chunk({"choices": [{"delta": {"content": "\n".join(keep) if keep else "NOTHING"}}]})
+                chunk({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 3}})
+                finish()
+                return
             if body["messages"][0]["content"].startswith("You check a chat"):     # the export's private details check
                 said = body["messages"][-1]["content"]
                 hits = [w for w in ("Ben has asthma", "invented words") if w in said or w == "invented words"]
@@ -285,21 +295,15 @@ class FakeAI(BaseHTTPRequestHandler):
                 else:                        # 3: answer from what came back
                     chunk({"choices": [{"delta": {"content": "ANSWER from: " + tool_msgs[-1]["content"][:300]}}]})
                 chunk({"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 5}})
-            elif model == "partreader" and body.get("tools"):   # reads the page named in the question, part by part
+            elif model == "pagereader" and body.get("tools"):   # reads the page named in the question
                 tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
                 port = self.server.server_address[1]
-                path = [m for m in body["messages"] if m["role"] == "user"][0]["content"].split()[-1]
-                if not tool_msgs or "call read_page with the same url and part" in tool_msgs[-1]["content"]:
-                    args = {"url": f"http://127.0.0.1:{port}{path}"}
-                    if tool_msgs:
-                        args["part"] = len(tool_msgs) + 1
-                    chunk({"choices": [{"delta": {"content": f"Notes from part {len(tool_msgs)}. " if tool_msgs else ""}}]})
-                    chunk({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": f"p{len(tool_msgs)}", "function": {
-                        "name": "read_page", "arguments": json.dumps(args)}}]}}]})
+                path = [m for m in body["messages"] if m["role"] == "user"][-1]["content"].split()[-1]
+                if not tool_msgs:
+                    chunk({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "p0", "function": {
+                        "name": "read_page", "arguments": json.dumps({"url": f"http://127.0.0.1:{port}{path}"})}}]}}]})
                 else:
-                    full = sum(1 for m in tool_msgs if "LINE" in m["content"] or "honest" in m["content"])
-                    chunk({"choices": [{"delta": {"content": f"Read {len(tool_msgs)} parts; {full} still in the "
-                                                             f"conversation. Last: {tool_msgs[-1]['content'][-120:]}"}}]})
+                    chunk({"choices": [{"delta": {"content": "GOT: " + tool_msgs[-1]["content"]}}]})
             elif model in ("repeater", "asker") and body.get("tools"):
                 n = sum(1 for m in body["messages"] if m["role"] == "tool")
                 plan = ["Same Words", "same  words"] if model == "repeater" else ["first thing", "second thing"]
@@ -1071,7 +1075,7 @@ def run(tmp):
     except app.SiteBlocksReaders as e:
         check(len(retries) == 2 and "both as a browser and as Hearthvault" in str(e),
               "only a site that refuses both tries counts as blocking readers")
-    st, hc = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "partreader", "web": True})
+    st, hc = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "pagereader", "web": True})
     events = run_with_approvals(hc["id"], {"content": "read /honest-only.html"}, lambda t: True)
     st, log = c.req("GET", "/api/requests")
     mine = [r for r in log if r["chat_id"] == hc["id"]]
@@ -1079,22 +1083,37 @@ def run(tmp):
           and any("second try, as Hearthvault" in r["detail"] for r in mine)
           and not any(s["domain"] == "127.0.0.1" for s in c.req("GET", "/api/sites/blocked")[1]),
           "in a chat both tries are logged, and the site isn't put on the do-not-use list")
-    st, lc = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "partreader", "web": True})
-    asked = []
+    st, lc = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "pagereader", "web": True,
+                                          "system_prompt": "List every credit with its year."})
+    asked, progress = [], []
+    FakeAI.note_requests.clear()
     events = run_with_approvals(lc["id"], {"content": "read /long.html"}, lambda t: asked.append(t) or True)
+    progress = [e["tool"]["progress"] for e in events if e["type"] == "tool_status" and (e.get("tool") or {}).get("progress")]
     answer = events[-1]["message"]["content"]
     tools = json.loads(events[-1]["message"]["tools"])
-    parts = tools[0]["parts"]
-    check(parts > 1 and len(tools) == parts and [t.get("part") for t in tools] == list(range(1, parts + 1))
-          and all(t["status"] == "done" for t in tools),
-          f"a long page is read in parts, one after another ({parts} parts)")
+    n = len(FakeAI.note_requests)
+    check(n > 1 and all(r["think"] is False and not r["tools"] for r in FakeAI.note_requests)
+          and all("List every credit with its year." in r["text"] and "read /long.html" in r["text"]
+                  for r in FakeAI.note_requests),
+          f"a long page is gone through in {n} short note-taking requests (thinking off, no tools), each with the task")
     check(len(asked) == 1 and sum(1 for r in c.req("GET", "/api/requests")[1] if r["chat_id"] == lc["id"]) == 1,
-          "...the page is fetched and approved once; its other parts come from that copy")
-    check("1 still in the conversation" in answer and "[End of the page.]" in answer and "LINE 0450" in answer,
-          "...earlier parts are taken out of the conversation to make room, and the last part says it's the end")
+          "...the page is fetched and approved once")
+    got = re.findall(r"Credit (\d{4})", answer)
+    check(got == [f"{i:04d}" for i in range(50, 451, 50)] and "LINE 0" not in answer and "not the full page" in answer,
+          "...and the model gets the notes from every part (not the raw page), told they are notes")
+    check(tools[0].get("notes") and "notes taken for this task" in tools[0]["summary"]
+          and progress and progress[-1].endswith(f"part {n} of {n}…"),
+          "the card shows the note-taking as it goes and says notes were taken")
+    r, text = c.req("GET", f"/api/chats/{lc['id']}/export?format=md", raw=True)
+    check("notes taken for this task" in text, "...and so does the export's web activity")
+    events = run_with_approvals(hc["id"], {"content": "read /honest-only.html"}, lambda t: True)
+    check("Text of" in events[-1]["message"]["content"] and "honest Hearthvault reader" in events[-1]["message"]["content"],
+          "a page short enough is still given to the model as is")
     check(app.page_part_chars(None) == app.MAX_PAGE_CHARS and app.page_part_chars(16384) > 12000
-          and app.page_part_chars(131072) == app.MAX_PAGE_PART,
-          "the size of a part follows the model's context length")
+          and app.page_part_chars(131072) == app.MAX_PAGE_PART and app.note_part_chars(16384) > app.page_part_chars(16384),
+          "how much page text the model gets, and how much goes into each note-taking request, follow its context length")
+    check(app.clean_notes("<think>hmm</think>\nNOTHING.\n\n- 1990 It, Pennywise\n") == "- 1990 It, Pennywise",
+          "note-taking answers lose 'NOTHING', leftover thinking and blank lines")
     st, b3 = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "searcher", "web": True})
     data = json.dumps({"content": "never"}).encode()
     sock = socket.create_connection(("127.0.0.1", port), timeout=30)
