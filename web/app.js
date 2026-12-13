@@ -1463,7 +1463,7 @@ async function drawHub(status, fromPoll = false) {
   $('#hubCodeBox').replaceChildren(...(h.code ? [el('span', { class: 'code' }, h.code.code),
     el('span', { class: 'muted' }, ` Type this on the other device within ${Math.ceil(h.code.seconds / 60)} min. It works once.`)] : []));
   // The regular refresh leaves the device table alone unless the devices changed, so ticks and the filter stay put.
-  const devicesNow = JSON.stringify(h.devices.map(d => [d.id, d.name, d.kind, d.version, d.last_ip]));
+  const devicesNow = JSON.stringify(h.devices.map(d => [d.id, d.name, d.kind, d.version, d.last_ip, d.opened_at]));
   if (!fromPoll || devicesNow !== hubDevicesShown) {
   hubDevicesShown = devicesNow;
   $('#hubDevices').replaceChildren(bulkTable({
@@ -1472,6 +1472,7 @@ async function drawHub(status, fromPoll = false) {
     columns: [
       { key: 'name', label: 'Device' },
       { key: 'kind', label: 'Kind', value: r => r.kind === 'pc' ? `Hearthvault on a PC${r.version ? ' (' + r.version + ')' : ''}` : 'Browser' },
+      { key: 'opened_at', label: 'Opened at', value: r => r.opened_at ? r.opened_at.replace(/^http:\/\//, '') : 'not recorded' },
       { key: 'last_ip', label: 'Last address' },
       { key: 'last_seen', label: 'Last used', nowrap: true, value: r => when(r.last_seen), sort: r => r.last_seen || '' },
       { key: 'created', label: 'Paired', nowrap: true, value: r => when(r.created), sort: r => r.created || '' },

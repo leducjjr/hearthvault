@@ -21,7 +21,10 @@ complete.
   name; Origin must match Host; unpaired devices get only `PAIR_PAGE` (a plain form, the only page with
   `form-action 'self'` and `Referrer-Policy: same-origin`, so Chrome sends its Origin) and `/api/pair`;
   pairing codes are one-time, 10 minutes, `PAIR_TRIES` wrong tries cancel them; the device cookie
-  (`hv_device`, HttpOnly, SameSite=Strict) holds a secret whose sha256 is in `devices`; `REMOTE_DENIED`
+  (`hv_device`, HttpOnly, SameSite=Lax: Strict cookies aren't sent with links opened from the camera's QR code or
+  other apps; `static` renews it as Lax on page loads, so GET routes must never change anything or send anything,
+  hence `websearch_test` in `REMOTE_DENIED`; `opened_at` = the Host it paired at, `Handler.opened_at`; a browser
+  pairing again with the same name, address and `opened_at` replaces its old row in `add_device`) holds a secret whose sha256 is in `devices`; `REMOTE_DENIED`
   route names are refused for devices (hub admin, backends, settings, web search setup, shutdown).
   `Handler.machine()` is the device's name for memories. **PC link**: another PC's own Hearthvault pairs with
   the same code through `POST /api/pc/pair` (JSON; device `kind='pc'`, its computer name, `version`) and then

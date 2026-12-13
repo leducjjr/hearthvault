@@ -1518,7 +1518,7 @@ def run(tmp):
     r, text = hreq("POST", "/api/pair", {"name": "Laptop", "code": code.lower().replace("-", " ")}, origin, form=True)
     cookie = (r.getheader("Set-Cookie") or "").split(";")[0]
     check(r.status == 303 and cookie.startswith("hv_device=") and "HttpOnly" in r.getheader("Set-Cookie")
-          and "SameSite=Strict" in r.getheader("Set-Cookie"), "the right code pairs the device (case and dashes don't matter)")
+          and "SameSite=Lax" in r.getheader("Set-Cookie"), "the right code pairs the device (case and dashes don't matter)")
     r, text = hreq("POST", "/api/pair", {"name": "Other", "code": code}, origin, form=True)
     check(r.status == 400, "a code works only once")
     dev = {"Cookie": cookie}
@@ -1528,7 +1528,8 @@ def run(tmp):
     check(hreq("GET", "/api/chats", headers=dev)[0].status == 200, "...including chats")
     for method, path, body in (("POST", "/api/shutdown", {}), ("PUT", "/api/settings", {"theme": "dark"}),
                                ("POST", "/api/backends", {"name": "x", "base_url": "http://1.2.3.4/v1"}), ("GET", "/api/hub", None),
-                               ("POST", "/api/hub/code", {}), ("POST", "/api/websearch/remove", {})):
+                               ("POST", "/api/hub/code", {}), ("POST", "/api/websearch/remove", {}),
+                               ("GET", "/api/websearch/test", None)):
         r, text = hreq(method, path, body, {**dev, **origin})
         check(r.status == 403, f"a paired device can't {method} {path}")
     r, text = hreq("POST", "/api/memories", {"text": "Runs on battery most of the day.", "scope": "machine"}, {**dev, **origin})
@@ -1580,6 +1581,39 @@ def run(tmp):
     check(r.status == 303 and hreq("GET", "/api/chats", headers={"Cookie": dev_cookie})[0].status == 200,
           "...and the waiting page opens Hearthvault on its next check")
     check(hreq("GET", "/", headers={"Cookie": join_cookie})[1].count("Ask to join") >= 1, "the approval is handed out only once")
+    check(all("SameSite=Lax" in x for x in cookies),
+          "pairing cookies are SameSite=Lax, so a link opened from the camera or another app still finds the pairing")
+    hub_now = holder["h"].RequestHandlerClass.hub
+
+    def join_and_approve(name, host=None):
+        hdrs = {**origin, **({"Host": host, "Origin": "http://" + host} if host else {})}
+        r, _ = hreq("POST", "/api/join", {"name": name}, hdrs, form=True)
+        jc = (r.getheader("Set-Cookie") or "").split(";")[0]
+        jid = next(j for j in c.req("GET", "/api/hub")[1]["joins"] if j["name"] == name)["id"]
+        c.req("POST", f"/api/hub/joins/{jid}", {"approve": True})
+        r, _ = hreq("GET", "/", headers={"Cookie": jc, **({"Host": host} if host else {})})
+        return next(x.split(";")[0] for x in r.msg.get_all("Set-Cookie") if x.startswith("hv_device="))
+
+    tablets = [d for d in c.req("GET", "/api/hub")[1]["devices"] if d["name"] == "Kitchen tablet"]
+    check([d["opened_at"] for d in tablets] == [f"http://127.0.0.1:{hub_port}"], "the hub records the address a device paired at")
+    again = join_and_approve("Kitchen tablet")
+    tablets = [d for d in c.req("GET", "/api/hub")[1]["devices"] if d["name"] == "Kitchen tablet"]
+    check(len(tablets) == 1 and hreq("GET", "/api/chats", headers={"Cookie": again})[0].status == 200
+          and hreq("GET", "/api/chats", headers={"Cookie": dev_cookie})[0].status == 401,
+          "pairing the same device again at the same address replaces its old pairing")
+    hub_now.local.name = "hearthvault.local"
+    by_name = join_and_approve("Kitchen tablet", f"hearthvault.local:{hub_port}")
+    tablets = [d for d in c.req("GET", "/api/hub")[1]["devices"] if d["name"] == "Kitchen tablet"]
+    check(sorted(d["opened_at"] for d in tablets) == [f"http://127.0.0.1:{hub_port}", f"http://hearthvault.local:{hub_port}"]
+          and hreq("GET", "/api/chats", headers={"Cookie": again})[0].status == 200,
+          "...but pairing at another address adds a row, keeping the first (browsers pair per address)")
+    hub_now.local.name = ""
+    dev_cookie = again
+    r, _ = hreq("GET", "/", headers={"Cookie": again})
+    check(r.status == 200 and (r.getheader("Set-Cookie") or "").startswith(again + ";") and "SameSite=Lax" in r.getheader("Set-Cookie"),
+          "opening the page renews a paired device's cookie as Lax (older pairings were Strict)")
+    r, _ = hreq("GET", "/style.css", headers={"Cookie": again})
+    check(not r.getheader("Set-Cookie"), "...only on the page itself, not its other files")
     r, _ = hreq("POST", "/api/join", {"name": "Stranger"}, origin, form=True)
     strange = (r.getheader("Set-Cookie") or "").split(";")[0]
     sid = next(j for j in c.req("GET", "/api/hub")[1]["joins"] if j["name"] == "Stranger")["id"]

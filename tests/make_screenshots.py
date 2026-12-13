@@ -269,7 +269,7 @@ def main():
                 hub_port = free_port()
                 app.lan_addresses = lambda: ["192.168.1.40"]      # made up, the same on every PC
                 app.LocalName.start = lambda self: setattr(self, "name", "hearthvault.local")
-                store.add_device("Kitchen laptop", "x" * 64, "192.168.1.23")
+                store.add_device("Kitchen laptop", "x" * 64, "192.168.1.23", opened_at="http://hearthvault.local:8780")
                 page.goto(url + "#/settings/hub")
                 page.wait_for_selector("#hubOn")
                 page.check("#hubOn")

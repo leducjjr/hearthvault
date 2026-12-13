@@ -92,8 +92,13 @@ translated into it and no "can't use web tools" note; the export says "Hearthvau
 3. On a phone on the home Wi-Fi, point the camera at the QR code and open the link. If it's an iPhone, also try
    `http://hearthvault.local:8780` in Safari.
 
+4. On the phone, after it's paired: scan the QR code again (or open the link from a message).
+5. Pair the same device again at the same address.
+
 **Expected:** each opens the "Hearthvault on <hub>" pairing page (or Hearthvault itself on a paired device). If
-Settings says the name isn't available, report its message.
+Settings says the name isn't available, report its message. Step 4 opens Hearthvault, not the pairing page. In
+the hub's device list, the **Opened at** column shows the address each device used, and step 5 replaces that
+device's row instead of adding one.
 
 **Report:** which devices opened the name, which needed the number address, and whether the QR code scanned.
 

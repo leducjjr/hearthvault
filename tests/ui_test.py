@@ -323,6 +323,9 @@ def main():
             other.wait_for_function("document.querySelector('#modelInp').value !== ''", timeout=10000)
             check(True, "a newly paired device's first chat starts with a model already picked: " + other.input_value("#modelInp"))
             check(f"(Hearthvault {app.VERSION})" in other.inner_text("#remoteLine"), "a paired device shows the hub's version")
+            page.wait_for_selector("#hubDevices th:has-text('Opened at')", timeout=10000)
+            check(f"127.0.0.1:{hub_port}" in page.inner_text("#hubDevices"),
+                  "the device list shows the address each device paired at")
             other.wait_for_function("document.querySelector('#backendInp').value !== ''")
             check("hub PC" in other.input_value("#backendInp") and "this PC" not in other.input_value("#backendInp"),
                   "a paired device calls the hub's backend 'hub PC': " + other.input_value("#backendInp"))

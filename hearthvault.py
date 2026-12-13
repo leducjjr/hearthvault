@@ -204,6 +204,7 @@ MIGRATIONS = [
     ("chats", "kind", "TEXT NOT NULL DEFAULT ''"),           # was 'support' for Ask Hearthvault (removed; see retire_support_chat)
     ("devices", "kind", "TEXT NOT NULL DEFAULT 'browser'"),  # browser | pc (another PC's Hearthvault, linked)
     ("devices", "version", "TEXT NOT NULL DEFAULT ''"),      # a linked PC's Hearthvault version
+    ("devices", "opened_at", "TEXT NOT NULL DEFAULT ''"),    # the hub address it paired at (browsers pair per address)
 ]
 
 DEFAULT_SETTINGS = {
@@ -574,17 +575,21 @@ class Store:
 
     # ---- paired devices (home hub)
 
-    def add_device(self, name, token_hash, ip, kind="browser", version=""):
+    def add_device(self, name, token_hash, ip, kind="browser", version="", opened_at=""):
         t = now()
         with self.connect() as c:
             if kind == "pc":        # a PC linked again replaces its old link
                 c.execute("DELETE FROM devices WHERE kind='pc' AND lower(name)=lower(?)", (name,))
-            return c.execute("INSERT INTO devices(name, token_hash, created, last_seen, last_ip, kind, version) "
-                             "VALUES(?,?,?,?,?,?,?)", (name, token_hash, t, t, ip, kind, version)).lastrowid
+            elif opened_at:         # the same browser pairing again at the same address replaces its old pairing
+                c.execute("DELETE FROM devices WHERE kind='browser' AND lower(name)=lower(?) AND last_ip=? "
+                          "AND opened_at=?", (name, ip, opened_at))
+            return c.execute("INSERT INTO devices(name, token_hash, created, last_seen, last_ip, kind, version, "
+                             "opened_at) VALUES(?,?,?,?,?,?,?,?)",
+                             (name, token_hash, t, t, ip, kind, version, opened_at)).lastrowid
 
     def devices(self):
         with self.connect() as c:
-            return [{k: r[k] for k in ("id", "name", "created", "last_seen", "last_ip", "kind", "version")}
+            return [{k: r[k] for k in ("id", "name", "created", "last_seen", "last_ip", "kind", "version", "opened_at")}
                     for r in c.execute("SELECT * FROM devices ORDER BY last_seen DESC")]
 
     def device_for(self, token_hash, ip, version=None):
@@ -5290,7 +5295,7 @@ DEVICE_COOKIE = "hv_device"
 # or the program.
 REMOTE_DENIED = {"shutdown", "update_check", "update_run", "put_settings", "post_backend", "put_backend", "delete_backend", "pull_model",
                  "delete_model", "settings_import", "websearch_setup", "websearch_start", "websearch_stop",
-                 "websearch_remove", "delete_requests", "get_hub", "put_hub", "hub_code", "hub_devices_delete",
+                 "websearch_remove", "websearch_test", "delete_requests", "get_hub", "put_hub", "hub_code", "hub_devices_delete",
                  "get_link", "make_link", "delete_link", "link_details", "link_discover", "link_join",
                  "link_join_check", "link_join_cancel", "hub_join_decide"}
 
@@ -5624,7 +5629,7 @@ class HubManager:
                   or j["state"] != "waiting" and j["decided"] < time.monotonic() - 600]:
             del self.joins[k]
 
-    def ask_to_join(self, name, ip, kind="browser", version=""):
+    def ask_to_join(self, name, ip, kind="browser", version="", opened_at=""):
         """A device asks to join. Returns (its secret for checking back, the number to compare)."""
         name = " ".join((name or "").split())[:60]
         if not name:
@@ -5640,6 +5645,7 @@ class HubManager:
             number = f"{secrets.randbelow(10000):04d}"
             self.joins[token_hash(secret)] = {"id": secrets.token_hex(6), "name": name, "ip": ip, "kind": kind,
                                               "version": version[:20], "number": number, "asked": now(),
+                                              "opened_at": opened_at,
                                               "at": time.monotonic(), "state": "waiting", "token": None, "decided": 0}
         return secret, number
 
@@ -5674,7 +5680,8 @@ class HubManager:
             j["decided"] = time.monotonic()
             if approve:
                 j["token"] = secrets.token_urlsafe(32)
-                self.store.add_device(j["name"], token_hash(j["token"]), j["ip"], j["kind"], j["version"])
+                self.store.add_device(j["name"], token_hash(j["token"]), j["ip"], j["kind"], j["version"],
+                                      j.get("opened_at", ""))
                 j["state"] = "approved"
             else:
                 j["state"] = "denied"
@@ -5704,7 +5711,7 @@ class HubManager:
                 return None
             return {"code": c["code"][:4] + "-" + c["code"][4:], "seconds": int(c["expires"] - time.monotonic())}
 
-    def pair(self, code, name, ip, kind="browser", version=""):
+    def pair(self, code, name, ip, kind="browser", version="", opened_at=""):
         """Checks a pairing code; returns the new device's secret, or raises ValueError with what's wrong."""
         typed = re.sub(r"[^A-Z0-9]", "", (code or "").upper())
         name = " ".join((name or "").split())[:60]
@@ -5723,7 +5730,7 @@ class HubManager:
                 raise ValueError("That code isn't right. Check it on the hub PC and type it again.")
             self.code = None          # one code pairs one device
         token = secrets.token_urlsafe(32)
-        self.store.add_device(name, token_hash(token), ip, kind, version)
+        self.store.add_device(name, token_hash(token), ip, kind, version, opened_at)
         return token
 
     def status(self):
@@ -5864,15 +5871,19 @@ class Handler(BaseHTTPRequestHandler):
         form = urllib.parse.parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
         name, code = (form.get("name") or [""])[0], (form.get("code") or [""])[0]
         try:
-            token = self.hub.pair(code, name, self.client_address[0])
+            token = self.hub.pair(code, name, self.client_address[0], opened_at=self.opened_at())
         except ValueError as e:
             return self.pair_page(str(e), name, 400)
         self.send_response(303)
         self.send_header("Location", "/")
-        self.send_header("Set-Cookie", f"{DEVICE_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000")
+        self.send_header("Set-Cookie", f"{DEVICE_COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000")
         self.send_header("Content-Length", "0")
         self.common_headers()
         self.end_headers()
+
+    def opened_at(self):
+        """The hub address this request used (already checked by allowed_host), e.g. http://hearthvault.local:8780."""
+        return "http://" + (self.headers.get("Host") or "").lower()[:120]
 
     def cookie(self, name):
         for part in (self.headers.get("Cookie") or "").split(";"):
@@ -5899,20 +5910,20 @@ class Handler(BaseHTTPRequestHandler):
         """A browser asks to join (no code): it waits on JOIN_PAGE until someone at the hub answers."""
         name = self.form().get("name", "")
         try:
-            secret, _ = self.hub.ask_to_join(name, self.client_address[0])
+            secret, _ = self.hub.ask_to_join(name, self.client_address[0], opened_at=self.opened_at())
         except ValueError as e:
             return self.pair_page(str(e), name, 400)
-        self.redirect_home([f"{JOIN_COOKIE}={secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age={JOIN_MINUTES * 60}"])
+        self.redirect_home([f"{JOIN_COOKIE}={secret}; HttpOnly; SameSite=Lax; Path=/; Max-Age={JOIN_MINUTES * 60}"])
 
     def api_join_cancel(self):
         self.hub.cancel_join(self.cookie(JOIN_COOKIE))
-        self.redirect_home([f"{JOIN_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"])
+        self.redirect_home([f"{JOIN_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"])
 
     def join_page(self):
         state, token, number, name = self.hub.join_status(self.cookie(JOIN_COOKIE))
-        clear = f"{JOIN_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
+        clear = f"{JOIN_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
         if state == "approved":
-            return self.redirect_home([clear, f"{DEVICE_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000"])
+            return self.redirect_home([clear, f"{DEVICE_COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000"])
         if state != "waiting":
             self.send_response(200)
             body = PAIR_PAGE.format(hub=html_escape(machine_name(self.store)), name=html_escape(name), error=(
@@ -6118,6 +6129,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        token = self.cookie(DEVICE_COOKIE) if self.device and name == "index.html" else None
+        if token:   # renews the pairing for a year, as SameSite=Lax (pairings made before 0.9.5 were Strict)
+            self.send_header("Set-Cookie", f"{DEVICE_COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000")
         self.common_headers()
         self.end_headers()
         self.wfile.write(data)
@@ -6414,14 +6428,14 @@ class Handler(BaseHTTPRequestHandler):
         self.not_myself(data)
         name = " ".join(str(data.get("computer") or "").split())[:60]
         token = self.hub.pair(data.get("code"), name, self.client_address[0], kind="pc",
-                              version=str(data.get("version") or "")[:20])
+                              version=str(data.get("version") or "")[:20], opened_at=self.opened_at())
         self.send_json({"token": token, "hub": machine_name(self.store), "version": VERSION})
 
     def api_pc_join(self):
         data = self.body(limit=10_000)
         self.not_myself(data)
         secret, number = self.hub.ask_to_join(data.get("computer"), self.client_address[0], kind="pc",
-                                              version=str(data.get("version") or ""))
+                                              version=str(data.get("version") or ""), opened_at=self.opened_at())
         self.send_json({"secret": secret, "number": number, "hub": machine_name(self.store)})
 
     def api_pc_join_status(self):
