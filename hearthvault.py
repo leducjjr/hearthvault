@@ -5281,6 +5281,7 @@ JOIN_MINUTES = 60                  # an unanswered request to join expires after
 JOIN_MAX, JOIN_MAX_PER_ADDRESS = 20, 3
 JOIN_COOKIE = "hv_join"
 THIS_COPY = secrets.token_hex(8)    # tells this running Hearthvault apart, so it never links to itself
+START_LOCAL_NAME = True             # tests turn the hearthvault.local name off (no multicast there)
 ALLOW_SELF_LINK = False             # tests only: one program plays both the PC and the hub
 PAIR_MINUTES = 10
 PAIR_TRIES = 5
@@ -5332,6 +5333,213 @@ def pick_home_addresses(ips):
     return found
 
 
+# ---- the hub's name on the home network: http://hearthvault.local:8780 (multicast DNS, like printers use)
+#
+# Only while the hub is on. It answers one question, "what is the address of hearthvault.local?", from machines
+# on the home network, with this PC's home address. Before answering it asks the network whether that name is
+# taken (another hub) and then uses hearthvault-2.local and so on. Nothing else is sent or listened for.
+
+MDNS_GROUP, MDNS_PORT = "224.0.0.251", 5353
+LOCAL_NAME = "hearthvault"
+MDNS_TTL = 120
+MDNS_PROBE_SECONDS = 0.75
+
+
+def dns_labels(name):
+    out = b""
+    for part in name.strip(".").split("."):
+        raw = part.encode("ascii")
+        out += bytes([len(raw)]) + raw
+    return out + b"\0"
+
+
+def _dns_name(data, off):
+    """A name at data[off:], following compression pointers; returns (name, offset after it)."""
+    parts, end, jumps = [], None, 0
+    while True:
+        if off >= len(data):
+            raise ValueError("cut short")
+        n = data[off]
+        if n & 0xC0 == 0xC0:
+            if off + 1 >= len(data) or jumps > 20:
+                raise ValueError("bad pointer")
+            if end is None:
+                end = off + 2
+            off, jumps = ((n & 0x3F) << 8) | data[off + 1], jumps + 1
+            continue
+        if n == 0:
+            return ".".join(parts), (end if end is not None else off + 1)
+        parts.append(data[off + 1:off + 1 + n].decode("ascii", "replace"))
+        off += 1 + n
+
+
+def parse_mdns(data):
+    """{'id', 'response', 'questions': [(name, qtype, wants_unicast)], 'answers': [(name, rtype)]} or None."""
+    try:
+        if len(data) < 12:
+            return None
+        ident, flags, qd, an, ns, ar = struct.unpack("!6H", data[:12])
+        off, questions, answers = 12, [], []
+        for _ in range(qd):
+            name, off = _dns_name(data, off)
+            qtype, qclass = struct.unpack("!HH", data[off:off + 4])
+            off += 4
+            questions.append((name.lower(), qtype, bool(qclass & 0x8000)))
+        for _ in range(an + ns + ar):
+            name, off = _dns_name(data, off)
+            rtype, _, _, rdlen = struct.unpack("!HHIH", data[off:off + 10])
+            off += 10 + rdlen
+            answers.append((name.lower(), rtype))
+        return {"id": ident, "response": bool(flags & 0x8000), "questions": questions, "answers": answers}
+    except (ValueError, struct.error):
+        return None
+
+
+def mdns_query(name):
+    """The 'is this name taken?' question asked before using it (type ANY, reply straight to me)."""
+    return struct.pack("!6H", 0, 0, 1, 0, 0, 0) + dns_labels(name) + struct.pack("!HH", 255, 0x8001)
+
+
+def mdns_reply(query, name, address, legacy=False):
+    """The answer to a question about `name`: its A record, or for an IPv6 (AAAA) question a record saying it
+    only has an IPv4 address, so the asker doesn't wait. None when the question isn't about `name`."""
+    name = name.lower()
+    wanted = [q for q in query["questions"] if q[0] == name]
+    if not wanted:
+        return None
+    types = {q[1] for q in wanted}
+    cls = 1 if legacy else 0x8001                     # 0x8001 = "replace what you had cached"
+    labels = dns_labels(name)
+    records = []
+    if types & {1, 255}:
+        records.append(labels + struct.pack("!HHIH", 1, cls, MDNS_TTL, 4) + socket.inet_aton(address))
+    elif 28 in types:
+        rdata = labels + bytes([0, 1, 0x40])          # NSEC: the only type here is A
+        records.append(labels + struct.pack("!HHIH", 47, cls, MDNS_TTL, len(rdata)) + rdata)
+    if not records:
+        return None
+    question = b""
+    if legacy:                                        # an ordinary DNS asker wants its question back
+        q = wanted[0]
+        question = labels + struct.pack("!HH", q[1], 1)
+    header = struct.pack("!6H", query["id"] if legacy else 0, 0x8400, 1 if legacy else 0, len(records), 0, 0)
+    return header + question + b"".join(records)
+
+
+def address_for(asker, addresses):
+    """Of this PC's home addresses, the one on the asker's network (same first three numbers), else the first."""
+    for a in addresses:
+        if a.rsplit(".", 1)[0] == asker.rsplit(".", 1)[0]:
+            return a
+    return addresses[0] if addresses else None
+
+
+class LocalName:
+    """Answers 'where is hearthvault.local?' on the home network while the hub is on."""
+
+    def __init__(self, base=LOCAL_NAME):
+        self.base, self.name, self.error, self.sock = base, "", "", None
+
+    def start(self):
+        self.stop()
+        addresses = [a for a in lan_addresses() if ":" not in a]
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if hasattr(socket, "SO_REUSEPORT"):
+                try:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+                except OSError:
+                    pass
+            s.bind(("", MDNS_PORT))
+            joined = 0
+            for a in addresses + ["0.0.0.0"]:
+                if joined and a == "0.0.0.0":
+                    break
+                try:
+                    s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                                 socket.inet_aton(MDNS_GROUP) + socket.inet_aton(a))
+                    joined += 1
+                except OSError:
+                    pass
+            if not joined:
+                raise OSError("couldn't listen for names on the home network")
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+            s.settimeout(0.25)
+        except OSError as e:
+            self.error = (f"The name {self.base}.local isn't available ({e.strerror or e}); use the addresses "
+                          "below instead.")
+            return
+        self.sock, self.error = s, ""
+        threading.Thread(target=self._serve, args=(s,), daemon=True).start()
+
+    def stop(self):
+        s, self.sock, self.name = self.sock, None, ""
+        if s:
+            try:
+                s.close()
+            except OSError:
+                pass
+
+    def _send(self, s, packet, dest, via=None):
+        try:
+            if via:
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(via))
+            s.sendto(packet, dest)
+        except OSError:
+            pass
+
+    def _serve(self, s):
+        tries, candidate = 1, f"{self.base}.local"
+        probe_until, next_probe, probes = time.monotonic() + MDNS_PROBE_SECONDS, 0, 0
+        addresses = [a for a in lan_addresses() if ":" not in a]
+        refreshed = time.monotonic()
+        while self.sock is s:
+            now = time.monotonic()
+            if not self.name:
+                if now >= probe_until:
+                    self.name = candidate                 # nobody else answered: it's ours
+                elif now >= next_probe and probes < 3:
+                    for a in addresses or [None]:
+                        self._send(s, mdns_query(candidate), (MDNS_GROUP, MDNS_PORT), a)
+                    probes, next_probe = probes + 1, now + MDNS_PROBE_SECONDS / 3
+            if now - refreshed > 60:                      # the router may have handed out a new address
+                addresses, refreshed = [a for a in lan_addresses() if ":" not in a] or addresses, now
+            try:
+                data, (ip, port) = s.recvfrom(9000)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            if not home_address(ip):
+                continue
+            msg = parse_mdns(data)
+            if not msg:
+                continue
+            if msg["response"]:
+                if not self.name and ip not in addresses and any(n == candidate for n, _ in msg["answers"]):
+                    tries += 1                            # taken by another machine: try the next name
+                    candidate = f"{self.base}-{tries}.local"
+                    probe_until, next_probe, probes = time.monotonic() + MDNS_PROBE_SECONDS, 0, 0
+                    if tries > 9:
+                        self.error = f"Other machines already use the name {self.base}.local."
+                        return
+                continue
+            if not self.name:
+                continue
+            via = address_for(ip, addresses)
+            if not via:
+                continue
+            legacy = port != MDNS_PORT
+            reply = mdns_reply(msg, self.name, via, legacy=legacy)
+            if not reply:
+                continue
+            if legacy or any(q[2] for q in msg["questions"] if q[0] == self.name):
+                self._send(s, reply, (ip, port))
+            else:
+                self._send(s, reply, (MDNS_GROUP, MDNS_PORT), via)
+
+
 def token_hash(token):
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -5344,6 +5552,7 @@ class HubManager:
         self.httpd, self.error, self.code = None, "", None
         self.lock = threading.Lock()
         self.udp, self.discovery_error = None, ""
+        self.local = LocalName()
         self.joins = {}         # waiting requests to join: id -> {...}
 
     def running_port(self):
@@ -5360,9 +5569,12 @@ class HubManager:
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.httpd, self.error = httpd, ""
         self.start_discovery(port)
+        if START_LOCAL_NAME:
+            self.local.start()
         return True
 
     def stop(self):
+        self.local.stop()
         if self.httpd:
             self.httpd.shutdown()
             self.httpd.server_close()
@@ -5518,10 +5730,16 @@ class HubManager:
         st = self.store.settings()
         port = self.running_port() or int(st.get("hub_port") or 8780)
         names = [socket.gethostname()]
+        ips = lan_addresses()
+        local = self.local.name if self.httpd else ""
         return {"enabled": st.get("hub_enabled") == "1", "running": bool(self.httpd), "port": port,
                 # the PC's name first: it keeps working when the router gives the PC a new address
-                "error": self.error, "addresses": [f"http://{h.lower()}:{port}" for h in names] +
-                                                  [f"http://{h}:{port}" for h in lan_addresses()],
+                "error": self.error, "addresses": ([f"http://{local}:{port}"] if local else []) +
+                                                  [f"http://{h.lower()}:{port}" for h in names] +
+                                                  [f"http://{h}:{port}" for h in ips],
+                # for the QR code: an address works on every phone; a .local name not on some Android phones
+                "phone_address": f"http://{ips[0]}:{port}" if ips else "",
+                "local_name": local, "local_name_error": self.local.error if self.httpd else "",
                 "code": self.code_status(), "devices": self.store.devices(), "hub_name": machine_name(self.store),
                 "joins": self.waiting_joins() if self.httpd else [], "discovery": bool(self.udp),
                 "discovery_error": self.discovery_error}
@@ -5595,7 +5813,8 @@ class Handler(BaseHTTPRequestHandler):
             return True
         except ValueError:
             me = socket.gethostname().lower()
-            return name in (me, me + ".local", me + ".lan", me + ".home")
+            local = self.hub.local.name if self.hub else ""
+            return name in (me, me + ".local", me + ".lan", me + ".home") or bool(local and name == local)
 
     def allowed_origin(self):
         """Blocks other web sites from using this server through your browser."""

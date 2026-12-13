@@ -19,6 +19,7 @@ import urllib.parse
 import zlib
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -432,6 +433,10 @@ def main():
         check(r.returncode == 0, "markdown_test.js passes")
     else:
         print("\n(Node.js not found: skipped tests/markdown_test.js)")
+    print("\nQR code maker")
+    r = subprocess.run([sys.executable, str(ROOT / "tests" / "qr_test.py")], capture_output=True, text=True)
+    print(r.stdout.rstrip() or r.stderr.strip()[-2000:])
+    check(r.returncode == 0, "qr_test.py passes")
     print("\nPage in a browser")
     r = subprocess.run([sys.executable, str(ROOT / "tests" / "ui_test.py")], capture_output=True, text=True)
     out = "\n".join(l for l in r.stdout.splitlines() if l.startswith("  "))
@@ -1433,6 +1438,7 @@ def run(tmp):
     except OSError:
         reached = False
     check(not reached, "...so nothing listens on the home network")
+    app.START_LOCAL_NAME = False      # the hearthvault.local name is checked on its own below
     st, h = c.req("PUT", "/api/hub", {"enabled": True, "port": hub_port})
     check(h["addresses"][0] == f"http://{socket.gethostname().lower()}:{hub_port}",
           "the hub's address list starts with the PC's name (it outlasts a changed IP address)")
@@ -1443,6 +1449,60 @@ def run(tmp):
           "an unpaired device gets the pairing page")
     r, text = hreq("GET", "/api/chats")
     check(r.status == 401, "...and nothing else")
+    print("\nThe hub's name on the home network (hearthvault.local)")
+    q = app.parse_mdns(app.mdns_query("hearthvault.local"))
+    check(q and not q["response"] and q["questions"] == [("hearthvault.local", 255, True)], "the 'is this name taken?' question reads back")
+    ask = {"id": 7, "response": False, "questions": [("hearthvault.local", 1, False)], "answers": []}
+    rep = app.parse_mdns(app.mdns_reply(ask, "hearthvault.local", "192.168.1.40"))
+    raw = app.mdns_reply(ask, "hearthvault.local", "192.168.1.40")
+    check(rep["response"] and rep["id"] == 0 and rep["answers"] == [("hearthvault.local", 1)] and raw.endswith(bytes([192, 168, 1, 40])),
+          "a question about the name is answered with this PC's address")
+    leg = app.parse_mdns(app.mdns_reply(ask, "hearthvault.local", "192.168.1.40", legacy=True))
+    check(leg["id"] == 7 and leg["questions"] == [("hearthvault.local", 1, False)], "...an ordinary DNS asker gets its question and id back")
+    six = app.parse_mdns(app.mdns_reply({**ask, "questions": [("hearthvault.local", 28, False)]}, "hearthvault.local", "192.168.1.40"))
+    check(six["answers"] == [("hearthvault.local", 47)], "...an IPv6 question gets 'IPv4 only' so the asker doesn't wait")
+    check(app.mdns_reply({**ask, "questions": [("printer.local", 1, False)]}, "hearthvault.local", "192.168.1.40") is None,
+          "...and questions about other names are left alone")
+    check(app.parse_mdns(b"\x00" * 5) is None and app.parse_mdns(b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\xc0\x0c") is None,
+          "broken packets are ignored")
+    check(app.address_for("192.168.4.9", ["192.168.1.40", "192.168.4.38"]) == "192.168.4.38"
+          and app.address_for("10.0.0.3", ["192.168.1.40"]) == "192.168.1.40", "the answer uses the address on the asker's network")
+    kept_lan = app.lan_addresses
+    app.lan_addresses = lambda: ["127.0.0.2"]          # made up: "this PC" is 127.0.0.2, another machine is 127.0.0.1
+    ln = app.LocalName("hvtest")
+    ln.start()
+    if not ln.sock:
+        print("  (multicast DNS can't run here, skipped the live checks:", ln.error + ")")
+    else:
+        other = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        other.bind(("127.0.0.1", 0))
+        other.settimeout(2)
+        time.sleep(0.2)
+        taken = struct.pack("!6H", 0, 0x8400, 0, 1, 0, 0) + app.dns_labels("hvtest.local") + \
+            struct.pack("!HHIH", 1, 0x8001, 120, 4) + bytes([127, 0, 0, 1])
+        other.sendto(taken, ("127.0.0.1", app.MDNS_PORT))      # another machine already answers to hvtest.local
+        time.sleep(app.MDNS_PROBE_SECONDS * 2 + 0.5)
+        check(ln.name == "hvtest-2.local", f"a name another machine uses is skipped for the next one ({ln.name})")
+        query = struct.pack("!6H", 42, 0, 1, 0, 0, 0) + app.dns_labels("hvtest-2.local") + struct.pack("!HH", 1, 1)
+        other.sendto(query, ("127.0.0.1", app.MDNS_PORT))
+        try:
+            data, _ = other.recvfrom(9000)
+        except socket.timeout:
+            data = b""
+        got = app.parse_mdns(data) if data else None
+        check(bool(got) and got["id"] == 42 and data.endswith(bytes([127, 0, 0, 2])),
+              "a machine asking for the name gets this PC's address")
+        other.close()
+        ln.stop()
+    app.lan_addresses = kept_lan
+    holder["h"].RequestHandlerClass.hub.local.name = "hearthvault.local"
+    r, text = hreq("GET", "/", headers={"Host": f"hearthvault.local:{hub_port}"})
+    check(r.status == 200 and "Pair this device" in text, "the hub answers at http://hearthvault.local")
+    r, text = hreq("GET", "/", headers={"Host": f"hearthvault2.local:{hub_port}"})
+    check(r.status != 200, "...but not at other names")
+    check(f"http://hearthvault.local:{hub_port}" == c.req("GET", "/api/hub")[1]["addresses"][0],
+          "...and Settings lists that name first")
+    holder["h"].RequestHandlerClass.hub.local.name = ""
     r, text = hreq("GET", "/", headers={"Host": f"evil.example.com:{hub_port}"})
     check(r.status == 403, "another domain name is refused (DNS rebinding)")
     origin = {"Origin": f"http://127.0.0.1:{hub_port}"}

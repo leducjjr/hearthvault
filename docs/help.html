@@ -161,15 +161,20 @@
       <ol>
         <li>On the hub PC: <b>Settings → Home hub</b>, tick the box, <b>Save</b>. If Windows asks whether Python may
           use the network, choose <b>Private networks</b>.</li>
-        <li>On another computer, open the address it shows (for example <code>http://office-pc:8780</code>; the name
-          keeps working when the router hands out new addresses), type a name and click <b>Ask to join</b>.</li>
+        <li>On another computer, open an address it shows, type a name and click <b>Ask to join</b>. On a phone or
+          tablet, point its camera at the <b>QR code</b> there instead.</li>
         <li>Back at the hub, <b>Waiting to join</b> lists the request with a 4-digit number. <b>Approve</b> it when the
           device shows the same number; the device opens Hearthvault by itself.</li>
       </ol>
       <ul>
         <li>A pairing code works too: <b>Add a device</b> on the hub, then "Have a pairing code instead?" on the device.</li>
-        <li>Browsers keep the pairing per address: a device paired at the IP address isn't paired at the name. Use
-          one address.</li>
+        <li>Which address to use: <code>http://hearthvault.local:8780</code> works on Windows, Macs and iPhones, and keeps
+          working when the router hands out new addresses (some Android phones can't open it). The PC's own name
+          (for example <code>http://office-pc:8780</code>) works between Windows PCs. The number address (the QR code
+          uses it) works everywhere but can change after the router restarts. If a second hub is on the network, the
+          name becomes <code>hearthvault-2.local</code>; Settings shows the one in use.</li>
+        <li>Browsers keep the pairing per address: a device paired at the number address isn't paired at a name. Pick
+          one and bookmark it.</li>
         <li>Paired devices can chat, search, use memories and export; Settings stay on the hub PC. Remove a device in
           the hub's device list.</li>
         <li>Traffic on the home network isn't encrypted yet. Away from home, use a VPN into your home (planned).</li>
@@ -345,8 +350,8 @@
         <li><b>The model list is empty</b>: download a model in <b>Settings → Models</b>.</li>
         <li><b>A device can't reach the hub</b>: check Home hub is on, both are on the home network, and Windows allowed
           Python on <b>Private networks</b>.</li>
-        <li><b>Find hubs finds nothing</b>: some routers keep Wi-Fi and wired computers apart; type the hub's address
-          instead.</li>
+        <li><b>Find hubs finds nothing</b>, or <b>hearthvault.local doesn't open</b>: some routers keep Wi-Fi and wired
+          computers apart; use the hub's number address (or its QR code) instead.</li>
         <li><b>A reply stopped or failed</b>: <b>Regenerate</b> tries again. Failed replies aren't sent to the model
           with later questions.</li>
       </ul>

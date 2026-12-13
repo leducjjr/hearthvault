@@ -84,6 +84,19 @@ translated into it and no "can't use web tools" note; the export says "Hearthvau
 
 **Report:** the export.
 
+## 3d. Finding the hub: hearthvault.local and the QR code
+
+1. On the hub PC: Settings → Home hub, with the hub on. The address list should start with
+   `http://hearthvault.local:8780`, with a QR code below it.
+2. On another Windows PC, open `http://hearthvault.local:8780`.
+3. On a phone on the home Wi-Fi, point the camera at the QR code and open the link. If it's an iPhone, also try
+   `http://hearthvault.local:8780` in Safari.
+
+**Expected:** each opens the "Hearthvault on <hub>" pairing page (or Hearthvault itself on a paired device). If
+Settings says the name isn't available, report its message.
+
+**Report:** which devices opened the name, which needed the number address, and whether the QR code scanned.
+
 ## 3c. Check for updates and Update now (Windows)
 
 1. On a PC that hasn't been updated for a while: **Settings → Updates → Check for updates**.

@@ -327,3 +327,8 @@ details.howto { margin: 10px 0; border: 1px solid var(--line); border-radius: 8p
 details.howto > summary { cursor: pointer; font-weight: 600; }
 details.howto ol, details.howto ul { margin: 8px 0; padding-left: 22px; }
 details.howto li { margin: 4px 0; }
+
+/* QR code for phones (Settings → Home hub) */
+.qrbox { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 8px 0 12px; }
+.qrbox p { flex: 1; min-width: 14em; margin: 0; }
+svg.qr { width: 168px; height: 168px; shape-rendering: crispEdges; border-radius: 4px; }

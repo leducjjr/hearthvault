@@ -286,6 +286,9 @@ def main():
 
             # Home hub: turn it on, make a code, pair a second browser
             hub_port = free_port()
+            kept_lan, kept_start = app.lan_addresses, app.LocalName.start
+            app.lan_addresses = lambda: ["192.168.1.40"]          # made up: no home network here
+            app.LocalName.start = lambda self: setattr(self, "name", "hearthvault.local")
             page.goto(f"http://127.0.0.1:{port}/#/settings/hub")
             page.wait_for_selector("#hubOn")
             page.check("#hubOn")
@@ -293,6 +296,13 @@ def main():
             page.click("#hubSave")
             page.wait_for_function("document.querySelector('#hubStatus').textContent.startsWith('On.')")
             check(f":{hub_port}" in page.inner_text("#hubAddresses"), "Settings shows the address to open on other devices")
+            check(page.inner_text("#hubAddresses").startswith(f"On another computer on your home network, open one of these in the browser: http://hearthvault.local:{hub_port}"),
+                  "...starting with http://hearthvault.local")
+            check(page.locator("#hubAddresses svg.qr").count() == 1
+                  and page.get_attribute("#hubAddresses svg.qr", "aria-label") == f"QR code for http://192.168.1.40:{hub_port}"
+                  and f"http://192.168.1.40:{hub_port}" in page.inner_text("#hubAddresses .qrbox"),
+                  "a QR code opens the hub's address on a phone")
+            app.lan_addresses, app.LocalName.start = kept_lan, kept_start
             page.click("#hubCode")
             page.wait_for_selector("#hubCodeBox .code")
             code = page.inner_text("#hubCodeBox .code")

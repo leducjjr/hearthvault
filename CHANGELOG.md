@@ -6,6 +6,10 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- **Find the hub more easily.** While the home hub is on it answers to **http://hearthvault.local:8780** on your home
+  network (Windows, Macs and iPhones; it keeps working when the router hands out new addresses), and Settings →
+  Home hub shows a **QR code** a phone's camera can open. The name is announced only on your home network and only
+  while the hub is on; a second hub becomes hearthvault-2.local.
 - **Settings → Updates.** **Check for updates** compares this copy with the latest on GitHub and lists what's new;
   **Update now** (click twice) runs the installer for you (on Windows in its own window, which restarts
   Hearthvault). Both happen only when you click, are listed under Outbound requests, and aren't available to paired

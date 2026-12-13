@@ -216,9 +216,12 @@ numbers, keys and network addresses are never included.
 
 On the PC with the best graphics card, open **Settings → Home hub**, tick **Let paired devices on my home
 network use this Hearthvault** and click **Save** (if Windows asks whether Python may use the network,
-choose *Private networks*). It shows an address such as `http://192.168.1.20:8780`. Click **Add a device**
-to get a one-time code, open the address on the other computer, give it a name and type the code. That
-computer now uses the hub's chats, memories and models in its browser. Remove a device in the same place.
+choose *Private networks*). It shows the addresses to open: `http://hearthvault.local:8780` (Windows, Macs and
+iPhones; it survives the router handing out new addresses), the PC's own name, and its number address, plus a
+**QR code** to point a phone's camera at. Open one on the other device, give it a name and click **Ask to join**,
+then approve it on the hub when the numbers match (or use a one-time code from **Add a device**). That device now
+uses the hub's chats, memories and models in its browser. Browsers keep the pairing per address, so pick one and
+bookmark it. Remove a device in the same place.
 
 ![Home hub settings](docs/images/settings-hub.png)
 

@@ -1443,7 +1443,11 @@ async function drawHub(status, fromPoll = false) {
   $('#hubStatus').className = h.error ? 'state-bad' : h.running ? 'state-ok' : 'muted';
   if (h.running && h.discovery_error) $('#hubStatus').textContent += ' ' + h.discovery_error;
   $('#hubAddresses').replaceChildren(...(h.running ? [el('p', {}, 'On another computer on your home network, open one of these in the browser: ',
-    ...h.addresses.flatMap((a, i) => [i ? ' or ' : '', el('code', {}, a)]))] : []));
+    ...h.addresses.flatMap((a, i) => [i ? ' or ' : '', el('code', {}, a)])),
+    ...(h.local_name_error ? [el('p', { class: 'muted' }, h.local_name_error)] : []),
+    ...(h.phone_address ? [el('div', { class: 'qrbox' }, qrPicture(h.phone_address, `QR code for ${h.phone_address}`),
+      el('p', {}, el('b', {}, 'On a phone or tablet: '), 'point its camera at this code to open ',
+        el('code', {}, h.phone_address), '. Then ask to join, or type a code from Add a device.'))] : [])] : []));
   $('#hubCode').disabled = !h.running;
   const joins = h.joins || [];
   $('#hubJoins').replaceChildren(...(joins.length ? [el('div', { class: 'joins' },
@@ -1936,6 +1940,162 @@ function exDeleteLabel() { const n = exDeleteIds().length; return n > 1 ? `Delet
 
 /* Settings → Updates: only when the user clicks. Check compares this copy with GitHub's; Update now runs the
    installer, as the user would (Windows: its own PowerShell window, which restarts Hearthvault). */
+// <qr> A QR code maker (byte mode, error correction M, versions 1-10), written for Hearthvault so the page
+// needs no library. qrMatrix(text) returns rows of true (dark) / false; tests/qr_test.py decodes its output.
+function qrMatrix(text) {
+  const bytes = Array.from(new TextEncoder().encode(text));
+  const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26], BLOCKS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+  const rawModules = v => {
+    let r = (16 * v + 128) * v + 64;
+    if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; }
+    return r;
+  };
+  const dataCodewords = v => Math.floor(rawModules(v) / 8) - ECC[v] * BLOCKS[v];
+  let ver = 1;
+  while (ver <= 10 && 4 + (ver < 10 ? 8 : 16) + bytes.length * 8 > dataCodewords(ver) * 8) ver++;
+  if (ver > 10) throw new Error('too long for a QR code');
+  // the data bits
+  const bits = [];
+  const put = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+  put(4, 4); put(bytes.length, ver < 10 ? 8 : 16); bytes.forEach(b => put(b, 8));
+  const cap = dataCodewords(ver) * 8;
+  put(0, Math.min(4, cap - bits.length));
+  put(0, (8 - bits.length % 8) % 8);
+  for (let pad = 0xEC; bits.length < cap; pad ^= 0xEC ^ 0x11) put(pad, 8);
+  const data = [];
+  for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => a << 1 | b, 0));
+  // Reed-Solomon error correction, blocks interleaved
+  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z; };
+  const eccLen = ECC[ver], nBlocks = BLOCKS[ver];
+  const divisor = new Array(eccLen).fill(0); divisor[eccLen - 1] = 1;
+  for (let i = 0, root = 1; i < eccLen; i++, root = mul(root, 2)) {
+    for (let j = 0; j < eccLen; j++) { divisor[j] = mul(divisor[j], root); if (j + 1 < eccLen) divisor[j] ^= divisor[j + 1]; }
+  }
+  const remainder = dat => {
+    const r = new Array(eccLen).fill(0);
+    dat.forEach(b => { const f = b ^ r.shift(); r.push(0); divisor.forEach((c, i) => { r[i] ^= mul(c, f); }); });
+    return r;
+  };
+  const rawCodewords = Math.floor(rawModules(ver) / 8);
+  const nShort = nBlocks - rawCodewords % nBlocks, shortLen = Math.floor(rawCodewords / nBlocks);
+  const blocks = [];
+  for (let i = 0, k = 0; i < nBlocks; i++) {
+    const dat = data.slice(k, k + shortLen - eccLen + (i < nShort ? 0 : 1));
+    k += dat.length;
+    const ecc = remainder(dat);
+    if (i < nShort) dat.push(0);
+    blocks.push(dat.concat(ecc));
+  }
+  const all = [];
+  for (let i = 0; i < blocks[0].length; i++) {
+    blocks.forEach((b, j) => { if (i !== shortLen - eccLen || j >= nShort) all.push(b[i]); });
+  }
+  // the fixed patterns
+  const size = ver * 4 + 17;
+  const grid = Array.from({ length: size }, () => new Array(size).fill(false));
+  const fixed = Array.from({ length: size }, () => new Array(size).fill(false));
+  const set = (x, y, dark) => { grid[y][x] = dark; fixed[y][x] = true; };
+  for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+  [[3, 3], [size - 4, 3], [3, size - 4]].forEach(([cx, cy]) => {
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy));
+      if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+    }
+  });
+  const align = [];
+  if (ver > 1) {
+    const n = Math.floor(ver / 7) + 2, step = Math.ceil((ver * 4 + 4) / (n * 2 - 2)) * 2;
+    align.push(6);
+    for (let pos = size - 7; align.length < n; pos -= step) align.splice(1, 0, pos);
+  }
+  align.forEach((ay, i) => align.forEach((ax, j) => {
+    if ((i === 0 && j === 0) || (i === 0 && j === align.length - 1) || (i === align.length - 1 && j === 0)) return;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+  }));
+  const drawFormat = mask => {
+    const d = (0 << 3) | mask;                        // error correction M = 0
+    let r = d;
+    for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+    const f = ((d << 10) | r) ^ 0x5412, bit = i => ((f >>> i) & 1) === 1;
+    for (let i = 0; i <= 5; i++) set(8, i, bit(i));
+    set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+    for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+    for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(i));
+    for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(i));
+    set(8, size - 8, true);
+  };
+  drawFormat(0);
+  if (ver >= 7) {
+    let r = ver;
+    for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
+    const v = (ver << 12) | r;
+    for (let i = 0; i < 18; i++) {
+      const dark = ((v >>> i) & 1) === 1, a = size - 11 + i % 3, b = Math.floor(i / 3);
+      set(a, b, dark); set(b, a, dark);
+    }
+  }
+  // the data, in the zigzag order
+  for (let right = size - 1, i = 0; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+      const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+      if (!fixed[y][x] && i < all.length * 8) { grid[y][x] = ((all[i >>> 3] >>> (7 - (i & 7))) & 1) === 1; i++; }
+    }
+  }
+  // the mask that leaves the fewest confusing patterns
+  const MASKS = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, x => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+    (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => x * y % 2 + x * y % 3 === 0,
+    (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0];
+  const applyMask = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fixed[y][x] && MASKS[m](x, y)) grid[y][x] = !grid[y][x]; };
+  const penalty = () => {
+    let p = 0, dark = 0;
+    const lines = [];
+    for (let i = 0; i < size; i++) { lines.push(grid[i]); lines.push(grid.map(row => row[i])); }
+    lines.forEach(line => {
+      let run = 1;
+      for (let i = 1; i <= size; i++) {
+        if (i < size && line[i] === line[i - 1]) run++;
+        else { if (run >= 5) p += run - 2; run = 1; }
+      }
+      const str = line.map(c => c ? '1' : '0').join('');
+      for (const pat of ['10111010000', '00001011101']) for (let k = str.indexOf(pat); k >= 0; k = str.indexOf(pat, k + 1)) p += 40;
+    });
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      if (grid[y][x]) dark++;
+      if (x < size - 1 && y < size - 1 && grid[y][x] === grid[y][x + 1] && grid[y][x] === grid[y + 1][x] && grid[y][x] === grid[y + 1][x + 1]) p += 3;
+    }
+    return p + (Math.ceil(Math.abs(dark * 20 - size * size * 10) / (size * size)) - 1) * 10;
+  };
+  let best = 0, bestScore = Infinity;
+  for (let m = 0; m < 8; m++) {
+    applyMask(m); drawFormat(m);
+    const score = penalty();
+    if (score < bestScore) { best = m; bestScore = score; }
+    applyMask(m);
+  }
+  applyMask(best); drawFormat(best);
+  return grid;
+}
+// </qr>
+
+// The QR code as a picture: dark squares on white with the quiet border scanners need.
+function qrPicture(text, label) {
+  const m = qrMatrix(text), n = m.length + 8, ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
+  svg.setAttribute('class', 'qr');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', label);
+  const bg = document.createElementNS(ns, 'rect');
+  bg.setAttribute('width', n); bg.setAttribute('height', n); bg.setAttribute('fill', '#fff');
+  let d = '';
+  m.forEach((row, y) => row.forEach((dark, x) => { if (dark) d += `M${x + 4} ${y + 4}h1v1h-1z`; }));
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', d); path.setAttribute('fill', '#000');
+  svg.append(bg, path);
+  return svg;
+}
+
 async function checkForUpdates() {
   $('#updCheck').disabled = true;
   $('#updStatus').textContent = 'Checking GitHub…';

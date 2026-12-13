@@ -37,7 +37,13 @@ complete.
   `/api/pc/join[/status|/cancel]`; PC side `/api/link/join[/check|/cancel]` (`Handler.pending_join`). The hub
   approves with `POST /api/hub/joins/<id>` (local only). A copy never links to itself (`THIS_COPY` in the
   discovery reply and in pair/join requests; tests set `ALLOW_SELF_LINK`). `lan_addresses`/`pick_home_addresses` list
-  192.168 (else 172.16-31) addresses only, so VPN addresses don't confuse the address list. No TLS yet (stdlib can't make certificates). The page's CSP (`CSP` in `hearthvault.py`) allows only `'self'`: no CDNs,
+  192.168 (else 172.16-31) addresses only, so VPN addresses don't confuse the address list. **hearthvault.local**: `LocalName`
+  (multicast DNS on UDP 5353, only while the hub runs, `START_LOCAL_NAME`; tests turn it off or fake `start`) asks
+  whether the name is taken (probe), then answers A questions from `home_address` askers with `address_for` the
+  asker's network (`mdns_reply`; AAAA gets an NSEC "IPv4 only"; legacy unicast askers get id + question back);
+  `allowed_host` accepts that name; `status()` lists it first and gives `phone_address` (first IP) for the QR code
+  (`qrMatrix`/`qrPicture` in app.js, our own encoder between `// <qr>` markers, checked by `tests/qr_test.py` with
+  zxing-cpp or OpenCV). No TLS yet (stdlib can't make certificates). The page's CSP (`CSP` in `hearthvault.py`) allows only `'self'`: no CDNs,
   fonts, analytics or remote images (Markdown pictures render as links). Don't loosen it.
 - **Other sites must not be able to drive the app:** `allowed_host` (DNS rebinding) and
   `allowed_origin` (Origin must be ours; POST/PUT/PATCH must be `application/json`); no CORS.
