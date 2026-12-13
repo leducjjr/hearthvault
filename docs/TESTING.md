@@ -84,6 +84,19 @@ translated into it and no "can't use web tools" note; the export says "Hearthvau
 
 **Report:** the export.
 
+## 3f. Reading Wikipedia and long pages
+
+1. In **Settings → Do-not-use sites**, make sure `en.wikipedia.org` isn't listed.
+2. In a chat with Web on, ask for something from a long Wikipedia list, e.g. "Read the Wikipedia page List of Tim Curry
+   performances and list his films from the 1990s".
+3. Allow the search and the page.
+
+**Expected:** the page card says "part 1 of N"; the model asks for more parts without new Allow cards; Outbound
+requests shows the page once (maybe after a "refused … asking once more as Hearthvault" line); Wikipedia doesn't
+end up on the do-not-use list; the answer includes 1990s films, which used to be past the cut-off.
+
+**Report:** how many parts it read, and whether it stopped early.
+
 ## 3e. Using Hearthvault on a phone
 
 1. On a paired phone, open a chat.

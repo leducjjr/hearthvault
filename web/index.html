@@ -312,6 +312,12 @@
         <li><b>Always allow example.com</b> reads that site's pages without asking (searches always ask).
           <b>Never use</b> puts a site on the do-not-use list; sites that turn readers away are added there by
           themselves.</li>
+        <li>Hearthvault asks for a page the way a browser does. If the site refuses (Wikipedia, for one, refuses
+          programs that pose as browsers), it asks once more as <b>Hearthvault</b>, saying who it is. Only a site
+          that refuses both goes on the do-not-use list. If a site you need is on that list, delete it there.</li>
+        <li><b>Long pages are read in parts</b>, as much at a time as the model can hold (more for models with a
+          longer context length). The page is fetched and approved once; the model asks for the next part when it
+          needs it, and earlier parts make way for the next.</li>
         <li>Everything sent is listed in <b>Settings → Outbound requests</b>.</li>
       </ul>
     </article>
@@ -806,8 +812,8 @@
     <details class="sect" id="sec-blocked" data-sect="blocked" open>
       <summary><h2>Do-not-use sites <span class="count" id="count-blocked"></span></h2></summary>
     <p class="muted">Pages from these sites are never read, and their search results are left out, so the model
-      doesn't keep trying them. Sites that block automated readers (like some movie and shopping sites) are added
-      <b>automatically</b>. You can also click <b>Never use</b> on a page request in a chat. Delete a site here to
+      doesn't keep trying them. Sites that refuse automated readers both as a browser and when Hearthvault says who it
+      is (like some movie and shopping sites) are added <b>automatically</b>. You can also click <b>Never use</b> on a page request in a chat. Delete a site here to
       allow it again.</p>
     <div id="blockedTable"></div>
     <form id="blockedForm" class="row">

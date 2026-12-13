@@ -153,7 +153,11 @@ and paired devices connect without HTTPS for now. On those, snip and paste inste
 any page from that site without asking. Manage the list in **Settings → Trusted sites** (add, edit,
 delete). Searches always ask.
 
-**Do-not-use sites:** sites that block automated readers (some movie and shopping sites, for
+Hearthvault asks for a page as a browser does; if the site refuses, it asks once more as Hearthvault (saying
+who it is, as Wikipedia asks of automated readers). Long pages are read in parts sized to the model's context
+length: the page is fetched and approved once, and the model asks for the next part when it needs it.
+
+**Do-not-use sites:** sites that refuse both tries (some movie and shopping sites, for
 example) are added to this list automatically, so the model stops trying them; **Never use
 example.com** on a page request adds one yourself. Their pages are skipped and their search results
 left out. Manage it in **Settings → Do-not-use sites**. Only trust sites you'd visit yourself: the whole page address is sent

@@ -61,7 +61,12 @@ complete.
   and too-broad names like co.uk. **Do-not-use sites** (`blocked_sites`, `auto` = added because
   `read_page` raised `SiteBlocksReaders`: no readable text, 401/403/429/451, or the TLS connection cut
   mid-handshake (UNEXPECTED_EOF and similar)) are never fetched or
-  asked about (logged as `skipped`) and their search results are filtered out in `run_tool`. A domain
+  asked about (logged as `skipped`) and their search results are filtered out in `run_tool`. `read_page` asks with
+  `READER_HEADERS` (browser) first; on a refusal it calls `on_retry` (logged as `refused`) and asks once more with
+  `HONEST_HEADERS` (Hearthvault/<version> +https://hearthvault.org, as Wikipedia's policy asks); only a refusal of
+  both raises `SiteBlocksReaders`. Pages keep up to `MAX_PAGE_TEXT`; the model gets `page_part` pieces of
+  `page_part_chars(context)` (`read_page` takes `part`); `pages_read` serves later parts without a new fetch or
+  approval, and `page_messages` blanks earlier parts' tool messages; `MAX_TOOL_ROUNDS` 8. A domain
   is on one list at most (`Store.add_site` removes it from the other). API: `/api/sites/<trusted|blocked>`. Log every outbound request
   (`Store.log_request`), including declined ones ("not sent") and setup downloads.
 - **read_page can't reach this PC or the user's network** (`check_public`, re-checked on every

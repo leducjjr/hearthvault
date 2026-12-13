@@ -132,6 +132,22 @@ class FakeAI(BaseHTTPRequestHandler):
             return self.wfile.write(b"<html><head><script>render()</script></head><body><div id=app></div></body></html>")
         if self.path == "/forbidden":
             return self.send_json({"error": "bots not allowed"}, 403)
+        if self.path == "/honest-only.html":    # like Wikipedia: refuses programs posing as browsers
+            if "Mozilla" in (self.headers.get("User-Agent") or ""):
+                return self.send_json({"error": "Please set a user-agent and respect our robot policy"}, 403)
+            html = b"<html><head><title>Honest page</title></head><body><p>Welcome, honest Hearthvault reader. This page has enough text to count as readable.</p></body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            return self.wfile.write(html)
+        if self.path == "/long.html":           # a long list, read in parts
+            rows = "".join(f"<p>LINE {i:04d} of the long filmography list, with enough words to fill the line.</p>"
+                           for i in range(1, 451))
+            html = f"<html><head><title>Long list</title></head><body>{rows}</body></html>".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            return self.wfile.write(html)
         if self.path == "/redirect":
             self.send_response(302)
             self.send_header("Location", f"http://localhost:{port}/page.html")
@@ -269,6 +285,21 @@ class FakeAI(BaseHTTPRequestHandler):
                 else:                        # 3: answer from what came back
                     chunk({"choices": [{"delta": {"content": "ANSWER from: " + tool_msgs[-1]["content"][:300]}}]})
                 chunk({"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 5}})
+            elif model == "partreader" and body.get("tools"):   # reads the page named in the question, part by part
+                tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
+                port = self.server.server_address[1]
+                path = [m for m in body["messages"] if m["role"] == "user"][0]["content"].split()[-1]
+                if not tool_msgs or "call read_page with the same url and part" in tool_msgs[-1]["content"]:
+                    args = {"url": f"http://127.0.0.1:{port}{path}"}
+                    if tool_msgs:
+                        args["part"] = len(tool_msgs) + 1
+                    chunk({"choices": [{"delta": {"content": f"Notes from part {len(tool_msgs)}. " if tool_msgs else ""}}]})
+                    chunk({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": f"p{len(tool_msgs)}", "function": {
+                        "name": "read_page", "arguments": json.dumps(args)}}]}}]})
+                else:
+                    full = sum(1 for m in tool_msgs if "LINE" in m["content"] or "honest" in m["content"])
+                    chunk({"choices": [{"delta": {"content": f"Read {len(tool_msgs)} parts; {full} still in the "
+                                                             f"conversation. Last: {tool_msgs[-1]['content'][-120:]}"}}]})
             elif model in ("repeater", "asker") and body.get("tools"):
                 n = sum(1 for m in body["messages"] if m["role"] == "tool")
                 plan = ["Same Words", "same  words"] if model == "repeater" else ["first thing", "second thing"]
@@ -1028,6 +1059,42 @@ def run(tmp):
         check(False, "a 403 from a site counts as blocking readers")
     except app.SiteBlocksReaders:
         check(True, "a site that answers 403 counts as blocking automated readers")
+    retries = []
+    page = app.read_page(f"http://127.0.0.1:{fake_port}/honest-only.html", on_retry=retries.append)
+    check("honest Hearthvault reader" in page["text"] and len(retries) == 1 and "403" in retries[0],
+          "a site that refuses browser-style readers is asked once more, as Hearthvault, and that works")
+    check(app.HONEST_HEADERS["User-Agent"].startswith(f"Hearthvault/{app.VERSION} (+https://hearthvault.org"),
+          "...which says who it is and where to find out more, as Wikipedia asks")
+    try:
+        app.read_page(f"http://127.0.0.1:{fake_port}/forbidden", on_retry=retries.append)
+        check(False, "a site refusing both tries blocks readers")
+    except app.SiteBlocksReaders as e:
+        check(len(retries) == 2 and "both as a browser and as Hearthvault" in str(e),
+              "only a site that refuses both tries counts as blocking readers")
+    st, hc = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "partreader", "web": True})
+    events = run_with_approvals(hc["id"], {"content": "read /honest-only.html"}, lambda t: True)
+    st, log = c.req("GET", "/api/requests")
+    mine = [r for r in log if r["chat_id"] == hc["id"]]
+    check(sorted(r["status"] for r in mine) == ["ok", "refused"]
+          and any("second try, as Hearthvault" in r["detail"] for r in mine)
+          and not any(s["domain"] == "127.0.0.1" for s in c.req("GET", "/api/sites/blocked")[1]),
+          "in a chat both tries are logged, and the site isn't put on the do-not-use list")
+    st, lc = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "partreader", "web": True})
+    asked = []
+    events = run_with_approvals(lc["id"], {"content": "read /long.html"}, lambda t: asked.append(t) or True)
+    answer = events[-1]["message"]["content"]
+    tools = json.loads(events[-1]["message"]["tools"])
+    parts = tools[0]["parts"]
+    check(parts > 1 and len(tools) == parts and [t.get("part") for t in tools] == list(range(1, parts + 1))
+          and all(t["status"] == "done" for t in tools),
+          f"a long page is read in parts, one after another ({parts} parts)")
+    check(len(asked) == 1 and sum(1 for r in c.req("GET", "/api/requests")[1] if r["chat_id"] == lc["id"]) == 1,
+          "...the page is fetched and approved once; its other parts come from that copy")
+    check("1 still in the conversation" in answer and "[End of the page.]" in answer and "LINE 0450" in answer,
+          "...earlier parts are taken out of the conversation to make room, and the last part says it's the end")
+    check(app.page_part_chars(None) == app.MAX_PAGE_CHARS and app.page_part_chars(16384) > 12000
+          and app.page_part_chars(131072) == app.MAX_PAGE_PART,
+          "the size of a part follows the model's context length")
     st, b3 = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "searcher", "web": True})
     data = json.dumps({"content": "never"}).encode()
     sock = socket.create_connection(("127.0.0.1", port), timeout=30)
