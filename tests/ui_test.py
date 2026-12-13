@@ -706,6 +706,42 @@ def main():
                 gp = db.execute("SELECT value FROM settings WHERE key='global_system_prompt'").fetchone()[0]
             check(gp == "Imported prompt", "...and the settings are saved")
             app.ALLOW_PRIVATE_PAGES = False
+            # On a phone: the chat list is a drawer, the chat's settings fold behind ⚙ with a summary line
+            check(not page.is_visible("#menuBtn") and not page.is_visible("#chatSummary"), "computers don't show the phone buttons")
+            phone = b.new_page(viewport={"width": 390, "height": 760}, is_mobile=True, has_touch=True)
+            phone.on("pageerror", lambda e: errors.append(str(e)))
+            first = store.chats()[0]["id"]
+            phone.goto(f"http://127.0.0.1:{port}/#/chat/{first}")
+            phone.wait_for_selector("#chatSummary")
+            phone.wait_for_function("document.querySelector('#chatSummary').textContent.includes('Web')")
+            side = phone.locator("#side").bounding_box()
+            check(not phone.is_visible("#modelInp") and not phone.is_visible("#deleteBtn") and side["x"] + side["width"] <= 0
+                  and "Memory" in phone.inner_text("#chatSummary"),
+                  "on a phone the chat's settings are folded away behind a summary line, and the chat list is hidden")
+            box = phone.locator(".chathead").bounding_box()
+            check(box["height"] < 110, f"...so the top part stays small ({box['height']:.0f}px)")
+            phone.click("#headBtn")
+            check(phone.is_visible("#modelInp") and phone.is_visible("#deleteBtn") and not phone.is_visible("#wideBtn"),
+                  "⚙ shows the backend, model, switches and buttons (not Wide view)")
+            phone.click("#headBtn")
+            check(not phone.is_visible("#modelInp"), "...and folds them away again")
+            phone.click("#menuBtn")
+            phone.wait_for_timeout(300)
+            check(phone.locator("#side").bounding_box()["x"] >= 0 and phone.is_visible("#sideShade"), "☰ slides in the chat list")
+            phone.click("#side .chatitem.active")
+            phone.wait_for_timeout(300)
+            check(not phone.evaluate("document.body.classList.contains('sideopen')") and phone.is_hidden("#sideShade"),
+                  "picking a chat closes it, even the one already open")
+            check(not phone.is_visible("#shotBtn") and phone.inner_text("#attachBtn") == "+"
+                  and phone.evaluate("getComputedStyle(document.querySelector('#input')).fontSize") == "16px",
+                  "the message box is compact (no Screenshot, + for Attach) and 16px, so iPhones don't zoom in")
+            phone.goto(f"http://127.0.0.1:{port}/#/help")
+            phone.wait_for_selector("#menuBtn2")
+            check(phone.is_visible("#menuBtn2"), "other screens have a ☰ Chats button")
+            phone.click("#menuBtn2")
+            phone.wait_for_timeout(300)
+            check(phone.evaluate("document.body.classList.contains('sideopen')"), "...which opens the chat list")
+            phone.close()
             b.close()
     finally:
         fake.shutdown()

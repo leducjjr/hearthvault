@@ -364,6 +364,7 @@ function drawChatList() {
 
 function showView(name) {
   for (const v of ['chatView', 'searchView', 'settingsView', 'exportView', 'memoriesView', 'helpView', 'missionView']) $('#' + v).hidden = v !== name;
+  document.body.classList.toggle('chatmode', name === 'chatView');      // phones: ☰ Chats bar on the other screens
   document.querySelectorAll('.sidefoot a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#/${name.replace('View', '')}`));
 }
 
@@ -447,6 +448,35 @@ function drawChatHeader() {
   if (b) { badge.className = 'badge ' + b.where; badge.textContent = WHERE[b.where][0]; badge.title = WHERE[b.where][1]; badge.hidden = false; }
   else badge.hidden = true;
   document.title = (S.chat ? S.chat.title + ' - ' : '') + 'Hearthvault';
+  drawSummary();
+}
+
+// Phones: the one-line summary shown while the chat's settings are folded away behind ⚙.
+function drawSummary() {
+  const on = id => $(id).getAttribute('aria-pressed') === 'true';
+  $('#chatSummary').textContent = [$('#modelInp').value || 'No model picked', `Web ${on('#webBtn') ? 'on' : 'off'}`,
+    `Memory ${on('#memBtn') ? 'on' : 'off'}`, $('#thinkSel').value === 'off' ? 'Thinking off' : '',
+    $('#sysBtn').classList.contains('on') ? 'System prompt' : ''].filter(Boolean).join(' · ');
+}
+
+function openSide(open) {
+  document.body.classList.toggle('sideopen', open);
+  $('#sideShade').hidden = !open;
+  $('#menuBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function openHead(open) {
+  $('.chathead').classList.toggle('open', open);
+  $('#headBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+// Phones get a shorter message box text and a + for Attach; computers keep the full wording.
+const PHONE = typeof window !== 'undefined' ? window.matchMedia('(max-width: 760px)') : { matches: false };   // (Node runs the Markdown tests)
+function fitPhone() {
+  $('#input').placeholder = PHONE.matches ? 'Message' :
+    'Message (Enter to send, Shift+Enter for a new line; paste or drop pictures and files)';
+  $('#attachBtn').textContent = PHONE.matches ? '+' : 'Attach';
+  $('#attachBtn').setAttribute('aria-label', 'Attach');
 }
 
 async function drawPickers() {
@@ -455,6 +485,7 @@ async function drawPickers() {
   const b = backendById(c.backend_id);
   $('#backendInp').value = b ? b.name : '';
   $('#modelInp').value = c.model || '';
+  drawSummary();
   $('#modelList').replaceChildren();
   $('#modelInfo').textContent = '';
   setStatus(b ? `Connecting to ${b.name}…` : 'Pick a backend.');
@@ -670,6 +701,7 @@ async function setModel(id) {
   await patchChat({ model: id });
   $('#modelInp').value = id;      // also when the app picks the only model for you
   showModelInfo();
+  drawSummary();
 }
 
 /* ---- web tool cards ---- */
@@ -2308,6 +2340,7 @@ function wireLayout() {
 /* ============================================================================ wiring */
 
 function route() {
+  openSide(false);                  // phones: picking a chat (or any screen) closes the chat list
   const h = location.hash || '#/new';
   let m;
   if ((m = h.match(/^#\/chat\/(\d+)(?:\/m(\d+))?$/))) {
@@ -2346,6 +2379,15 @@ function showAllChoices(input) {
 }
 
 function wire() {
+  $('#menuBtn').addEventListener('click', () => openSide(!document.body.classList.contains('sideopen')));
+  $('#menuBtn2').addEventListener('click', () => openSide(true));
+  $('#sideShade').addEventListener('click', () => openSide(false));
+  // a chat or screen picked in the list closes it, even the one already open (no hash change then)
+  $('#side').addEventListener('click', e => { if (e.target.closest('a, button')) openSide(false); });
+  $('#headBtn').addEventListener('click', () => openHead(!$('.chathead').classList.contains('open')));
+  $('#chatSummary').addEventListener('click', () => openHead(true));
+  fitPhone();
+  PHONE.addEventListener('change', fitPhone);
   document.querySelectorAll('input[list]').forEach(showAllChoices);
   $('#helpSearch').addEventListener('input', drawHelpResults);
   wireMemories();

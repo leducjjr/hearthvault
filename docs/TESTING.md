@@ -84,6 +84,19 @@ translated into it and no "can't use web tools" note; the export says "Hearthvau
 
 **Report:** the export.
 
+## 3e. Using Hearthvault on a phone
+
+1. On a paired phone, open a chat.
+2. Tap **⚙**, change the model or turn Web on, then tap **⚙** again.
+3. Tap **☰**, pick another chat; then open Help from the list and use **☰ Chats** to get back.
+4. Tap the message box and send a question.
+
+**Expected:** the top of a chat is one short bar with the title and a summary line (model · Web · Memory); ⚙ shows
+and hides the settings, and the summary follows your changes; ☰ slides the chat list in and picking a chat closes
+it; the page doesn't zoom in when you tap the message box.
+
+**Report:** anything that's hard to reach or tap, with a screenshot.
+
 ## 3d. Finding the hub: hearthvault.local and the QR code
 
 1. On the hub PC: Settings → Home hub, with the hub on. The address list should start with

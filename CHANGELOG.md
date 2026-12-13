@@ -10,6 +10,9 @@ Since 0.9.4 (in the next release):
   network (Windows, Macs and iPhones; it keeps working when the router hands out new addresses), and Settings →
   Home hub shows a **QR code** a phone's camera can open. The name is announced only on your home network and only
   while the hub is on; a second hub becomes hearthvault-2.local.
+- **Made for phones.** On a narrow screen the chat's settings fold away behind **⚙** with a one-line summary
+  (model, Web, Memory), the chat list slides in from **☰** (also on Search, Settings, Help and the other screens), and
+  the message box is compact and no longer makes iPhones zoom in.
 - **Paired devices list where they paired** (an **Opened at** column), and a device that pairs again at the same
   address replaces its old pairing instead of adding a row.
 - **Fixed: a paired phone showed the pairing page** when Hearthvault was opened from the camera's QR code or another

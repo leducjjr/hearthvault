@@ -263,7 +263,10 @@ site lists (`drawSites`, `wireSiteForm`, `SITE_UI`), collapsible Settings (`deta
 `restoreSections`, `setCount`; `makeTable({limit})` shows "Show all"; `bulkTable` adds tick boxes and
 Delete selected, backed by `POST /api/sites/<kind>/delete` and `/api/requests/delete`), the export screen (`openExport`;
 also deletes the ticked chats that are shown, `exDeleteIds`, via `POST /api/chats/delete`),
-layout (`wireLayout`: sidebar drag handle, Wide view), `newChat` copying the open chat's settings (setting
+layout (`wireLayout`: sidebar drag handle, Wide view), phones (`PHONE` media query ≤760px in app.js and style.css:
+`#side` becomes a drawer, `openSide`/`#menuBtn`/`#menuBtn2` in `#phoneBar` on non-chat screens (`body.chatmode`),
+`#sideShade`; `.chathead.open` via `openHead`/`#headBtn`, `drawSummary` fills `#chatSummary`; `fitPhone` sets the
+short placeholder and "+" Attach; `.phoneonly` elements are hidden on computers), `newChat` copying the open chat's settings (setting
 `new_chat_copies`), hash routing (`#/new`, `#/chat/ID[/mID]`, `#/search?q=`, `#/settings[/section]`,
 `#/export[/chatId]` (the chat header's `Export…` link preselects that chat, `#exForChat`), `#/memories`, `#/help[/topic]`, `#/mission` (static `#missionView`: vision + `table.compare`)). **Help** (`#helpView` in index.html, `openHelp`) is static HTML:
 update it with every user-visible change (smoke test checks its "remember" words against `REMEMBER_WORDS`). Home hub settings: `drawHub`/`wireHub` (`/api/hub` GET/PUT, `/api/hub/code`,

@@ -244,10 +244,44 @@ mark { background: #fde68a; color: #1d2125; border-radius: 2px; }
 #toast { position: fixed; right: 18px; bottom: 18px; background: var(--fg); color: var(--bg); padding: 10px 14px; border-radius: 8px; box-shadow: var(--shadow); max-width: 420px; z-index: 10; }
 #toast.bad { background: var(--danger); color: #fff; }
 
+.phoneonly { display: none; }
+#sideShade { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 19; }
+
+/* Phones: the chat list slides in from the left (☰), and the chat's settings fold away behind ⚙ with a
+   one-line summary, so the answers get the screen. */
 @media (max-width: 760px) {
   body { grid-template-columns: 1fr !important; }
-  #side, #sideHandle { display: none; }
+  #sideHandle { display: none; }
+  #side { position: fixed; top: 0; bottom: 0; left: 0; width: min(85vw, 320px); z-index: 20;
+    transform: translateX(-105%); transition: transform .2s ease; box-shadow: var(--shadow); }
+  body.sideopen #side { transform: none; }
   .grid2 { grid-template-columns: 1fr; }
+  .phoneonly { display: inline-block; }
+  .chathead { padding: 6px 10px 6px; }
+  .titlerow { flex-wrap: nowrap; gap: 6px; }
+  #chatTitle { font-size: 17px; max-width: none; flex: 1; min-width: 0; }
+  #menuBtn, #headBtn { font-size: 18px; line-height: 1; padding: 6px 10px; flex: none; }
+  #headBtn[aria-expanded="true"] { background: var(--bg3); }
+  #wideBtn { display: none; }
+  .chathead:not(.open) .actions, .chathead:not(.open) .pickers { display: none; }
+  .chathead.open .titlerow { flex-wrap: wrap; }
+  .chathead.open .actions { margin-left: 0; width: 100%; }
+  .chathead.open #chatSummary { display: none; }
+  #chatSummary { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 2px 0 0;
+    font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pickers { gap: 8px; }
+  .pickers label { width: 100%; }
+  #messages { padding: 10px 12px; }
+  #composer { padding: 6px 10px 2px; gap: 6px; }
+  #shotBtn { display: none; }
+  #phoneBar { display: flex; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  body.chatmode #phoneBar { display: none; }
+  #searchView, #settingsView, #helpView, #missionView, #exportView, #memoriesView { padding: 12px 14px 60px; }
+  .switches { flex-wrap: wrap; }
+  #thinkSel { max-width: 100%; }
+  #attachBtn { font-size: 20px; padding: 4px 10px; line-height: 1; }
+  #input { font-size: 16px; }       /* under 16px, iPhones zoom the page in when the box is tapped */
+  #status { padding: 0 10px 4px; font-size: 12px; }
 }
 
 /* attachments */

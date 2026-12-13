@@ -25,6 +25,7 @@
   <div id="remoteLine" class="muted small-note" hidden></div>
 </aside>
 
+<div id="sideShade" hidden></div>
 <div id="sideHandle" role="separator" aria-orientation="vertical" aria-label="Drag to resize the chat list" title="Drag to resize. Double-click to reset."></div>
 <main>
   <div id="reloadBanner" class="banner" role="alert" hidden><span id="reloadText"></span>
@@ -33,12 +34,16 @@
     Hearthvault was updated. To use the new version, close the <b>Hearthvault</b> window (it is
     minimized on your taskbar) and start Hearthvault again.
   </div>
+  <div id="phoneBar" class="phoneonly"><button id="menuBtn2" type="button" aria-label="Chats">☰ Chats</button></div>
   <!-- Chat -->
   <section id="chatView">
     <header class="chathead">
       <div class="titlerow">
+        <button id="menuBtn" type="button" class="phoneonly" aria-label="Chats" aria-expanded="false" title="Chats">☰</button>
         <h1 id="chatTitle" title="Click to rename" tabindex="0">New chat</h1>
         <span id="whereBadge" class="badge"></span>
+        <button id="headBtn" type="button" class="phoneonly" aria-label="Chat settings" aria-expanded="false"
+          title="Chat settings: backend, model, Web, Memory, System prompt, Export, Pin, Delete">⚙</button>
         <div class="actions">
           <button id="wideBtn" type="button" aria-pressed="false" title="Use the full width of the window for answers (good for wide tables)">Wide view</button>
           <button id="freshBtn" type="button" disabled title="Your next question starts fresh: the model won't read the messages so far (they stay here, folded, and in exports). Good for asking the same kind of question about something new.">Start fresh</button>
@@ -48,6 +53,7 @@
           <button id="deleteBtn" type="button" class="danger" disabled>Delete</button>
         </div>
       </div>
+      <button id="chatSummary" type="button" class="phoneonly" title="Show this chat's settings"></button>
       <div class="pickers">
         <label>Backend <input id="backendInp" list="backendList" autocomplete="off" spellcheck="false"></label>
         <label>Model <input id="modelInp" list="modelList" autocomplete="off" spellcheck="false" placeholder="type to filter"></label>
@@ -360,6 +366,9 @@
           pairing the same device again at the same address replaces its old pairing instead of adding a row.</li>
         <li>Paired devices can chat, search, use memories and export; Settings stay on the hub PC. Remove a device in
           the hub's device list.</li>
+        <li><b>On a phone:</b> <b>☰</b> opens the list of chats (and Search, Memories, Help); <b>⚙</b> shows the chat's
+          backend, model, Web, Memory, System prompt and buttons. The line under the title says what's set; tap it to
+          change it.</li>
         <li>Traffic on the home network isn't encrypted yet. Away from home, use a VPN into your home (planned).</li>
       </ul>
       <h3>Keeping the hub available</h3>
