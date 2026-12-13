@@ -4443,10 +4443,8 @@ def chat_markdown(store, chat, include=None, heading="#", period=None):
         out.append(f"- Messages {period_text(period)}")
     if "times" in include:
         out.append(f"- Started: {chat['created']}")
-    if plain_prompt(chat):
-        out.append("- Hearthvault's own instructions: off (only this chat's prompt was sent, unchanged, "
-                   + ("directly in front of the newest question)" if chat.get("prompt_place") == "message" else "as the system message)"))
-    elif chat.get("web"):
+    out.append("- Hearthvault's own instructions: " + instructions_text(chat))
+    if not plain_prompt(chat) and chat.get("web"):
         out.append("- Web search: on (each request approved by the user)")
     left_out = [EXPORT_PARTS[p].lower() for p in EXPORT_PARTS if p not in include]
     if left_out:
@@ -4865,6 +4863,21 @@ def describe_tool(t):
     return f"{label}: {what}" + (f" ({t['error']})" if t.get("error") else "")
 
 
+def instructions_text(chat):
+    """What was sent besides the question, in words, for exports: a reader sees the prompts but not the rest."""
+    if plain_prompt(chat):
+        return ("off (only this chat's prompt was sent, unchanged, "
+                + ("directly in front of the newest question)" if chat.get("prompt_place") == "message"
+                   else "as the system message)"))
+    added = ["its note on what the model can and can't do", "the date and time with each question"]
+    if chat.get("memory"):
+        added.append("memories that match the question")
+    if chat.get("web"):
+        added.append("web tools")
+    return ("on (sent with the prompts above: " + ", ".join(added)
+            + "; questions about Hearthvault itself also get its Help)")
+
+
 def chat_json(store, chat, include=None, period=None):
     include = set(EXPORT_PARTS) if include is None else include
     name, url = backend_label(store, chat["backend_id"])
@@ -4872,6 +4885,7 @@ def chat_json(store, chat, include=None, period=None):
     c["backend"] = {"name": name, "base_url": url}
     c["included"] = sorted(include)
     c["models_used"] = models_used(chat)
+    c["hearthvault_instructions"] = instructions_text(chat)
     if period:
         c["period"] = {"from": period[0].isoformat() if period[0] else None, "to": period[1].isoformat() if period[1] else None}
     if "prompts" in include:

@@ -6,6 +6,9 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- **Exports say what Hearthvault added.** Each chat now has a line "Hearthvault's own instructions: on (…)" naming what
+  was sent besides the prompts (its note, the date and time, memories, web tools), or "off" when only the chat's
+  prompt was sent.
 - **Find the hub more easily.** While the home hub is on it answers to **http://hearthvault.local:8780** on your home
   network (Windows, Macs and iPhones; it keeps working when the router hands out new addresses), and Settings →
   Home hub shows a **QR code** a phone's camera can open. The name is announced only on your home network and only

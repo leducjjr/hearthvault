@@ -1189,6 +1189,13 @@ def run(tmp):
     r, text = c.req("GET", f"/api/chats/{pc['id']}/export?format=md", raw=True)
     check("Hearthvault's own instructions: off" in text and "**System prompt (all chats):**" not in text
           and "**System prompt (this chat):**" in text, "...and the export says so and shows only the chat's prompt")
+    c.req("PATCH", f"/api/chats/{pc['id']}", {"app_prompts": 1, "web": 1, "memory": 0})
+    r, text = c.req("GET", f"/api/chats/{pc['id']}/export?format=md", raw=True)
+    line = next((l for l in text.splitlines() if l.startswith("- Hearthvault's own instructions: on (")), "")
+    check("the date and time" in line and "web tools" in line and "memories" not in line,
+          "with them ticked, the export says what Hearthvault added besides the prompts (here web tools, no memories)")
+    r, text = c.req("GET", f"/api/chats/{pc['id']}/export?format=json", raw=True)
+    check(json.loads(text)["chats"][0]["hearthvault_instructions"].startswith("on ("), "...in the JSON export too")
     c.req("DELETE", f"/api/chats/{pc['id']}")
     c.req("PUT", "/api/settings", {"global_system_prompt": ""})
 
