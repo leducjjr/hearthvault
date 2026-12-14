@@ -228,6 +228,13 @@ complete.
    model-specific prompt fixes in code** (makers change their formats); docs point users to the model's own page
    (`#sysModelPage` links to ollama.com/library/<model>); used by
    `api_send` and both exports. `default_system_prompt` is obsolete (moved once, see `Store.__init__`).
+   **Prompt advice** (no AI, hints only, never changes prompts): `prompt_advice` (tokens ≈ chars/3.5 vs
+   `model_context`, `RULE_LINE` count vs `rule_limit(model_params)` from Ollama's parameter_size, `ARITHMETIC`,
+   `EVERYTHING` unless the prompt says to read/search, `prompt_clashes`: `date_formats` (strftime and YYYY-MM-DD
+   styles), `QUIET` vs `TALKATIVE`, `BRIEF` vs `LONG`) behind `POST /api/chats/<id>/prompt-check` (`#sysCheck`,
+   `checkPrompt` in app.js, on typing); `reply_advice` after each reply (thinking > 40% when out of room or context
+   filled, prompts > 20% of the context, `TABLE_ONLY` with prose outside the table, `FULL_DATE`s none in the asked
+   format); its notes match `SAVED_NOTE`.
 3. **Export**: `EXPORT_PARTS` (thinking, web, prompts, stats, times, failed, memories, attachments; all by default; setting
    `export_include`), optional period (`from`/`to` ISO times, `parse_time`, `in_period`, `period_text`;
    chats with no messages in it are skipped), `models_used` (also in the chats list), `chat_markdown(include)` (thinking in a folded `<details>`), `chat_json(include)`,

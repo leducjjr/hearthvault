@@ -6,6 +6,11 @@ User-visible changes. Newest first.
 
 Since 0.9.4 (in the next release):
 
+- **Prompt advice.** Under a chat's System prompt box, a check shows how much of the model's room the prompts take,
+  how many rules they have against what a model of that size usually follows, and warning signs: arithmetic,
+  complete lists from memory, and the chat's prompt and the one for all chats pulling different ways. After a reply,
+  a note says when thinking crowded out the answer, when an "only the table" rule wasn't kept, or when dates aren't
+  in the format asked for. Hints only; prompts are never changed.
 - **Fixed: Wikipedia ended up on the do-not-use list.** When a site refuses a page, Hearthvault now asks once more
   as itself ("Hearthvault/<version> (+https://hearthvault.org; …)"), as Wikipedia asks of automated readers. Only a
   site that refuses both goes on the do-not-use list automatically; both tries are listed under Outbound requests.

@@ -2130,6 +2130,25 @@ function qrPicture(text, label) {
   return svg;
 }
 
+// The check under a chat's System prompt box: how much of the model's room the prompts take, how many rules, and
+// warning signs (arithmetic, complete lists from memory, the two prompts pulling different ways). No AI involved.
+async function checkPrompt() {
+  const box = $('#sysCheck');
+  if (!S.chat || $('#sysPanel').hidden) return;
+  let r;
+  try {
+    r = await api('POST', `/api/chats/${S.chat.id}/prompt-check`,
+      { text: $('#sysText').value, app_prompts: $('#sysAppPrompts').checked });
+  } catch { box.replaceChildren(); return; }
+  const size = r.context ? `About ${r.tokens.toLocaleString()} of the ${r.context.toLocaleString()} tokens ` +
+    `${r.model || 'the model'} reads at once (${Math.round(100 * r.tokens / r.context)}%)` : `About ${r.tokens.toLocaleString()} tokens`;
+  const rules = r.rules ? ` · ${r.rules} rule${r.rules === 1 ? '' : 's'}` +
+    (r.params ? ` (a ${r.params}B model usually follows about ${r.rule_limit})` : '') : '';
+  const warnings = [...r.tips, ...r.clashes];
+  box.replaceChildren(el('div', { class: 'muted' }, size + rules + (warnings.length ? '' : ' · nothing to warn about.')),
+    ...(warnings.length ? [el('ul', {}, ...warnings.map(w => el('li', {}, w)))] : []));
+}
+
 async function checkForUpdates() {
   $('#updCheck').disabled = true;
   $('#updStatus').textContent = 'Checking GitHub…';
@@ -2481,7 +2500,8 @@ function wire() {
       location.hash = '#/new'; newChat();
     } catch (err) { toast(err.message, true); }
   }));
-  $('#sysBtn').addEventListener('click', () => { $('#sysPanel').hidden = !$('#sysPanel').hidden; if (!$('#sysPanel').hidden) $('#sysText').focus(); });
+  $('#sysBtn').addEventListener('click', () => { $('#sysPanel').hidden = !$('#sysPanel').hidden; if (!$('#sysPanel').hidden) { $('#sysText').focus(); checkPrompt(); } });
+  $('#sysText').addEventListener('input', () => { clearTimeout(S.promptCheckTimer); S.promptCheckTimer = setTimeout(checkPrompt, 600); });
   $('#sysClose').addEventListener('click', () => { $('#sysPanel').hidden = true; });
   $('#sysSave').addEventListener('click', async () => {
     try {
@@ -2490,7 +2510,7 @@ function wire() {
       $('#sysPanel').hidden = true; toast('System prompt saved for this chat.');
     } catch (e) { toast(e.message, true); }
   });
-  $('#sysAppPrompts').addEventListener('change', e => showPlainOptions(!e.target.checked));
+  $('#sysAppPrompts').addEventListener('change', e => { showPlainOptions(!e.target.checked); checkPrompt(); });
   $('#sysUseGlobal').addEventListener('change', e => {
     $('#sysGlobalText').classList.toggle('off', !e.target.checked && !!(S.settings.global_system_prompt || '').trim());
   });

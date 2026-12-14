@@ -84,6 +84,19 @@ translated into it and no "can't use web tools" note; the export says "Hearthvau
 
 **Report:** the export.
 
+## 3g. Prompt advice
+
+1. In the filmography chat, open **System prompt** and look at the line under the box; then paste your original long
+   filmography prompt (with the time gaps and the Python date format) into it, without saving.
+2. Close without saving, turn **Thinking** on, and ask for the filmography again.
+
+**Expected:** step 1 shows the prompt's size against the model's context and its rule count; the long prompt gets
+warnings (too many rules for a 9B model, arithmetic, two date formats when the all-chats prompt has one, "only the
+table" against "say when you're not sure"). If the reply in step 2 runs out of room, a note says how much thinking
+took; if it adds text around the table or uses other dates, notes say so.
+
+**Report:** any warning that seems wrong or missing.
+
 ## 3f. Reading Wikipedia and long pages
 
 1. In **Settings → Do-not-use sites**, make sure `en.wikipedia.org` isn't listed.

@@ -202,7 +202,8 @@ class FakeAI(BaseHTTPRequestHandler):
                     "qwen3.attention.head_count_kv": 8, "qwen3.attention.key_length": 128,
                     "qwen3.attention.value_length": 128, "qwen3.context_length": 40960}
             return self.send_json({"capabilities": ["completion", "vision"] if body["model"].startswith("seer")
-                                   else ["completion"], "model_info": info if body["model"] == "tiny:1b" else {}})
+                                   else ["completion"], "model_info": info if body["model"] == "tiny:1b" else {},
+                                   "details": {"parameter_size": "9.7B"} if body["model"] == "tabler" else {}})
         native = self.path == "/api/chat"        # Ollama's own chat, as Hearthvault uses it for Ollama backends
         if native:
             body = to_openai(body)
@@ -295,6 +296,9 @@ class FakeAI(BaseHTTPRequestHandler):
                 else:                        # 3: answer from what came back
                     chunk({"choices": [{"delta": {"content": "ANSWER from: " + tool_msgs[-1]["content"][:300]}}]})
                 chunk({"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 5}})
+            elif model == "tabler":              # a table with a line of text before it and dates in another format
+                chunk({"choices": [{"delta": {"content": "Here is the table:\n\n| Date | Title |\n|---|---|\n"
+                                                         "| Oct 23, 1970 | Crosscapel |\n| Dec 27, 1970 | Cashier |"}}]})
             elif model == "pagereader" and body.get("tools"):   # reads the page named in the question
                 tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
                 port = self.server.server_address[1]
@@ -1209,6 +1213,45 @@ def run(tmp):
     sys_all = [m for m in FakeAI.seen[-1]["messages"] if m["role"] == "system"]
     check(len(sys_all) == 1 and "web_search" in sys_all[0]["content"] and "Report as a table." in sys_all[0]["content"]
           and "follow them" in sys_all[0]["content"], "with Web on, the web note joins the same single message and points to the chat's instructions")
+    print("\nPrompt advice")
+    film = ("Make a filmography table.\n1. Search the web.\n2. Copy every credit.\n- Date: write YYYY-MM-DD.\n"
+            "- Calculate the time gap between rows.\n- Sort by date.\nOutput only the table.")
+    everyday = "You are a careful assistant. Answer briefly and say when you are not sure."
+    adv = app.prompt_advice(film, "Give dates as %a, %d-%b-%Y. Say when you are not sure.", True, 8192, 9.7)
+    check(adv["rules"] == 5 and adv["rule_limit"] == 10 and any("Arithmetic" in t for t in adv["tips"])
+          and not any("Complete lists" in t for t in adv["tips"]),
+          "the prompt check counts rules, flags arithmetic, and doesn't flag complete lists when the prompt says to search")
+    check(any("Both prompts set a date format" in c and "%a, %d-%b-%Y" in c for c in adv["clashes"])
+          and any("no extra words" in c for c in adv["clashes"]),
+          "...and finds where the two prompts pull different ways (date formats, no extra words vs comments)")
+    many = "\n".join(f"- Rule number {i}." for i in range(14))
+    check(any("14 rules is a lot for a 9.7B model" in t for t in app.prompt_advice(many, "", True, 8192, 9.7)["tips"])
+          and not app.prompt_advice(many, "", True, 8192, 70)["tips"]
+          and any("every" in t for t in app.prompt_advice("List every role he played.", "", True, 8192, 9)["tips"]),
+          "...the number of rules it warns about depends on the model's size; complete lists from memory are flagged")
+    check(not app.prompt_advice(everyday, "", True, 16384, 9.7)["tips"]
+          and not app.prompt_advice(everyday, everyday, True, 16384, 9.7)["clashes"]
+          and not app.prompt_advice(film, "Give dates as %a, %d-%b-%Y.", False, 8192, 9.7)["clashes"],
+          "...an everyday prompt gets no warnings, and with Hearthvault's instructions off there's nothing to clash with")
+    check(any("% of the 4,096 tokens" in t for t in app.prompt_advice("x" * 6000, "", True, 4096, 9.7)["tips"]),
+          "...and a prompt taking much of the model's room is flagged")
+    out = app.reply_advice([("all", "x"), ("chat", film)], "", "t" * 8000, 2000, True, False, 8192)
+    check(out and out[0].startswith("Thinking used about 2,000 of the 2,000 tokens")
+          and not app.reply_advice([("chat", film)], "| a |", "t" * 10, 50, True, False, 8192),
+          "after a reply that ran out of room, thinking that took most of it is pointed out")
+    st, tb = c.req("POST", "/api/chats", {"backend_id": ollama_id, "model": "tabler", "system_prompt": film})
+    st, chk = c.req("POST", f"/api/chats/{tb['id']}/prompt-check", {"text": film, "app_prompts": True})
+    check(st == 200 and chk["params"] == 9.7 and chk["rules"] == 5 and chk["context"] and chk["tokens"] > 50
+          and chk["model"] == "tabler", "the prompt check for a chat uses its model's size and context length")
+    events = run_with_approvals(tb["id"], {"content": "tim curry"}, lambda t: True)
+    saved = events[-1]["message"]["content"]
+    check("*The prompt says \"Output only the table\"" in saved and "*The prompt asks for dates as YYYY-MM-DD (like "
+          in saved and "wrote them like Oct 23, 1970" in saved,
+          "after the reply, the table-only rule and the date format it didn't keep are pointed out")
+    check(app.without_notes(saved).startswith("Here is the table:"),
+          "...and those notes aren't sent back to the model as its own words")
+    c.req("DELETE", f"/api/chats/{tb['id']}")
+
     print("\nUpdates (only when the user clicks)")
     _html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     _sects = re.findall(r'<details class="sect"[^>]*data-sect="([^"]+)"', _html)

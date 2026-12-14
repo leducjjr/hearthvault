@@ -4762,7 +4762,8 @@ def step_down_context(store, backend, model, used, loaded_models):
 # of the history sent back to the model, which would otherwise take them for its own words.
 SAVED_NOTE = re.compile(r"\*(?:This model reads only|Questions about Hearthvault itself|This answer may get Hearthvault's own|This model can't use web tools|"
                         r"With [\d,]+ tokens of context|Two models are loaded|The model read the scanned pages|Nothing was saved: the model|The conversation(?: and its attached files)? "
-                        r"filled|The answer was cut off|The model stopped before)[^\n]*\*(?:\n\n|$)")
+                        r"filled|The answer was cut off|The model stopped before|Thinking used|The prompts alone take|The prompt says \"|"
+                        r"The prompt asks for dates)[^\n]*\*(?:\n\n|$)")
 
 
 def without_notes(text):
@@ -4873,6 +4874,164 @@ def system_message(store, chat, use_web, memories=(), machine="", offer_memory=F
     if offer_memory:
         parts.append(MEMORY_NOTE)
     return "\n\n".join(parts)
+
+
+# ---- prompt advice: warning signs that a prompt asks more than the model can do, in plain words, no AI involved
+
+WEEKDAYS = r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)"
+MONTHS_SHORT = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
+STRFTIME = {"a": WEEKDAYS, "A": WEEKDAYS + r"[a-z]*", "d": r"\d{2}", "-d": r"\d{1,2}", "e": r" ?\d{1,2}",
+            "b": MONTHS_SHORT, "h": MONTHS_SHORT, "B": MONTHS_SHORT + r"[a-z]*", "m": r"\d{2}", "-m": r"\d{1,2}",
+            "Y": r"\d{4}", "y": r"\d{2}"}
+LETTER_DATE = {"YYYY": r"\d{4}", "YY": r"\d{2}", "MMMM": MONTHS_SHORT + r"[a-z]*", "MMM": MONTHS_SHORT,
+               "MM": r"\d{2}", "DD": r"\d{2}", "DDD": WEEKDAYS}
+FULL_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{1,2}[ -]" + MONTHS_SHORT +
+                       r"[a-z]*[ -,]+\d{4}\b|\b" + MONTHS_SHORT + r"[a-z]*\.? \d{1,2},? \d{4}\b")
+TABLE_ONLY = re.compile(r"(?i)\b(?:output|produce|return|give|reply with|show|print)\s+only\s+(?:one\s+|a\s+|the\s+)?"
+                        r"(?:single\s+)?(?:markdown\s+)?table\b|\bonly one table\b|\bno introductory text\b")
+QUIET = re.compile(r"(?i)without (?:any )?(?:additional )?(?:explanations?|commentary|comments)|no (?:introductory text|"
+                   r"commentary|explanations?)|\b(?:output|produce|reply with|give|return) only\b")
+TALKATIVE = re.compile(r"(?i)say (?:so )?when you(?:'re| are) (?:not sure|unsure)|explain (?:your|why|how)|"
+                       r"show your (?:work|reasoning)|walk (?:me|the user) through")
+BRIEF = re.compile(r"(?i)\b(?:brief(?:ly)?|concise(?:ly)?|short answers?|keep it short|one sentence)\b")
+LONG = re.compile(r"(?i)\b(?:detailed|in detail|thorough(?:ly)?|comprehensive(?:ly)?|exhaustive(?:ly)?|in depth)\b")
+ARITHMETIC = re.compile(r"(?i)\b(?:calculat\w*|comput\w*|time gaps?|difference between|sum of|totals?|averages?|"
+                        r"how many (?:days|months|years) between)\b")
+EVERYTHING = re.compile(r"(?i)\b(?:every|entire|complete list|full list|exhaustive|all (?:roles|items|entries|records|"
+                        r"credits)|no (?:\w+ )?(?:are |is )?(?:omitted|missing|left out)|ensure no)\b")
+RULE_LINE = re.compile(r"(?m)^\s*(?:[-*•]|\d{1,2}[.)])\s+\S")
+
+
+def date_formats(text):
+    """The date formats a prompt asks for, as (how it was written, regex matching such dates)."""
+    found = []
+    for m in re.finditer(r"%-?[aAdebhBmYy](?:[^%\n]{0,3}%-?[aAdebhBmYy])+", text or ""):
+        spec, rx = m.group(0), ""
+        for part in re.split(r"(%-?[aAdebhBmYy])", spec):
+            rx += STRFTIME[part[1:]] if part.startswith("%") else re.escape(part)
+        found.append((spec, re.compile(r"\b" + rx + r"\b")))
+    for m in re.finditer(r"\b(?:YYYY|YY|MMMM|MMM|MM|DDD|DD)(?:[-/., ]{1,2}(?:YYYY|YY|MMMM|MMM|MM|DDD|DD))+\b", text or ""):
+        spec, rx = m.group(0), ""
+        for part in re.split(r"(YYYY|YY|MMMM|MMM|MM|DDD|DD)", spec):
+            rx += LETTER_DATE[part] if part in LETTER_DATE else re.escape(part)
+        found.append((spec, re.compile(r"\b" + rx + r"\b")))
+    return found
+
+
+def example_date(spec):
+    """A strftime format written out for today, so advice can show what was asked for."""
+    if "%" not in spec:
+        for word, code in (("YYYY", "%Y"), ("MMMM", "%B"), ("MMM", "%b"), ("DDD", "%a"), ("YY", "%y"),
+                           ("MM", "%m"), ("DD", "%d")):
+            spec = re.sub(rf"(?<![A-Z%]){word}(?![A-Z])", code, spec)
+    try:
+        return datetime.now().strftime(spec.replace("%-", "%"))
+    except ValueError:
+        return spec
+
+
+def model_params(backend, model):
+    """The model's size in billions of parameters (Ollama only), else None."""
+    if backend.get("kind") != "ollama":
+        return None
+    size = ((ollama_show(backend, model) or {}).get("details") or {}).get("parameter_size", "")
+    m = re.match(r"([\d.]+)\s*([BbMm])", str(size))
+    if not m:
+        return None
+    return float(m.group(1)) / (1000 if m.group(2) in "Mm" else 1)
+
+
+def rule_limit(params):
+    """About how many separate rules a model of this size follows reliably."""
+    if params is None:
+        return 10
+    return 5 if params <= 4.5 else 10 if params <= 14 else 20 if params <= 40 else 30
+
+
+def prompt_clashes(all_chats, this_chat):
+    """Where the prompt for all chats and the chat's own prompt pull in different directions."""
+    if not (all_chats or "").strip() or not (this_chat or "").strip():
+        return []
+    out = []
+    a, c = date_formats(all_chats), date_formats(this_chat)
+    if a and c and {s for s, _ in a} != {s for s, _ in c}:
+        out.append(f"Both prompts set a date format ({a[0][0]} for all chats, {c[0][0]} here). This chat's prompt "
+                   "wins, but small models sometimes mix the two: keep only one.")
+    for x, y in ((all_chats, this_chat), (this_chat, all_chats)):
+        if QUIET.search(x) and TALKATIVE.search(y):
+            out.append(f"One prompt asks for no extra words (\"{QUIET.search(x).group(0)}\"), the other for "
+                       f"comments (\"{TALKATIVE.search(y).group(0)}\"). Models often do both: decide which you "
+                       "want for this chat.")
+            break
+    for x, y in ((all_chats, this_chat), (this_chat, all_chats)):
+        if BRIEF.search(x) and LONG.search(y):
+            out.append(f"One prompt asks for short answers (\"{BRIEF.search(x).group(0)}\"), the other for "
+                       f"long ones (\"{LONG.search(y).group(0)}\"). Keep one.")
+            break
+    return out
+
+
+def prompt_advice(text, all_chats, app_prompts, context, params):
+    """What the prompt check under a chat's System prompt shows: size, rules and tips."""
+    sent = (APP_NOTE + "\n" + (all_chats or "") + "\n" + (text or "")) if app_prompts else (text or "")
+    tokens = round(len(sent) / 3.5)
+    rules = len(RULE_LINE.findall(text or ""))
+    limit = rule_limit(params)
+    tips = []
+    if context and tokens > context * 0.25:
+        tips.append(f"The prompts take about {round(100 * tokens / context)}% of the {context:,} tokens the model "
+                    "reads at once, leaving less room for pages, earlier messages and the answer. Shorten them, or "
+                    "raise the context length in Settings → Models.")
+    if rules > limit:
+        size = f"a {params:g}B model" if params else "a small model"
+        tips.append(f"{rules} rules is a lot for {size}: it usually follows about {limit}. Put the ones that matter "
+                    "most first and drop the rest, or split the task over several questions.")
+    if ARITHMETIC.search(text or ""):
+        tips.append(f"Arithmetic (\"{ARITHMETIC.search(text).group(0)}\") is where language models slip most. Ask for "
+                    "the raw values and work them out in a spreadsheet.")
+    if EVERYTHING.search(text or "") and not re.search(r"(?i)\b(?:read|search|from (?:the|this) (?:page|file|text))\b",
+                                                        text or ""):
+        tips.append(f"Complete lists from memory (\"{EVERYTHING.search(text).group(0)}\") are where models invent "
+                    "things. Give it something to read (Web on, or an attached file) and ask it to mark rows it isn't "
+                    "sure of.")
+    clashes = prompt_clashes(all_chats, text) if app_prompts else []
+    return {"tokens": tokens, "context": context, "rules": rules, "rule_limit": limit, "params": params,
+            "tips": tips, "clashes": clashes}
+
+
+def reply_advice(prompts, answer, thinking, completion_tokens, out_of_room, filled, context):
+    """Notes after a reply, from what happened: thinking that crowded out the answer, a table-only rule not kept,
+    dates not in the format asked for. prompts = [(label, text)] as sent (the chat's own last)."""
+    notes = []
+    if len(thinking) > 2000 and (out_of_room or filled) and len(thinking) > 0.4 * (len(thinking) + len(answer)):
+        share = len(thinking) / max(1, len(thinking) + len(answer))
+        used = f"about {round(share * completion_tokens):,} of the {completion_tokens:,} tokens it wrote" \
+            if completion_tokens else f"{round(100 * share)}% of what it wrote"
+        notes.append(f"Thinking used {used}. Turning Thinking off for this chat (Thinking: off) leaves that room for "
+                     "the answer.")
+    if context and prompts:
+        tokens = round(sum(len(t) for _, t in prompts) / 3.5)
+        if (out_of_room or filled) and tokens > context * 0.2:
+            notes.append(f"The prompts alone take about {tokens:,} of the {context:,} tokens ({round(100 * tokens / context)}%). "
+                         "A shorter prompt leaves more room.")
+    own = prompts[-1][1] if prompts else ""
+    if TABLE_ONLY.search(own) and re.search(r"(?m)^\s*\|", answer):
+        prose = [l for l in answer.splitlines() if l.strip() and not l.lstrip().startswith("|")]
+        if prose:
+            notes.append(f"The prompt says \"{TABLE_ONLY.search(own).group(0)}\", but the answer has text outside the "
+                         "table. Small models often add a line anyway; fewer rules in the prompt make it more likely to "
+                         "stick to the important ones.")
+    asked = date_formats(own) or (date_formats(prompts[0][1]) if len(prompts) > 1 else [])
+    if asked:
+        dates = FULL_DATE.findall(answer)
+        matched = [d for d in re.findall(r"[^|\n]+", answer) if any(rx.search(d) for _, rx in asked)]
+        if dates and not matched:
+            want = ", ".join(f"{s} (like {example_date(s)})" for s, _ in asked[:2])
+            other = [s for s, _ in date_formats(prompts[0][1])] if len(prompts) > 1 else []
+            mixed = (" Both prompts set a date format, which can confuse it: keep only one." if other and
+                     other != [s for s, _ in date_formats(own)] and date_formats(own) else "")
+            notes.append(f"The prompt asks for dates as {want}, but the answer wrote them like {dates[0]}.{mixed}")
+    return notes
 
 
 def plain_prompt(chat):
@@ -6101,6 +6260,7 @@ class Handler(BaseHTTPRequestHandler):
         ("GET", r"/api/export", "export_all"),
         ("POST", r"/api/export", "export_cleaned"),
         ("POST", r"/api/export/check", "export_check"),
+        ("POST", r"/api/chats/(\d+)/prompt-check", "prompt_check"),
         ("GET", r"/api/memories", "get_memories"),
         ("POST", r"/api/memories", "add_memory"),
         ("PATCH", r"/api/memories/(\d+)", "patch_memory"),
@@ -6386,6 +6546,22 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
             raise ValueError("Pick at least one chat to delete.")
         self.send_json({"deleted": self.store.delete_chats(ids)})
+
+    def api_prompt_check(self, cid):
+        """The check under a chat's System prompt box, for the text being typed (not saved yet)."""
+        data = self.body()
+        chat = self.store.chat(int(cid), with_messages=False)
+        text = str(data.get("text") or "")[:50000]
+        app = bool(data.get("app_prompts", chat.get("app_prompts", 1)))
+        all_chats = self.store.settings().get("global_system_prompt", "") if chat.get("use_global", 1) else ""
+        backend = self.store.backend(chat["backend_id"]) if chat.get("backend_id") else None
+        context = params = None
+        if backend and chat.get("model"):
+            context = model_context(backend, chat["model"], chosen_context(self.store, backend, chat["model"]))
+            params = model_params(backend, chat["model"])
+        out = prompt_advice(text, all_chats, app, context, params)
+        out["model"] = chat.get("model") or ""
+        self.send_json(out)
 
     def api_delete_chat(self, cid):
         chat = self.store.chat(cid, with_messages=False)
@@ -7566,6 +7742,16 @@ class Handler(BaseHTTPRequestHandler):
             notes.append(f"The conversation{' and its attached files' if sent_atts else ''} filled all "
                          f"{context:,} tokens the model can read at once, so it didn't see all of it. Start fresh, "
                          "attach less, or raise the context length in Settings → Models.")
+        filled = isinstance(context, int) and context > 0 and largest_prompt >= context * 0.97
+        advice = reply_advice(system_prompts(self.store, chat), content_out, thinking_out, completion_tokens,
+                              out_of_room, filled, context if isinstance(context, int) and context > 0
+                              else (num_ctx or None))
+        if status == "error":                      # no answer: only the thinking advice applies
+            error = " ".join([error or ""] + [a for a in advice if a.startswith("Thinking used")]).strip()
+        elif status == "ok":
+            for a in advice:
+                notes.append(a)
+                send_event({"type": "note", "text": a})
         if notes:
             content_out = "\n\n".join(f"*{n}*" for n in notes) + ("\n\n" + content_out if content_out else "")
         mid = self.store.add_message(

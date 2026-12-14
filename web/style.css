@@ -366,3 +366,8 @@ details.howto li { margin: 4px 0; }
 .qrbox { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 8px 0 12px; }
 .qrbox p { flex: 1; min-width: 14em; margin: 0; }
 svg.qr { width: 168px; height: 168px; shape-rendering: crispEdges; border-radius: 4px; }
+
+/* The check under a chat's System prompt box */
+.promptcheck { font-size: 13px; margin: 4px 0 8px; }
+.promptcheck ul { margin: 4px 0 0; padding-left: 18px; color: var(--warn); }
+.promptcheck li { margin: 2px 0; }

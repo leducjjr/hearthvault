@@ -73,6 +73,13 @@
           send anything itself.</li>
         <li><b>System prompt</b>: standing instructions for this chat. <b>Settings → System prompt for all chats</b>
           applies to every chat.</li>
+        <li><b>The prompt check</b> under the box, as you type: how much of the model's room the prompts take, how many
+          rules there are against how many a model of that size usually follows (about 5 for 4B models, 10 up to 14B,
+          20 up to 40B), and warning signs: arithmetic, complete lists from memory, and the two prompts pulling
+          different ways (two date formats, "no extra words" against "say when you're not sure", short against
+          detailed). After a reply, a note says when thinking took the room the answer needed, when an "only the table"
+          rule wasn't kept, or when dates aren't in the format asked for. These are hints: Hearthvault never changes
+          your prompt.</li>
         <li><b>Read the model's own page.</b> Some models need their prompt in an exact form, given on their page
           (on ollama.com, <code>ollama.com/library/</code> and the model's name). Hearthvault doesn't adjust prompts for
           particular models: their makers can change what they need at any time, so their page is the place to check,

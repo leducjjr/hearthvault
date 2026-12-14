@@ -68,6 +68,18 @@ def main():
             page.keyboard.press("Enter")
             page.wait_for_selector(".msg.assistant .foot", timeout=20000)
             check(page.input_value("#modelInp") == "qwen3.5:9b", "the Model box still shows it after a reply")
+            page.click("#sysBtn")
+            page.fill("#sysText", "Make a table of his films.\n- Calculate the time gap between rows.\n- Sort by date.")
+            page.wait_for_selector("#sysCheck li", timeout=5000)
+            check("Arithmetic" in page.inner_text("#sysCheck") and "2 rules" in page.inner_text("#sysCheck")
+                  and "tokens" in page.inner_text("#sysCheck"),
+                  "the System prompt box checks the prompt as you type (size, rules, warning signs)")
+            page.fill("#sysText", "Answer briefly.")
+            page.wait_for_function("document.querySelector('#sysCheck').textContent.includes('nothing to warn about')",
+                                   timeout=5000)
+            check(page.locator("#sysCheck li").count() == 0, "...and says so when there's nothing to warn about")
+            page.fill("#sysText", "")
+            page.click("#sysClose")
             page.goto(f"http://127.0.0.1:{port}/#/chat/1")
             page.reload()
             page.wait_for_selector(".msg.assistant")
